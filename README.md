@@ -186,6 +186,8 @@ E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESE
 
 Set `E2E_REPORT_PATH=report.json` on either e2e suite for a machine-readable report.
 
+GitHub Actions (`.github/workflows/ci.yml`) runs everything above except the voice suite on every pull request and on `main`, plus a check that the migrations match the schema and the production build.
+
 ## Configuration
 
 All settings live in `.env` (see `.env.example`). Notable ones:

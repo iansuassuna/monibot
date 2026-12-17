@@ -122,7 +122,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 
 | ID | Pri. | Problema | Onde |
 |---|---|---|---|
-| T1 | P1 | Não há CI; as verificações dependem de execução manual | — |
+| T1 | P1 | **Resolvido.** Não havia CI; as verificações dependiam de execução manual | [`ci.yml`](../.github/workflows/ci.yml) |
 | T2 | P1 | Ollama e speaches usam a tag `latest`, o que prejudica a reprodutibilidade das latências | [`docker-compose.yml:46`](../docker/docker-compose.yml) |
 | T3 | P2 | `POST /sessions/matrix-webhook` só é usado pela suíte e2e; o Synapse usa `/api/matrix` | [`sessions.routes.ts:57`](../apps/api/src/routes/sessions.routes.ts) |
 | T4 | P2 | Sem uso: `condition` e `participantName` em `room-store`; `agentDispatched` é sempre `true`; `turnId` nunca é enviado | [`room-store.ts`](../apps/web/src/stores/room-store.ts), [`telemetry.ts`](../packages/types/src/telemetry.ts) |
@@ -197,7 +197,7 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 #### Fase 0 — Rede de segurança (P)
 
-- [ ] Criar o CI com typecheck, Biome, testes e checagem de migração pendente (T1).
+- [x] Criar o CI com typecheck, Biome, testes, checagem de migração pendente, build e `test:e2e` com Postgres (T1). O teste de voz continua local.
 - [ ] Mudar `LOG_LEVEL` para `info` no `.env.example` (S3).
 - [x] Remover `Websrc.zip` e `voice-report.json` do Git e ignorar relatórios (T5).
 - [ ] Fixar as versões de Ollama e speaches (T2).
