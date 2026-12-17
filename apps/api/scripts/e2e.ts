@@ -1,11 +1,12 @@
 /**
- * End-to-end check of the running API against a real Postgres.
+ * End-to-end check of the running API against a real Postgres and Synapse (every session gets its
+ * own Matrix call room).
  *
  * Usage: bun --env-file=../../.env scripts/e2e.ts
  * Env: API_BASE_URL (default http://localhost:$API_PORT), AGENT_SECRET, MATRIX_WEBHOOK_SECRET,
  * DATABASE_URL, WEB_ORIGIN, E2E_REPORT_PATH (optional JSON report path), MATRIX_BOT_USER_ID
  * (default @monibot:localhost), MATRIX_AS_TOKEN and MATRIX_HOMESERVER_URL (default
- * http://127.0.0.1:8008; without the token the call-room checks skip reading Synapse).
+ * http://127.0.0.1:8008).
  *
  * Ollama and LiveKit may be offline: the endpoints that need them must then fail with
  * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path.
@@ -121,7 +122,8 @@ let researcher = ''
 let student = ''
 let ragSessionId = ''
 let audioOnlySessionId = ''
-const matrixRoomId = `!e2e${crypto.randomUUID().slice(0, 8)}:monibot.test`
+let matrixRoomId = ''
+let legacySessionId = ''
 
 await check('health responds with the success envelope', async () => {
   const { status, json } = await call('/api/health')
@@ -171,7 +173,7 @@ await check('invalid session payload returns 400 VALIDATION_ERROR with details',
 await check('researcher creates sessions with explicit experimental flags', async () => {
   const rag = await call('/api/sessions', {
     cookie: researcher,
-    body: { title: 'E2E RAG + avatar', matrixRoomId },
+    body: { title: 'E2E RAG + avatar' },
   })
   assert(rag.status === 201, `status ${rag.status}: ${rag.text}`)
   const ragSession = dataOf<{
@@ -179,14 +181,15 @@ await check('researcher creates sessions with explicit experimental flags', asyn
     ragEnabled: boolean
     avatarEnabled: boolean
     status: string
+    matrixRoomId: string
+    callClient: string
   }>(rag.json)
   assert(ragSession.ragEnabled && ragSession.avatarEnabled, 'defaults must be true/true')
   assert(ragSession.status === 'scheduled', 'new session must be scheduled')
-  assert(
-    (ragSession as { callClient?: string }).callClient === 'element_call',
-    'a Matrix session is recorded as an Element Call session'
-  )
+  assert(ragSession.callClient === 'element_call', 'sessions are recorded as Element Call')
+  assert(ragSession.matrixRoomId.startsWith('!'), 'every session has a Matrix call room')
   ragSessionId = ragSession.id
+  matrixRoomId = ragSession.matrixRoomId
 
   const audio = await call('/api/sessions', {
     cookie: researcher,
@@ -194,7 +197,6 @@ await check('researcher creates sessions with explicit experimental flags', asyn
       title: 'E2E LLM only, audio only',
       ragEnabled: false,
       avatarEnabled: false,
-      createMatrixRoom: false,
     },
   })
   assert(audio.status === 201, `status ${audio.status}`)
@@ -202,10 +204,6 @@ await check('researcher creates sessions with explicit experimental flags', asyn
     audio.json
   )
   assert(!audioSession.ragEnabled && !audioSession.avatarEnabled, 'flags must persist as false')
-  assert(
-    (audioSession as { callClient?: string }).callClient === 'livekit_web',
-    'a session without a Matrix room is recorded as a direct LiveKit session'
-  )
   audioOnlySessionId = audioSession.id
   return audio.status
 })
@@ -499,7 +497,32 @@ await check('agent events stream requires a signed-in user (401)', async () => {
   return status
 })
 
-await check('agent presence is a no-op for a session without a Matrix room', async () => {
+await check(
+  'sessions from before the Matrix call rooms are kept but cannot be joined',
+  async () => {
+    const [row] = await db
+      .insert(tutoringSessions)
+      .values({ title: 'E2E legacy', livekitRoomName: 'e2e-legacy', callClient: 'livekit_web' })
+      .returning()
+    assert(row, 'legacy row inserted')
+    legacySessionId = row.id
+    const read = await call(`/api/sessions/${legacySessionId}`, { cookie: researcher })
+    assert(read.status === 200, `status ${read.status}`)
+    assert(
+      dataOf<{ callClient: string }>(read.json).callClient === 'livekit_web',
+      'call client kept'
+    )
+    const credentials = await call(`/api/sessions/${legacySessionId}/matrix-credentials`, {
+      cookie: student,
+      method: 'POST',
+    })
+    assert(credentials.status === 409, `credentials status ${credentials.status}`)
+    expectEnvelopeError(credentials.json, 'CONFLICT')
+    return credentials.status
+  }
+)
+
+await check('agent presence is not announced before any student joined the call', async () => {
   const { status, json } = await call(`/api/sessions/${audioOnlySessionId}/agent-presence`, {
     headers: { 'x-agent-secret': agentSecret },
     body: { state: 'joined' },
@@ -509,22 +532,6 @@ await check('agent presence is a no-op for a session without a Matrix room', asy
   assert(result.matrixMembership === 'not_applicable', `outcome ${result.matrixMembership}`)
   return status
 })
-
-await check(
-  'agent presence for a room the homeserver cannot join is not_applicable, not 503 (or 503 if Synapse is down)',
-  async () => {
-    const { status, json } = await call(`/api/sessions/${ragSessionId}/agent-presence`, {
-      headers: { 'x-agent-secret': agentSecret },
-      body: { state: 'heartbeat' },
-    })
-    if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-    else {
-      const result = dataOf<{ matrixMembership: string }>(json)
-      assert(result.matrixMembership === 'not_applicable', `outcome ${result.matrixMembership}`)
-    }
-    return status
-  }
-)
 
 await check(
   'matrix webhook does not dispatch for a member not connected to LiveKit (or 503 if LiveKit is down)',
@@ -569,16 +576,6 @@ await check(
   }
 )
 
-await check('LiveKit token endpoint issues a token (or 503 if LiveKit is down)', async () => {
-  const { status, json } = await call(`/api/sessions/${ragSessionId}/token`, {
-    cookie: student,
-    body: { participantName: 'Aluno E2E' },
-  })
-  if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-  else assert(typeof dataOf<{ token: string }>(json).token === 'string', 'token string')
-  return status
-})
-
 // Documents present before this run are never touched by the cleanup.
 const createdDocumentIds: string[] = []
 const knownDocumentIds = new Set(
@@ -615,72 +612,12 @@ await check(
   }
 )
 
-const callKey = `e2e-${crypto.randomUUID()}`
-let encryptedSessionId = ''
-
-await check('an E2EE key without a Matrix room is rejected (400)', async () => {
-  const { status, json } = await call('/api/sessions', {
-    cookie: researcher,
-    body: { title: 'E2E key without room', e2eeSharedKey: callKey },
-  })
-  assert(status === 400, `status ${status}`)
-  expectEnvelopeError(json, 'VALIDATION_ERROR')
-  return status
-})
-
-await check('an encrypted session never exposes its key and stores it sealed', async () => {
-  const { status, json, text } = await call('/api/sessions', {
-    cookie: researcher,
-    body: {
-      title: 'E2E encrypted call',
-      matrixRoomId: `${matrixRoomId}e2ee`,
-      e2eeSharedKey: callKey,
-    },
-  })
-  assert(status === 201, `status ${status}: ${text}`)
-  const session = dataOf<{ id: string; e2eeEnabled: boolean }>(json)
-  assert(session.e2eeEnabled, 'e2eeEnabled must be true')
-  assert(!text.includes(callKey), 'create response leaks the key')
-  encryptedSessionId = session.id
-  const list = await call('/api/sessions', { cookie: researcher })
-  assert(!list.text.includes(callKey), 'session list leaks the key')
-  const [row] = await db
-    .select({ sealed: tutoringSessions.e2eeKeyCiphertext })
-    .from(tutoringSessions)
-    .where(eq(tutoringSessions.id, encryptedSessionId))
-  assert(row?.sealed && !row.sealed.includes(callKey), 'key must be stored sealed, not in clear')
-  return status
-})
-
-await check('the E2EE key endpoint rejects callers without the agent secret (401)', async () => {
-  const { status, json } = await call(`/api/sessions/${encryptedSessionId}/e2ee-key`, {
-    cookie: researcher,
-  })
-  assert(status === 401, `status ${status}`)
-  expectEnvelopeError(json, 'UNAUTHORIZED')
-  return status
-})
-
-await check('the agent reads the call key; ending the session erases it', async () => {
-  const keyUrl = `/api/sessions/${encryptedSessionId}/e2ee-key`
-  const agent = { headers: { 'x-agent-secret': agentSecret } }
-  const before = await call(keyUrl, agent)
-  assert(before.status === 200, `status ${before.status}`)
-  assert(dataOf<{ sharedKey: string | null }>(before.json).sharedKey === callKey, 'key round-trip')
-  const ended = await call(`/api/sessions/${encryptedSessionId}/end`, {
-    cookie: researcher,
-    method: 'POST',
-  })
-  assert(ended.status === 200, `end status ${ended.status}`)
-  const after = await call(keyUrl, agent)
-  assert(dataOf<{ sharedKey: string | null }>(after.json).sharedKey === null, 'key must be erased')
-  return after.status
-})
-
-let ownRoomSessionId = ''
-let ownRoomId = ''
 const homeserverUrl = process.env.MATRIX_HOMESERVER_URL ?? 'http://127.0.0.1:8008'
-const asToken = process.env.MATRIX_AS_TOKEN
+const asToken = required('MATRIX_AS_TOKEN')
+let callSessionId = ''
+let callRoomId = ''
+let callKey = ''
+let issuedAccessToken = ''
 
 /** Room state as the appservice bot, to check what the API created. */
 async function botRoomState(roomId: string) {
@@ -691,41 +628,6 @@ async function botRoomState(roomId: string) {
   return { status: response.status, events: Array.isArray(body) ? body : [] }
 }
 
-await check(
-  'a session without a linked call gets its own encrypted Matrix call room (or 503 if Synapse is down)',
-  async () => {
-    const { status, json, text } = await call('/api/sessions', {
-      cookie: researcher,
-      body: { title: 'E2E sala criada pela API' },
-    })
-    if (status === 503) {
-      expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-      return status
-    }
-    assert(status === 201, `status ${status}: ${text}`)
-    const session = dataOf<{ id: string; matrixRoomId: string | null; e2eeEnabled: boolean }>(json)
-    assert(session.matrixRoomId?.startsWith('!'), 'a room ID')
-    assert(session.e2eeEnabled, 'the call password must be stored')
-    ownRoomSessionId = session.id
-    ownRoomId = session.matrixRoomId ?? ''
-    if (!asToken) return status
-    const state = await botRoomState(ownRoomId)
-    assert(state.status === 200, `room state status ${state.status}`)
-    const content = (type: string) =>
-      (
-        state.events.find((event: { type?: string }) => event.type === type) as
-          | { content?: Record<string, unknown> }
-          | undefined
-      )?.content
-    assert(content('m.room.join_rules')?.join_rule === 'invite', 'invite-only room')
-    const events = content('m.room.power_levels')?.events as Record<string, number> | undefined
-    assert(events?.['org.matrix.msc3401.call.member'] === 0, 'members may publish call memberships')
-    return status
-  }
-)
-
-let issuedAccessToken = ''
-
 async function matrixWhoamiStatus(accessToken: string) {
   const response = await fetch(new URL('/_matrix/client/v3/account/whoami', homeserverUrl), {
     headers: { authorization: `Bearer ${accessToken}` },
@@ -733,83 +635,108 @@ async function matrixWhoamiStatus(accessToken: string) {
   return response.status
 }
 
-await check('call credentials require a signed-in user (401)', async () => {
-  const { status } = await call(`/api/sessions/${audioOnlySessionId}/matrix-credentials`, {
-    method: 'POST',
+await check('a session gets its own invite-only Matrix call room', async () => {
+  const { status, json, text } = await call('/api/sessions', {
+    cookie: researcher,
+    body: { title: 'E2E chamada' },
+  })
+  assert(status === 201, `status ${status}: ${text}`)
+  const session = dataOf<{ id: string; matrixRoomId: string }>(json)
+  callSessionId = session.id
+  callRoomId = session.matrixRoomId
+  const state = await botRoomState(callRoomId)
+  assert(state.status === 200, `room state status ${state.status}`)
+  const content = (type: string) =>
+    (
+      state.events.find((event: { type?: string }) => event.type === type) as
+        | { content?: Record<string, unknown> }
+        | undefined
+    )?.content
+  assert(content('m.room.join_rules')?.join_rule === 'invite', 'invite-only room')
+  const events = content('m.room.power_levels')?.events as Record<string, number> | undefined
+  assert(events?.['org.matrix.msc3401.call.member'] === 0, 'members may publish call memberships')
+  return status
+})
+
+await check('the E2EE key endpoint rejects callers without the agent secret (401)', async () => {
+  const { status, json } = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
+    cookie: researcher,
   })
   assert(status === 401, `status ${status}`)
+  expectEnvelopeError(json, 'UNAUTHORIZED')
   return status
 })
 
-await check('call credentials are refused for a session without a Matrix room (409)', async () => {
-  const { status, json } = await call(`/api/sessions/${audioOnlySessionId}/matrix-credentials`, {
-    cookie: student,
-    method: 'POST',
+await check('the call key is stored sealed and only the agent reads it', async () => {
+  const { status, json } = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
+    headers: { 'x-agent-secret': agentSecret },
   })
-  assert(status === 409, `status ${status}`)
-  expectEnvelopeError(json, 'CONFLICT')
+  assert(status === 200, `status ${status}`)
+  callKey = dataOf<{ sharedKey: string | null }>(json).sharedKey ?? ''
+  assert(callKey.length >= 16, 'the session has a call key')
+  const list = await call('/api/sessions', { cookie: researcher })
+  assert(list.text.includes(callSessionId) && !list.text.includes(callKey), 'list leaks the key')
+  const [row] = await db
+    .select({ sealed: tutoringSessions.e2eeKeyCiphertext })
+    .from(tutoringSessions)
+    .where(eq(tutoringSessions.id, callSessionId))
+  assert(row?.sealed && !row.sealed.includes(callKey), 'key must be stored sealed, not in clear')
   return status
 })
 
-await check(
-  'a student gets a working Matrix login for the call room, never cached (or 503 if Synapse is down)',
-  async () => {
-    if (!ownRoomSessionId) return 0
-    const { status, json, response } = await call(
-      `/api/sessions/${ownRoomSessionId}/matrix-credentials`,
-      { cookie: student, method: 'POST' }
-    )
-    if (status === 503) {
-      expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-      return status
-    }
-    assert(status === 200, `status ${status}`)
-    assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
-    const credentials = dataOf<{
-      userId: string
-      accessToken: string
-      roomId: string
-      callPassword: string | null
-    }>(json)
-    assert(credentials.userId.startsWith('@aluno-'), `student namespace, got ${credentials.userId}`)
-    assert(credentials.roomId === ownRoomId, 'the session call room')
-    assert(credentials.callPassword !== null, 'the call password')
-    assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
-    issuedAccessToken = credentials.accessToken
-    return status
-  }
-)
+await check('a student gets a working Matrix login for the call room, never cached', async () => {
+  const { status, json, response } = await call(
+    `/api/sessions/${callSessionId}/matrix-credentials`,
+    { cookie: student, method: 'POST' }
+  )
+  assert(status === 200, `status ${status}`)
+  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
+  const credentials = dataOf<{
+    userId: string
+    accessToken: string
+    roomId: string
+    callPassword: string
+  }>(json)
+  assert(credentials.userId.startsWith('@aluno-'), `student namespace, got ${credentials.userId}`)
+  assert(credentials.roomId === callRoomId, 'the session call room')
+  assert(credentials.callPassword === callKey, 'student and agent share the call key')
+  assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
+  issuedAccessToken = credentials.accessToken
+  return status
+})
 
 await check('ending a session closes the call room the API created', async () => {
-  if (!ownRoomSessionId) return 0
-  const { status } = await call(`/api/sessions/${ownRoomSessionId}/end`, {
+  const { status } = await call(`/api/sessions/${callSessionId}/end`, {
     cookie: researcher,
     method: 'POST',
   })
   assert(status === 200, `end status ${status}`)
-  if (!asToken) return status
   // A user who left can still read the state as of leaving, so check the bot's joined rooms.
   const url = new URL('/_matrix/client/v3/joined_rooms', homeserverUrl)
   url.searchParams.set('user_id', botUserId)
   const response = await fetch(url, { headers: { authorization: `Bearer ${asToken}` } })
   const joined = ((await response.json()) as { joined_rooms?: string[] }).joined_rooms ?? []
-  assert(!joined.includes(ownRoomId), 'the bot is still in the room')
+  assert(!joined.includes(callRoomId), 'the bot is still in the room')
   return status
 })
 
-await check('ending the session revokes the issued Matrix login and refuses new ones', async () => {
-  if (!ownRoomSessionId) return 0
-  if (issuedAccessToken) {
+await check(
+  'ending the session revokes the issued Matrix login, erases the key and refuses new logins',
+  async () => {
     const whoami = await matrixWhoamiStatus(issuedAccessToken)
     assert(whoami === 401, `the issued token still works (whoami ${whoami})`)
+    const key = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
+      headers: { 'x-agent-secret': agentSecret },
+    })
+    assert(dataOf<{ sharedKey: string | null }>(key.json).sharedKey === null, 'key must be erased')
+    const { status } = await call(`/api/sessions/${callSessionId}/matrix-credentials`, {
+      cookie: student,
+      method: 'POST',
+    })
+    assert(status === 409, `status ${status}`)
+    return status
   }
-  const { status } = await call(`/api/sessions/${ownRoomSessionId}/matrix-credentials`, {
-    cookie: student,
-    method: 'POST',
-  })
-  assert(status === 409, `status ${status}`)
-  return status
-})
+)
 
 await check('researcher ends a session', async () => {
   const { status, json } = await call(`/api/sessions/${audioOnlySessionId}/end`, {
@@ -821,9 +748,8 @@ await check('researcher ends a session', async () => {
   return status
 })
 
-// Fixture sessions point at fake Matrix rooms; left open, the web app lists them as joinable and
-// their agent cannot publish its Matrix presence. Ended even when checks above failed.
-for (const id of [ragSessionId, audioOnlySessionId, encryptedSessionId, ownRoomSessionId].filter(
+// Left open, the web app would list the fixtures as joinable. Ended even when checks above failed.
+for (const id of [ragSessionId, audioOnlySessionId, callSessionId, legacySessionId].filter(
   Boolean
 )) {
   const { status } = await call(`/api/sessions/${id}/end`, { cookie: researcher, method: 'POST' })

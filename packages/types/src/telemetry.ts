@@ -6,7 +6,7 @@ import { retrievedChunkRefSchema } from './knowledge'
 export const agentStateSchema = z.enum(AGENT_STATES)
 export type AgentState = z.infer<typeof agentStateSchema>
 
-/** Payload published by the worker on the `AGENT_STATE_TOPIC` DataChannel topic. */
+/** Course material behind an answer, shown beside the call. */
 export const agentSourceSchema = z.object({
   documentTitle: z.string(),
   score: z.number(),

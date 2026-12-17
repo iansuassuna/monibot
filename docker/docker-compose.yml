@@ -176,7 +176,6 @@ services:
       <<: *app-env
       API_PORT: "3001"
       LIVEKIT_URL: ${LIVEKIT_CONTAINER_URL:-ws://host.docker.internal:7880}
-      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
       # Publishes the agent's MatrixRTC membership so Element Call shows it.
       MATRIX_HOMESERVER_URL: ${MATRIX_CONTAINER_URL:-http://host.docker.internal:8008}
       MATRIX_BOT_USER_ID: ${MATRIX_BOT_USER_ID:-@monibot:localhost}

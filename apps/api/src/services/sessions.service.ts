@@ -11,7 +11,7 @@ import { env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
 import { retireSessionAgent } from './livekit.service'
-import { closeCallRoom, createCallRoom, watchLinkedCallRoom } from './matrix-rooms.service'
+import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
 
 export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => ({
   id: row.id,
@@ -30,8 +30,8 @@ export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => (
 })
 
 /**
- * Prefix of the LiveKit room a session gets at creation. A Matrix session adopts the call's own
- * room (named by lk-jwt-service) once its first member joins.
+ * Prefix of the LiveKit room a session gets at creation. It adopts the call's own room (named
+ * by lk-jwt-service) once its first member joins.
  */
 const PLACEHOLDER_ROOM_PREFIX = 'monibot-'
 
@@ -43,24 +43,18 @@ export function hasAdoptedCallRoom(row: TutoringSessionRow): boolean {
 /** Element Call's shared-key password for a call room the API creates (128 bits). */
 const newCallPassword = () => randomBytes(16).toString('base64url')
 
+/** Creates a session with its own encrypted Matrix call room. */
 export async function createSession(input: CreateTutoringSession): Promise<TutoringSession> {
-  const { createMatrixRoom, e2eeSharedKey: linkedCallKey, ...fields } = input
-  let e2eeSharedKey = linkedCallKey
-  if (fields.matrixRoomId === null && createMatrixRoom) {
-    fields.matrixRoomId = await createCallRoom(fields.title)
-    e2eeSharedKey = newCallPassword()
-  } else if (fields.matrixRoomId !== null) {
-    await watchLinkedCallRoom(fields.matrixRoomId)
-  }
+  const matrixRoomId = await createCallRoom(input.title)
   const [row] = await getDb()
     .insert(tutoringSessions)
     .values({
-      ...fields,
+      ...input,
+      matrixRoomId,
       llmModel: input.llmModel ?? env.OLLAMA_LLM_MODEL,
       livekitRoomName: `${PLACEHOLDER_ROOM_PREFIX}${crypto.randomUUID()}`,
-      // Students of a Matrix session join through Element Call (embedded or by link).
-      callClient: fields.matrixRoomId === null ? 'livekit_web' : 'element_call',
-      e2eeKeyCiphertext: e2eeSharedKey ? await sealSecret(e2eeSharedKey, env.AGENT_SECRET) : null,
+      callClient: 'element_call',
+      e2eeKeyCiphertext: await sealSecret(newCallPassword(), env.AGENT_SECRET),
     })
     .returning()
   if (!row) throw new Error('Insert into tutoring_sessions returned no row')

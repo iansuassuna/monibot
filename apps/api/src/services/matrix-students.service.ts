@@ -9,12 +9,11 @@ import {
   studentMatrixLocalpart,
 } from '../lib/matrix-rtc'
 import { ensureAgentDispatched } from './livekit.service'
-import { agentIdentityForSession } from './matrix.service'
+import { AGENT_IDENTITY } from './matrix.service'
 import {
   ensureDisplayName,
   getRoomState,
   inviteToRoom,
-  isMatrixAppserviceConfigured,
   joinRoomAs,
   loginAppserviceUser,
   registerAppserviceUser,
@@ -34,7 +33,8 @@ export interface CallParticipant {
  * Call: their own Matrix account (created on first use, in the appservice namespace), membership
  * of the call room, and a login on the session's fixed device (`sessionDeviceId`), so every page
  * load joins as the same LiveKit identity. Ending the session deletes the device, revoking every
- * token issued on it. Only call rooms the API created qualify: a linked call has its own link.
+ * token issued on it. Only call rooms the API created qualify: some older sessions have none, or
+ * were linked to a call started elsewhere.
  */
 export async function issueCallCredentials(
   sessionId: string,
@@ -44,9 +44,6 @@ export async function issueCallCredentials(
   if (row.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
   if (!row.matrixRoomId) {
     throw new HttpError(409, 'CONFLICT', 'Tutoring session has no Matrix call room')
-  }
-  if (!isMatrixAppserviceConfigured()) {
-    throw new HttpError(503, 'UPSTREAM_UNAVAILABLE', 'Matrix is not configured (MATRIX_AS_TOKEN)')
   }
   const roomId = row.matrixRoomId
   if (!roomCreatedBy(await getRoomState(roomId), env.MATRIX_BOT_USER_ID)) {
@@ -65,12 +62,13 @@ export async function issueCallCredentials(
     name: sessionDeviceName(sessionId),
   })
   const { sharedKey } = await getAgentE2eeKey(sessionId)
+  if (!sharedKey) throw new HttpError(409, 'CONFLICT', 'Tutoring session has no call key')
   // A rejoin from the same device republishes an identical membership, which Synapse drops: no
   // event, no dispatch. The student is about to join, so make sure the agent will be there.
   if (hasAdoptedCallRoom(row)) {
     await ensureAgentDispatched(row.livekitRoomName, {
       sessionId,
-      participantIdentity: agentIdentityForSession(row),
+      participantIdentity: AGENT_IDENTITY,
     }).catch((error: unknown) =>
       logger.warn('Could not ensure the agent before the student joins', { sessionId, error })
     )

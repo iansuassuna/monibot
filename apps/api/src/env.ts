@@ -18,25 +18,14 @@ const envSchema = z.object({
   ),
   /** LiveKit as reached by this server (server SDK calls). */
   LIVEKIT_URL: z.url(),
-  /** LiveKit as reached by browsers; defaults to LIVEKIT_URL (differs inside containers). */
-  LIVEKIT_PUBLIC_URL: z.preprocess(
-    (value) => (value === '' ? undefined : value),
-    z.url().optional()
-  ),
   LIVEKIT_API_KEY: z.string().min(1),
   LIVEKIT_API_SECRET: z.string().min(1),
   LIVEKIT_AGENT_NAME: z.string().min(1).default('monibot'),
   MATRIX_WEBHOOK_SECRET: z.string().min(16, 'MATRIX_WEBHOOK_SECRET must be at least 16 characters'),
   /** Homeserver client-server API, used as the appservice to show the agent in calls. */
   MATRIX_HOMESERVER_URL: z.url().default('http://127.0.0.1:8008'),
-  /**
-   * Appservice `as_token`. Without it the agent still serves Matrix calls but publishes no
-   * MatrixRTC membership, so Element Call does not show it.
-   */
-  MATRIX_AS_TOKEN: z.preprocess(
-    (value) => (value === '' ? undefined : value),
-    z.string().min(16, 'MATRIX_AS_TOKEN must be at least 16 characters').optional()
-  ),
+  /** Appservice `as_token`: the API creates the call rooms and the students' accounts with it. */
+  MATRIX_AS_TOKEN: z.string().min(16, 'MATRIX_AS_TOKEN must be at least 16 characters'),
   /** Homeserver as reached by browsers (students' Element Call); defaults to MATRIX_HOMESERVER_URL. */
   MATRIX_PUBLIC_URL: z.preprocess(
     (value) => (value === '' ? undefined : value),

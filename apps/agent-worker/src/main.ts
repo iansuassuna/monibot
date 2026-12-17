@@ -11,10 +11,9 @@ import {
 } from '@livekit/agents'
 import * as openai from '@livekit/agents-plugin-openai'
 import * as silero from '@livekit/agents-plugin-silero'
-import type { E2EEOptions } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
 import { AGENT_DISPLAY_NAME, type AgentSource, agentDispatchMetadataSchema } from '@monibot/types'
-import { AgentStatePublisher, dataChannelTransport } from './agent-state-publisher'
+import { AgentStatePublisher } from './agent-state-publisher'
 import { fetchE2eeKey, fetchSession, sendAgentEvent, sendInteractionLog } from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
@@ -51,21 +50,13 @@ export default defineAgent<ProcessData>({
     }
 
     // Joining an encrypted call without its key would fail silently (no error, only silence).
-    let e2ee: E2EEOptions | undefined
-    if (session.e2eeEnabled) {
-      const { sharedKey } = await fetchE2eeKey(sessionId)
-      if (!sharedKey) throw new Error(`Session ${sessionId} is encrypted but has no key`)
-      e2ee = sharedKeyE2eeOptions(sharedKey)
-    }
-    watchStudentAudioDecryption(ctx.room, { sessionId, e2eeEnabled: session.e2eeEnabled })
+    const { sharedKey } = await fetchE2eeKey(sessionId)
+    if (!sharedKey) throw new Error(`Session ${sessionId} has no call key`)
+    watchStudentAudioDecryption(ctx.room, { sessionId })
     encryptRoomData(ctx.room)
-    await ctx.connect(e2ee)
-    const inElementCall = session.callClient === 'element_call'
-    // An Element Call page is not in the LiveKit room: it follows the agent through the API's
-    // live stream. Nothing goes to the DataChannel there.
-    const publisher = new AgentStatePublisher(
-      inElementCall ? (event) => sendAgentEvent(sessionId, event) : dataChannelTransport(ctx.room)
-    )
+    await ctx.connect(sharedKeyE2eeOptions(sharedKey))
+    // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
+    const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
     const tracker = new TurnTracker({ sessionId, ragEnabled: session.ragEnabled })
     const reporter = new TelemetryReporter(sendInteractionLog, {
       onDropped: (_log, error) =>
@@ -78,9 +69,8 @@ export default defineAgent<ProcessData>({
         logger.error('Telemetry upload failed; turn kept in buffer', { sessionId, error }),
     })
     let sources: AgentSource[] = []
-    // Avatar condition in an Element Call call: MoniBot's face is its video tile. In a direct
-    // LiveKit room the web page draws the avatar itself, so no video is published there.
-    const mouth = session.avatarEnabled && inElementCall ? new MouthEnvelope() : undefined
+    // Avatar condition: MoniBot's face is its video tile in the call.
+    const mouth = session.avatarEnabled ? new MouthEnvelope() : undefined
 
     const agentSession = new voice.AgentSession({
       vad: ctx.proc.userData.vad,
@@ -216,7 +206,7 @@ export default defineAgent<ProcessData>({
       avatarEnabled: session.avatarEnabled,
       llmModel: session.llmModel,
     })
-    if (session.matrixRoomId) ctx.addShutdownCallback(startMatrixPresence(sessionId))
+    ctx.addShutdownCallback(startMatrixPresence(sessionId))
     if (mouth) {
       const stopAvatar = await publishAvatarVideo(ctx.room, {
         sessionId,
@@ -230,7 +220,7 @@ export default defineAgent<ProcessData>({
 })
 
 /**
- * Joins with the identity the API chose (Matrix calls need the agent's MatrixRTC identity);
+ * Joins with the identity the API chose (the agent's MatrixRTC identity);
  * malformed metadata falls back to the SDK default and fails loudly in `entry`.
  */
 async function acceptJob(request: JobRequest): Promise<void> {

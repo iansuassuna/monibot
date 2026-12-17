@@ -17,7 +17,10 @@ export function StudentSessionList() {
   if (sessions.isPending) return <Skeleton className="h-40 w-full" />
   if (sessions.error) return <Alert variant="destructive">{describeError(sessions.error)}</Alert>
 
-  const open = sessions.data.filter((session) => session.status !== 'ended')
+  // Sessions from before every one had an Element Call call can no longer be joined.
+  const open = sessions.data.filter(
+    (session) => session.status !== 'ended' && session.callClient === 'element_call'
+  )
   if (open.length === 0) {
     return (
       <p className="rounded-xl border border-dashed py-12 text-center text-muted-foreground text-sm">

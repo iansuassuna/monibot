@@ -52,7 +52,7 @@ Modelos padrão: `faster-whisper-small` (STT), `nomic-embed-text-v2-moe` (embedd
 8. Ao desligar, o aluno vai para o questionário SUS/TAM.
 9. O pesquisador encerra a sessão (a API retira o agente, revoga os dispositivos e fecha a sala) e exporta os dados.
 
-**Variante LiveKit direta** (sessão sem sala Matrix): o aluno recebe um token, entra pela própria página e os estados chegam pelo DataChannel. O avatar é desenhado na página, não como vídeo.
+A variante com sala LiveKit direta, sem Matrix, saiu na etapa 5.
 
 ### 2.4 Linha de base da verificação
 
@@ -61,7 +61,7 @@ Modelos padrão: `faster-whisper-small` (STT), `nomic-embed-text-v2-moe` (embedd
 | `bun run typecheck` | 7 de 7 tarefas passam |
 | `bunx @biomejs/biome check .` | 169 arquivos, sem erros |
 | `bun run test` | 121 testes passam (API 79, worker 31, web 11) |
-| `test:e2e` (46 verificações HTTP) | 46 passam, antes e depois da etapa 2 |
+| `test:e2e` (46 verificações HTTP) | 46 passam, antes e depois da etapa 2; 41 de 41 depois da etapa 5, que removeu os casos do fluxo antigo |
 | `test:voice-e2e` | 3 chamadas passam, antes e depois da etapa 2: Element Call com RAG e avatar, Element Call só com LLM e LiveKit direto com RAG |
 
 Um turno por chamada, em banco separado e nesta máquina: fim da fala até o primeiro áudio entre 8 e 18 s, com o LLM como maior parcela. Serve para detectar quebras, não como medida do estudo.
@@ -113,8 +113,8 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | A2 | P1 | "A sala real já é conhecida?" é deduzido do prefixo `monibot-` no nome da sala | [`sessions.service.ts:36`](../apps/api/src/services/sessions.service.ts) |
 | A3 | P1 | Operações parciais sem recuperação: se o `INSERT` falha, a sala Matrix fica órfã; se o Matrix está fora do ar no encerramento, a sala nunca é fechada | [`sessions.service.ts:46`](../apps/api/src/services/sessions.service.ts) |
 | A4 | P1 | O `entry` do worker tem cerca de 180 linhas e mistura configuração, modelos, eventos, telemetria e encerramento; não é testável | [`main.ts:44`](../apps/agent-worker/src/main.ts) |
-| A5 | P1 | Sessão vinculada a uma chamada externa abre a sala embutida, que a API recusa com 409; o aluno lê "Esta ação já foi realizada" | [`tutoring-room.tsx:52`](../apps/web/src/components/room/tutoring-room.tsx), [`matrix-students.service.ts:53`](../apps/api/src/services/matrix-students.service.ts), [`errors.ts:7`](../apps/web/src/lib/errors.ts) |
-| A6 | P2 | As duas salas repetem cabeçalho e layout, e os dois ouvintes de estado repetem a validação | [`room-stage.tsx`](../apps/web/src/components/room/room-stage.tsx), [`element-call-room.tsx`](../apps/web/src/components/room/element-call-room.tsx) |
+| A5 | P1 | **Resolvido na etapa 5.** Sessão vinculada a uma chamada externa abre a sala embutida, que a API recusa com 409; o aluno lê "Esta ação já foi realizada" | [`tutoring-room.tsx:52`](../apps/web/src/components/room/tutoring-room.tsx), [`matrix-students.service.ts:53`](../apps/api/src/services/matrix-students.service.ts), [`errors.ts:7`](../apps/web/src/lib/errors.ts) |
+| A6 | P2 | **Resolvido na etapa 5.** As duas salas repetem cabeçalho e layout, e os dois ouvintes de estado repetem a validação | `room-stage.tsx` (removido), [`element-call-room.tsx`](../apps/web/src/components/room/element-call-room.tsx) |
 | A7 | P2 | Os nomes do evento `call.member` são redeclarados em vários arquivos, e o servidor Matrix é extraído do ID do bot em dois lugares | [`matrix-rtc.ts`](../apps/api/src/lib/matrix-rtc.ts), [`matrix.routes.ts:15`](../apps/api/src/routes/matrix.routes.ts), [`matrix-client.service.ts`](../apps/api/src/services/matrix-client.service.ts) |
 | A8 | P2 | O web lê `process.env` em três arquivos, sem o `src/env.ts` que o `CLAUDE.md` exige | [`rpc.ts`](../apps/web/src/lib/rpc.ts), [`server-session.ts`](../apps/web/src/lib/server-session.ts), [`next.config.ts`](../apps/web/next.config.ts) |
 
@@ -139,7 +139,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 | 2 | Preparação para o teste externo | Feita |
 | 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Arquivos prontos; aguarda os endereços públicos |
 | 4 | Redução dos scripts | Feita |
-| 5 | Fluxo único com Matrix | Aguarda |
+| 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
 | 7 | Frontend da chamada | Aguarda |
 | 8 | Ports & Adapters | Aguarda |
@@ -177,8 +177,11 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 5 — Fluxo único com Matrix
 
-- Saem a sala LiveKit direta e o vínculo com chamadas externas (R1). Resolve A5 e A6.
-- O valor `livekit_web` continua no banco por causa das sessões antigas.
+- [x] Saíram a sala LiveKit direta, o endpoint de token e o vínculo com chamadas externas (R1). Resolve A5 e A6.
+- [x] O valor `livekit_web` continua no banco. Sessões antigas podem ser lidas, avaliadas e encerradas, mas não abertas.
+- [x] `MATRIX_AS_TOKEN` passa a ser obrigatório para a API iniciar.
+- [x] O CI sobe Synapse e LiveKit de verdade.
+- [x] Conferido no navegador, sem microfone: criar a sessão, entrar, ver o MoniBot, levantar e abaixar a mão, sair e cair na avaliação.
 
 ### Etapa 6 — Backend da chamada
 
@@ -245,11 +248,10 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 #### Fase 4 — Frontend (M)
 
-- [ ] Extrair o layout comum das salas e uma única função de validação dos eventos do agente (A6).
-- [ ] Tratar a sessão vinculada com orientação própria e revisar a mensagem de `CONFLICT` (A5).
+- [x] Uma só sala e um só ouvinte de eventos (A5, A6), na etapa 5.
 - [ ] Criar `src/env.ts` (A8) e remover o estado sem uso (T4).
 
-**Pronto quando:** os três casos de sala (Matrix própria, vinculada e LiveKit direta) têm tela coerente, verificada no navegador.
+**Pronto quando:** a sala tem tela coerente, verificada no navegador.
 
 #### Fase 5 — Documentação (P)
 
