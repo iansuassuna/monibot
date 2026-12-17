@@ -32,6 +32,9 @@ docker/demo/.data/
 
 # testing
 coverage/
+# e2e reports (E2E_REPORT_PATH)
+report.json
+*-report.json
 
 # local data
 docker/data/
