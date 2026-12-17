@@ -137,7 +137,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Aguarda dados do servidor |
+| 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Arquivos prontos; aguarda os endereços públicos |
 | 4 | Redução dos scripts | Aguarda |
 | 5 | Fluxo único com Matrix | Aguarda |
 | 6 | Backend da chamada | Aguarda |
@@ -158,7 +158,9 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 3 — Teste externo
 
-- Synapse, `lk-jwt-service` e Element Call no servidor; LiveKit Cloud como SFU; site, API, worker e modelos na máquina local, com o site atrás de um túnel HTTPS que aceite SSE.
+- Synapse, `lk-jwt-service` e Element Call no servidor; LiveKit Cloud como SFU; site, API, worker e modelos na máquina local, publicados por um túnel SSH até o servidor. Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
+- [x] Configuração validada no Synapse 1.165.0 (46 de 46 no `test:e2e`) e uma chamada completa pelo LiveKit Cloud com o Synapse local.
+- [ ] Endereços HTTPS do site, do Element Call e do `lk-jwt-service`, e conserto do repasse ao Synapse (erro 504).
 - [ ] Trocar as senhas de demonstração (S5) e abrir o túnel só durante os testes: o cadastro é aberto e S1 continua pendente.
 - [ ] Entrar por outra rede e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
 - Repetir depois das etapas 5 e 7.
