@@ -14,8 +14,6 @@
     "start": "bun --env-file=../../.env src/server.ts",
     "build": "bun build src/server.ts --target=bun --outdir=dist",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check --write .",
-    "lint:check": "biome check .",
     "test": "bun test",
     "test:e2e": "bun --env-file=../../.env scripts/e2e.ts"
   },

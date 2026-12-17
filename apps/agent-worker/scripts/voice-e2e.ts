@@ -13,7 +13,7 @@
  * E2E_STUDENT_EMAIL/E2E_STUDENT_PASSWORD, E2E_RESEARCHER_EMAIL/E2E_RESEARCHER_PASSWORD,
  * LK_JWT_URL (default http://127.0.0.1:8080), E2E_QUESTION (optional), E2E_REPORT_PATH (optional
  * JSON report). Requires the API, agent worker, LiveKit, Ollama and speaches; MatrixRTC sessions
- * also Synapse and lk-jwt-service (`bun run demo:up`).
+ * also Synapse and lk-jwt-service (`bun run up`).
  */
 import {
   AudioFrame,

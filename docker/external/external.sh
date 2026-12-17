@@ -97,7 +97,7 @@ start() {
   curl -fsS -m 5 -o /dev/null "$MATRIX_HOMESERVER_URL/_matrix/client/versions" \
     || fail "cannot reach Synapse at $MATRIX_HOMESERVER_URL (is the VPN up?)"
   curl -fsS -m 5 -o /dev/null "$(secret OLLAMA_BASE_URL)/api/version" \
-    || fail "Ollama is not running: start the local containers (Postgres, Ollama, speaches)"
+    || fail "Ollama is not running: start the local containers with `bun run up`, then Ctrl+C"
   curl -fsS -m 5 -o /dev/null "$(secret SPEACHES_BASE_URL)/health" || fail "speaches is not running"
 
   # 3100: the site, published by the web-tunnel container. 3101: the API, for Synapse only.

@@ -7,8 +7,6 @@
     "dev": "bun --env-file=../../.env run src/main.ts dev",
     "start": "bun --env-file=../../.env run src/main.ts start",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check --write .",
-    "lint:check": "biome check .",
     "test": "bun test",
     "test:voice-e2e": "bun --env-file=../../.env scripts/voice-e2e.ts"
   },

@@ -18,8 +18,8 @@ packages/db        Drizzle schema (auth, knowledge, sessions, evaluations), pgve
 packages/types     Zod contracts shared by every app, plus the pedagogical prompts
 packages/auth      Better Auth (email + password, student/researcher roles)
 packages/logger    Structured logger
-docker/            Dockerfile + docker-compose.yml (full stack), synapse/ (homeserver + appservice), element-call/,
-                   demo/ (`bun run present`, `demo:up`)
+docker/            docker-compose.yml (every container), monibot.sh (`bun run up` / `down`), Dockerfile, synapse/
+                   (homeserver + appservice), element-call/, external/ (tests from other networks)
 ```
 
 ### How a tutoring call works (Matrix session)
@@ -37,55 +37,36 @@ The browser only talks to the web origin: Next.js proxies `/api/*` to the API, s
 ## Requirements
 
 - [Bun](https://bun.sh) 1.4+
-- Podman or Docker (for Postgres, Ollama, speaches, LiveKit, Synapse)
+- Linux, with rootless Podman and a Compose provider (or Docker: set `CONTAINER_RUNTIME=docker`)
 - About 10 GB of disk for models; a GPU is optional (use speaches' `latest-cuda` tag and Ollama's GPU support)
 
-## Quick start (development)
+## Quick start
 
 ```bash
 bun install
 cp .env.example .env            # replace every change-me secret (openssl rand -base64 32)
-
-# Infrastructure
-podman run -d --name monibot-pg -e POSTGRES_USER=monibot -e POSTGRES_PASSWORD=monibot -e POSTGRES_DB=monibot \
-  -v monibot-pg-data:/var/lib/postgresql/data -p 127.0.0.1:5432:5432 docker.io/pgvector/pgvector:pg16
-podman run -d --name monibot-ollama -e OLLAMA_KEEP_ALIVE=-1 -v monibot-ollama:/root/.ollama \
-  -p 127.0.0.1:11434:11434 docker.io/ollama/ollama
-podman run -d --name monibot-speaches -e WHISPER__TTL=-1 -v monibot-speaches-cache:/home/ubuntu/.cache/huggingface \
-  -p 127.0.0.1:8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu
-podman run -d --name monibot-livekit --network host \
-  docker.io/livekit/livekit-server:v1.13.10 --dev --bind 0.0.0.0   # host network: see Known limitations
-# Synapse (Matrix homeserver + MoniBot appservice); same pinned build as docker/docker-compose.yml
-MATRIX_AS_TOKEN="$(grep '^MATRIX_AS_TOKEN=' .env | cut -d= -f2-)" \
-MATRIX_WEBHOOK_SECRET="$(grep '^MATRIX_WEBHOOK_SECRET=' .env | cut -d= -f2-)" \
-podman run -d --name monibot-synapse -p 8008:8008 -e MATRIX_AS_TOKEN -e MATRIX_WEBHOOK_SECRET \
-  -e MONIBOT_API_URL=http://host.containers.internal:3001/api/matrix \
-  -v "$PWD/docker/synapse:/config:ro,z" -v monibot-synapse-data:/data --entrypoint /bin/sh \
-  docker.io/matrixdotorg/synapse@sha256:97665cd4539dcf107c69fb6afdb720e1d1c9c09fb2b5701fb13d6c33b22cd8f0 \
-  /config/start.sh
-
-# Models
-podman exec monibot-ollama ollama pull nomic-embed-text-v2-moe
-podman exec monibot-ollama ollama pull llama3.1:8b
-curl -X POST http://127.0.0.1:8000/v1/models/Systran/faster-whisper-small
-curl -X POST http://127.0.0.1:8000/v1/models/speaches-ai/piper-pt_BR-faber-medium
-
-# Database + apps
-bun run db:migrate
-bun run dev:full                     # web :3000 + api :3001 + agent worker (`bun run dev` = web + api only)
+bun run up                      # everything, ready to use; the first run downloads images and models
 ```
+
+| Command | What it does |
+|---|---|
+| `bun run up` | Starts the containers, applies migrations, warms the models, runs web, API and agent worker, checks that the whole chain answers, and follows the log (`docker/data/apps.log`). Ctrl+C stops the apps only |
+| `bun run dev` | Web, API and agent worker with logs in the terminal, for coding; the containers must be running |
+| `bun run down` | Stops and removes the containers; the data stays in their volumes |
 
 Open http://localhost:3000 and sign up. Accounts start as **students**; promote a researcher with:
 
 ```bash
-podman exec monibot-pg psql -U monibot -c "update \"user\" set role='researcher' where email='you@example.com'"
+podman exec monibot-postgres-1 psql -U monibot -c "update \"user\" set role='researcher' where email='you@example.com'"
 ```
 
-## Full stack with Compose
+## Apps in containers too
+
+`bun run up` runs the apps on the host. To run them in containers as well:
 
 ```bash
 cp .env.example .env    # fill the secrets, including MATRIX_AS_TOKEN
-docker compose -f docker/docker-compose.yml --env-file .env up -d --build
+docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d --build
 ```
 
 | Service | Port | Notes |
@@ -97,7 +78,8 @@ docker compose -f docker/docker-compose.yml --env-file .env up -d --build
 | ollama | 11434 | `ollama-init` pulls the embedding and LLM models |
 | speaches | 8000 | `speaches-init` downloads Whisper and Piper |
 | livekit | 7880/7881/7882udp | host networking; dev keys `devkey` / `secret` |
-| synapse | 8008 | local homeserver `localhost`, open registration, MoniBot appservice |
+| synapse | 8008 | local homeserver `localhost`, open registration, MoniBot appservice; host networking |
+| synapse-tls | 8448 | Synapse's federation API over TLS, with a local CA |
 | lk-jwt-service | 8080 | LiveKit tokens for Element Call |
 | element-call | 8090 | MatrixRTC client |
 
@@ -126,43 +108,13 @@ For a linked call, create the session **before** the students join: Element Call
 
 Every session records its call client (`call_client`: `element_call` or `livekit_web`) for the methodology — see the footer.
 
-For a local demonstration, run `bun run demo:up` (see *Local Element Call demo*).
+### Presenting
 
-### Local Element Call demo
+`bun run up` takes about 25 s from a cold machine and 10 s with the containers up. Each step exists for a reason:
 
-`lk-jwt-service` validates the caller's Matrix OpenID token over the federation API, which for `server_name: localhost` means HTTPS on port 8448. `bun run demo:up` provides that without disabling TLS verification:
-
-| Container | Role |
-|---|---|
-| `monibot-fed-tls` | Caddy terminating TLS on `:8448` with its own local CA, proxying to Synapse `:8008` |
-| `monibot-lk-jwt` | `lk-jwt-service` trusting the public CAs **plus** that local CA (verification on) |
-| `monibot-element-call` | Element Call on `:8090`, pointed at `127.0.0.1` (rootless Podman resets `::1`) |
-
-It checks each piece, then prints the container table. `bun run demo:down` restores the defaults (no Caddy, `lk-jwt-service` with the image's own trust store, Element Call with `docker/element-call/config.json`). The local CA lives in `docker/demo/.data/` (git-ignored: it holds the CA private key).
-
-### Presenting: `bun run present`
-
-One command brings the prototype up from a cold machine (after a reboot nothing restarts on its own: rootless Podman has no restart service enabled) and proves it is ready:
-
-1. **Pre-checks**: `.env` present, web/API not already running, `OLLAMA_EMBED_NUM_GPU=0` (warns otherwise), and `LOG_LEVEL=debug` replaced by `info` for this run (debug logs transcripts).
-2. **Containers**: starts Postgres, Ollama, speaches, LiveKit and Synapse, waits for each, and checks the versions tested with Element Call (LiveKit 1.13.10, Synapse 1.163.0).
-3. **Warm-up**: loads the LLM, Piper and Whisper with the agent's own options, so the first answer does not pay ~20 s of model loading.
-4. **Element Call presentation mode** (`demo:up`), including the network-change check.
-5. **Apps**: web, API and agent worker (`dev:full`), logging to `docker/demo/.data/present.log`.
-6. **End-to-end checks**: Synapse reaches the API; if Synapse holds undelivered call memberships it forces a retry (its backoff reaches 8.5 min; an appservice ping retries now, and after a Synapse restart, which waits for a new event, the bot creates and leaves a room); warms the embedding model through the API.
-
-It prints the time of each step (about 20–30 s on the development laptop with a warm disk cache), then follows the app log. Ctrl+C stops the apps; the containers keep running. After switching networks during a presentation, run `bun run demo:up` in another terminal.
-
-Demo run without `present`:
-
-```bash
-bun run demo:up && bun run dev:full
-# 1. http://localhost:8090 → start a call, copy its link
-# 2. http://localhost:3000 (researcher) → Sessões → paste the link, create the session
-# 3. join the call in Element Call → MoniBot appears and greets
-podman ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"   # containers screenshot
-bun run demo:down
-```
+- **Warm-up** with the agent's own options, so the first answer does not pay ~20 s of model loading. It warns when `OLLAMA_EMBED_NUM_GPU` is not 0 and replaces `LOG_LEVEL=debug` (logs transcripts) with `info` for the run.
+- **`synapse-tls`**: `lk-jwt-service` validates the caller's Matrix OpenID token over the federation API, which for `server_name: localhost` means HTTPS on port 8448. Caddy provides it with its own local CA, which `lk-jwt-service` trusts on top of the public ones, so TLS verification stays on.
+- **Synapse's delivery queue**: call memberships it could not deliver while the API was down wait in a backoff of up to 8.5 min; `up` forces a retry.
 
 Before presenting, do not run the API e2e suite or index documents: on a small GPU the embedding model evicts the LLM and the next answer times out while it reloads (`OLLAMA_EMBED_NUM_GPU=0` keeps the embedder on the CPU).
 
@@ -204,7 +156,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
-| `LOG_LEVEL` | `info` | `debug` makes the LiveKit Agents SDK log transcripts; `bun run present` always uses `info` |
+| `LOG_LEVEL` | `info` | `debug` makes the LiveKit Agents SDK log transcripts; `bun run up` always uses `info` |
 
 Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 
@@ -218,7 +170,6 @@ Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A smaller model, a shorter history or capped answers would help (not applied yet).
 - **Element Call widget host**: encrypted to-device messages are not supported (Element Call logs an error; unused with a shared key) and sticky events (MSC4354) are refused, as Synapse 1.163 does not have them.
-- **Network changes break the appservice path** on rootless Podman: `host.containers.internal` keeps the host address from when Synapse started, so after switching networks Synapse can no longer deliver call memberships to the API (no error in the UI; Synapse logs `push_bulk … 504`). `bun run demo:up` detects this (even before the API is running) and restarts Synapse; otherwise run `podman restart monibot-synapse`. Memberships that Synapse delivers late, once the route is back, are treated as replays: the API dispatches the agent only if that member is still connected to LiveKit. Undelivered memberships wait in Synapse's backoff (up to 8.5 min) or, after a Synapse restart, for a new event; `demo:up` and `present` force the retry (appservice ping, or a room the bot creates and leaves). A laptop suspend often comes back on another network: run `bun run demo:up` after resuming.
 - **`LOG_LEVEL=debug` logs transcripts**: the LiveKit Agents SDK writes `lk.pii.*` transcript fields at debug level. Use `LOG_LEVEL=info` for real sessions.
 - **Coqui TTS** is not wired in; Piper (through speaches) is the TTS engine.
 - On rootless Podman, `localhost` can resolve to `::1` where published ports may not answer; use `127.0.0.1` in scripts if a request hangs.

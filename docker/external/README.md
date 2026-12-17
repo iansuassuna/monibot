@@ -73,7 +73,7 @@ O próprio servidor também precisa alcançar o endereço público do Synapse: o
 
 ## 4. Testar
 
-Ligue a VPN e os contêineres locais (`monibot-pg`, `monibot-ollama`, `monibot-speaches`) e rode:
+Ligue a VPN. Suba os contêineres com `bun run up`, pare os apps com Ctrl+C e rode:
 
 ```bash
 bash docker/external/external.sh start

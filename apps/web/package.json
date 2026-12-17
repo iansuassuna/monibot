@@ -8,9 +8,7 @@
     "build": "bun --env-file=../../.env run next build",
     "start": "bun --env-file=../../.env run next start --port 3000",
     "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "test": "bun test",
-    "lint": "biome check --write .",
-    "lint:check": "biome check ."
+    "test": "bun test"
   },
   "dependencies": {
     "@hookform/resolvers": "5.9.1",

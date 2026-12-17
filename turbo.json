@@ -21,14 +21,6 @@
       "dependsOn": ["^typecheck"],
       "outputs": []
     },
-    "lint": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/biome.json"],
-      "outputs": []
-    },
-    "lint:check": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/biome.json"],
-      "outputs": []
-    },
     "test": {
       "dependsOn": ["^typecheck"],
       "outputs": []

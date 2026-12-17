@@ -1,12 +1,12 @@
 {
   "default_server_config": {
     "m.homeserver": {
-      "base_url": "http://localhost:8008",
+      "base_url": "http://127.0.0.1:8008",
       "server_name": "localhost"
     }
   },
   "livekit": {
-    "livekit_service_url": "http://localhost:8080"
+    "livekit_service_url": "http://127.0.0.1:8080"
   },
   "matrix_rtc_mode": "compatibility"
 }

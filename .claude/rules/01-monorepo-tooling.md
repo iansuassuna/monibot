@@ -51,17 +51,9 @@ packages/
 
 ## Package scripts contract
 
-Every workspace defines the scripts Turbo runs:
+Every workspace defines `typecheck` (`tsc --noEmit`), which Turbo runs. Apps additionally define `dev`, `build`, `start`, and `test` where there are specs. Linting runs once from the root (`bun run lint`, `lint:check` in CI): do not add per-package lint scripts. Add a new Turbo task to `turbo.json` before relying on it from the root.
 
-```json
-{
-  "typecheck": "tsc --noEmit",
-  "lint": "biome check --write .",
-  "lint:check": "biome check ."
-}
-```
-
-Apps additionally define `dev`, `build`, `start`. Add a new Turbo task to `turbo.json` before relying on it from the root.
+Containers are defined only in `docker/docker-compose.yml`, and started by `docker/monibot.sh` (`bun run up` / `down`). Do not document or script separate `podman run` commands.
 
 ## TypeScript presets
 
