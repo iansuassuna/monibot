@@ -1,4 +1,4 @@
-import { getDb, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
+import { getDb, tutoringSessions } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import {
   AGENT_DISPLAY_NAME,
@@ -26,7 +26,6 @@ import { ensureAgentDispatched, findRoomWithParticipant } from './livekit.servic
 import {
   ensureDisplayName,
   getRoomState,
-  isMatrixAppserviceConfigured,
   joinRoom,
   listDelayedEvents,
   putDelayedState,
@@ -95,19 +94,14 @@ async function resolveCallRoom(
 }
 
 /**
- * LiveKit identity the agent must join a session with. A Matrix-linked session always gets the
- * identity its MatrixRTC membership announces, whichever path dispatched the agent (Element Call
- * or the web app's token): with any other identity Element Call would hide it. Undefined lets the
- * SDK pick one.
+ * LiveKit identity the agent joins every call with: the one its MatrixRTC membership announces.
+ * With any other, Element Call would hide it.
  */
-export function agentIdentityForSession(session: TutoringSessionRow): string | undefined {
-  if (!session.matrixRoomId || !isMatrixAppserviceConfigured()) return undefined
-  return agentLivekitIdentity(env.MATRIX_BOT_USER_ID)
-}
+export const AGENT_IDENTITY = agentLivekitIdentity(env.MATRIX_BOT_USER_ID)
 
 /**
  * Reacts to a MatrixRTC call membership by dispatching MoniBot into the LiveKit room of the
- * newest non-ended tutoring session linked to that Matrix room.
+ * newest non-ended tutoring session of that Matrix room.
  */
 export async function handleCallMemberEvent(
   event: MatrixCallMemberEvent
@@ -149,7 +143,7 @@ export async function handleCallMemberEvent(
   const active = await markSessionActive(target)
   await ensureAgentDispatched(active.livekitRoomName, {
     sessionId: active.id,
-    participantIdentity: agentIdentityForSession(active),
+    participantIdentity: AGENT_IDENTITY,
   })
   logger.info('Agent dispatched from MatrixRTC membership', {
     sessionId: active.id,
@@ -166,8 +160,7 @@ async function publishAgentMembership(
   sessionId: string,
   roomId: string
 ): Promise<AgentPresenceResult> {
-  // A session linked to a room the homeserver cannot join (mistyped or foreign room ID) keeps
-  // working as a plain LiveKit session; Element Call simply cannot show the agent.
+  // The bot may have been removed from the room (the session just ended).
   if (!(await joinRoom(roomId))) return { matrixMembership: 'not_applicable' }
   await ensureDisplayName(AGENT_DISPLAY_NAME)
   const focus = callFocusFromRoomState(await getRoomState(roomId), env.MATRIX_BOT_USER_ID)
@@ -215,16 +208,15 @@ async function withdrawAgentMembership(
 }
 
 /**
- * Mirrors the worker's presence in a Matrix-linked session as the agent's MatrixRTC membership,
- * which is what makes Element Call show the agent. No-op for sessions without a Matrix room or
- * when the appservice token is not configured.
+ * Mirrors the worker's presence in a session as the agent's MatrixRTC membership, which is what
+ * makes Element Call show the agent.
  */
 export async function updateAgentPresence(
   sessionId: string,
   state: AgentPresenceState
 ): Promise<AgentPresenceResult> {
   const session = await getSessionRow(sessionId)
-  if (!session.matrixRoomId || !isMatrixAppserviceConfigured()) {
+  if (!session.matrixRoomId) {
     return { matrixMembership: 'not_applicable' }
   }
   const roomId = session.matrixRoomId

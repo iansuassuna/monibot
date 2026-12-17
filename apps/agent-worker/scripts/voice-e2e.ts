@@ -3,22 +3,21 @@
  * through the real API, speaks a question synthesized by the deployment's own Piper voice, and
  * the run asserts the agent's state transitions, the avatar condition and the persisted telemetry.
  *
- * The student joins the way the session's students do (`callClient`): a direct LiveKit room
- * through `/token`, or a MatrixRTC call like Element Call — call credentials, a Matrix OpenID
- * token exchanged at lk-jwt-service for a LiveKit token, the shared E2EE key, and a published
+ * The student joins like Element Call does: call credentials from the API, a Matrix OpenID token
+ * exchanged at lk-jwt-service for a LiveKit token, the shared E2EE key, and a published
  * `call.member` that makes the API dispatch the agent.
  *
  * Usage: bun --env-file=../../.env scripts/voice-e2e.ts <sessionId>
  * Env: WEB_ORIGIN (API reached through the web proxy), SPEACHES_BASE_URL, TTS_MODEL,
  * E2E_STUDENT_EMAIL/E2E_STUDENT_PASSWORD, E2E_RESEARCHER_EMAIL/E2E_RESEARCHER_PASSWORD,
  * LK_JWT_URL (default http://127.0.0.1:8080), E2E_QUESTION (optional), E2E_REPORT_PATH (optional
- * JSON report). Requires the API, agent worker, LiveKit, Ollama and speaches; MatrixRTC sessions
- * also Synapse and lk-jwt-service (`bun run up`).
+ * JSON report). Needs everything `bun run up` starts.
  */
 import {
   AudioFrame,
   AudioSource,
   type E2EEOptions,
+  EncryptionType,
   LocalAudioTrack,
   ParticipantKind,
   Room,
@@ -29,7 +28,6 @@ import {
 } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
 import {
-  AGENT_STATE_TOPIC,
   type AgentStateEvent,
   agentStateEventSchema,
   type MatrixCallCredentials,
@@ -108,30 +106,20 @@ const researcherCookie = await signIn(
 const session = (await apiJson(`/api/sessions/${sessionId}`, studentCookie)) as {
   ragEnabled: boolean
   avatarEnabled: boolean
-  callClient: 'livekit_web' | 'element_call'
   title: string
 }
 
 interface CallJoin {
   serverUrl: string
   token: string
-  e2ee?: E2EEOptions
-  /** Called once connected: what makes the API dispatch the agent, if anything. */
+  e2ee: E2EEOptions
+  /** Called once connected: what makes the API dispatch the agent. */
   announce: () => Promise<void>
   leave: () => Promise<void>
 }
 
-/** The web room's direct LiveKit path: the API issues the token and dispatches the agent. */
-async function joinThroughToken(): Promise<CallJoin> {
-  const { token, serverUrl } = (await apiJson(`/api/sessions/${sessionId}/token`, studentCookie, {
-    method: 'POST',
-    body: { participantName: 'Estudante E2E' },
-  })) as { token: string; serverUrl: string }
-  return { serverUrl, token, announce: async () => {}, leave: async () => {} }
-}
-
 /** What Element Call does for the student, with the credentials the web page receives. */
-async function joinThroughMatrixRtc(): Promise<CallJoin> {
+async function joinCall(): Promise<CallJoin> {
   const credentials = (await apiJson(
     `/api/sessions/${sessionId}/matrix-credentials`,
     studentCookie,
@@ -172,7 +160,7 @@ async function joinThroughMatrixRtc(): Promise<CallJoin> {
   return {
     serverUrl: url,
     token: jwt,
-    e2ee: credentials.callPassword ? sharedKeyE2eeOptions(credentials.callPassword) : undefined,
+    e2ee: sharedKeyE2eeOptions(credentials.callPassword),
     // Shaped like Element Call's own membership (compatibility mode, state events).
     announce: async () => {
       await matrix('PUT', membershipPath, {
@@ -195,8 +183,7 @@ async function joinThroughMatrixRtc(): Promise<CallJoin> {
   }
 }
 
-const call =
-  session.callClient === 'element_call' ? await joinThroughMatrixRtc() : await joinThroughToken()
+const call = await joinCall()
 const { samples, rate } = await synthesizeQuestion()
 const frameSize = rate / 100
 
@@ -229,18 +216,14 @@ async function followAgentEvents(signal: AbortSignal): Promise<void> {
 }
 
 const eventStream = new AbortController()
-if (session.callClient === 'element_call') {
-  followAgentEvents(eventStream.signal).catch((error: unknown) => {
-    if (!eventStream.signal.aborted) logger.error('agent event stream failed', { error })
-  })
-}
-let dataChannelEvents = 0
+followAgentEvents(eventStream.signal).catch((error: unknown) => {
+  if (!eventStream.signal.aborted) logger.error('agent event stream failed', { error })
+})
 const room = new Room()
-const decoder = new TextDecoder()
-room.on(RoomEvent.DataReceived, (payload, _participant, _kind, topic) => {
-  if (topic !== AGENT_STATE_TOPIC) return
-  dataChannelEvents += 1
-  if (session.callClient === 'livekit_web') recordEvent(decoder.decode(payload))
+// Anything the LiveKit server could read: the page gets the agent's events from the API instead.
+let readableDataPackets = 0
+room.on(RoomEvent.DataReceived, (_payload, _participant, _kind, _topic, encryption) => {
+  if (encryption !== EncryptionType.GCM) readableDataPackets += 1
 })
 
 const startedAt = Date.now()
@@ -331,12 +314,10 @@ const row = interactions
 const checks = [
   { name: 'agent was present in the room', ok: agentSeenAt !== undefined },
   {
-    // Only Element Call shows the avatar as the agent's video; the web LiveKit room draws it.
-    name:
-      session.callClient === 'element_call' && session.avatarEnabled
-        ? 'avatar condition: the agent published its face as video'
-        : 'no agent video (audio-only condition or web-drawn avatar)',
-    ok: agentVideoSeen === (session.callClient === 'element_call' && session.avatarEnabled),
+    name: session.avatarEnabled
+      ? 'avatar condition: the agent published its face as video'
+      : 'audio-only condition: no agent video',
+    ok: agentVideoSeen === session.avatarEnabled,
   },
   { name: 'agent heard the student (listening)', ok: states.includes('listening') },
   { name: 'student speech was transcribed', ok: Boolean(studentEvent?.studentTranscript) },
@@ -346,10 +327,7 @@ const checks = [
       : 'LLM-only condition skipped retrieval',
     ok: session.ragEnabled === states.includes('searching_rag'),
   },
-  {
-    name: 'agent events reach only the page: DataChannel (LiveKit) or API stream (Element Call)',
-    ok: dataChannelEvents > 0 === (session.callClient === 'livekit_web'),
-  },
+  { name: 'no agent data readable on the LiveKit data channel', ok: readableDataPackets === 0 },
   { name: 'agent spoke an answer', ok: Boolean(answer?.agentResponse) },
   { name: 'telemetry row persisted for the turn', ok: Boolean(row) },
   {
@@ -365,7 +343,6 @@ const report = {
   sessionId,
   ragEnabled: session.ragEnabled,
   avatarEnabled: session.avatarEnabled,
-  callClient: session.callClient,
   question,
   transcript: studentEvent?.studentTranscript ?? null,
   answer: answer?.agentResponse ?? null,

@@ -12,8 +12,6 @@
   },
   "dependencies": {
     "@hookform/resolvers": "5.9.1",
-    "@livekit/components-react": "2.9.24",
-    "@livekit/components-styles": "1.2.0",
     "@monibot/auth": "workspace:*",
     "@monibot/logger": "workspace:*",
     "@monibot/types": "workspace:*",
@@ -25,7 +23,6 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "hono": "4.13.16",
-    "livekit-client": "2.23.0",
     "lucide-react": "1.58.0",
     "matrix-js-sdk": "45.0.0",
     "matrix-widget-api": "1.20.0",

@@ -28,6 +28,7 @@ export const tutoringSessions = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     title: text('title').notNull(),
+    /** Null only for sessions from before every session had a Matrix call room. */
     matrixRoomId: text('matrix_room_id'),
     // Not unique: lk-jwt-service derives the LiveKit room from the Matrix room alone, so successive
     // sessions in one Matrix room share it. Dispatch metadata carries the session id instead.
@@ -37,10 +38,10 @@ export const tutoringSessions = pgTable(
     llmModel: text('llm_model').notNull().default(DEFAULT_LLM_MODEL),
     /**
      * Element Call shared E2EE key, sealed by the API (never plaintext); cleared when the session
-     * ends. Null for unencrypted or non-Matrix sessions.
+     * ends.
      */
     e2eeKeyCiphertext: text('e2ee_key_ciphertext'),
-    /** Methodology flag: the call client, set at creation from whether the session has a Matrix room. */
+    /** Methodology flag: `element_call` for every new session (see `CALL_CLIENTS`). */
     callClient: callClientEnum('call_client').notNull().default('livekit_web'),
     status: tutoringSessionStatusEnum('status').notNull().default('scheduled'),
     startedAt: timestamp('started_at', { withTimezone: true }),

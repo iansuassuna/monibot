@@ -1,6 +1,5 @@
 import { createLogger } from '@monibot/logger'
 import { env } from '../env'
-import { HttpError } from '../lib/http-error'
 import {
   callMembershipStateKey,
   callRoomCreation,
@@ -13,8 +12,6 @@ import {
   createRoom,
   deleteDeviceOf,
   getRoomState,
-  isMatrixAppserviceConfigured,
-  joinRoom,
   kickFromRoom,
   leaveRoom,
   listDevicesOf,
@@ -26,39 +23,17 @@ const CLOSED_REASON = 'Monitoria encerrada'
 
 /** Creates the Matrix room a tutoring session's call happens in, owned by the bot. */
 export async function createCallRoom(name: string): Promise<string> {
-  if (!isMatrixAppserviceConfigured()) {
-    throw new HttpError(
-      503,
-      'UPSTREAM_UNAVAILABLE',
-      'Matrix is not configured (MATRIX_AS_TOKEN); create the session without a Matrix room'
-    )
-  }
   const roomId = await createRoom(callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID }))
   logger.info('Call room created', { roomId })
   return roomId
 }
 
 /**
- * Puts the bot in a call room started elsewhere: the homeserver only sends the appservice the
- * events of rooms MoniBot is in, so otherwise the API would never learn that a student joined the
- * call. Best effort: the session also works without it, as plain LiveKit.
- */
-export async function watchLinkedCallRoom(roomId: string): Promise<void> {
-  if (!isMatrixAppserviceConfigured()) return
-  try {
-    await joinRoom(roomId)
-  } catch (error) {
-    logger.warn('Could not join a linked call room', { roomId, error })
-  }
-}
-
-/**
  * Closes a session's call room once the session ends: removes the students and pending invites,
- * then the bot leaves. Rooms the bot did not create (a researcher linked an existing call) are
- * left untouched. Best effort: ending a session must not fail because Matrix is down.
+ * then the bot leaves. Rooms the bot did not create (older sessions could link an existing call)
+ * are left untouched. Best effort: ending a session must not fail because Matrix is down.
  */
 export async function closeCallRoom(roomId: string, sessionId: string): Promise<void> {
-  if (!isMatrixAppserviceConfigured()) return
   try {
     const state = await getRoomState(roomId)
     if (!roomCreatedBy(state, env.MATRIX_BOT_USER_ID)) return

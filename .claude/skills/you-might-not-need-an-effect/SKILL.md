@@ -8,7 +8,7 @@ argument-hint: "[scope] [fix=true|false]"
 
 Arguments: $ARGUMENTS (scope defaults to the current changes under `apps/web`; fix defaults to true)
 
-An effect is for synchronizing with an **external system** (LiveKit room events, audio analyser nodes, `requestAnimationFrame` for the avatar, DataChannel subscriptions). Everything else is usually wrong.
+An effect is for synchronizing with an **external system** (the Element Call widget host, the SSE stream of agent events). Everything else is usually wrong.
 
 ## Anti-patterns
 
@@ -24,7 +24,7 @@ An effect is for synchronizing with an **external system** (LiveKit room events,
 
 - Subscribing to `RoomEvent.DataReceived` for `monibot.agent-state` and writing into `agent-state-store` (with cleanup).
 - Driving the avatar's audio-reactive animation from a `MediaStreamTrack` via `AnalyserNode` + `requestAnimationFrame` (with cleanup; prefer refs over state for per-frame values).
-- Attaching/detaching LiveKit tracks to DOM elements when not handled by `@livekit/components-react`.
+- Hosting the Element Call iframe (`startElementCallHost`).
 
 ## Steps
 

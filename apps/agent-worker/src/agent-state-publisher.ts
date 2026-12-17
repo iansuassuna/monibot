@@ -1,23 +1,12 @@
-import type { Room } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
-import { AGENT_STATE_TOPIC, type AgentState, type AgentStateEvent } from '@monibot/types'
+import type { AgentState, AgentStateEvent } from '@monibot/types'
 
 const logger = createLogger('AgentStatePublisher')
-const encoder = new TextEncoder()
 
 /** Delivers one event to the session's page. */
 export type AgentEventTransport = (event: AgentStateEvent) => Promise<unknown>
 
-/** Transport for pages connected to the LiveKit room (direct LiveKit sessions). */
-export function dataChannelTransport(room: Room): AgentEventTransport {
-  return async (event) =>
-    room.localParticipant?.publishData(encoder.encode(JSON.stringify(event)), {
-      reliable: true,
-      topic: AGENT_STATE_TOPIC,
-    })
-}
-
-/** Publishes `AgentStateEvent`s through one transport, in order, never blocking the caller. */
+/** Publishes `AgentStateEvent`s in order, never blocking the caller. */
 export class AgentStatePublisher {
   private current: AgentState = 'idle'
   private queue: Promise<void> = Promise.resolve()

@@ -1,6 +1,6 @@
 import { createLogger } from '@monibot/logger'
 import type { AgentDispatchMetadata } from '@monibot/types'
-import { AccessToken, AgentDispatchClient, RoomServiceClient } from 'livekit-server-sdk'
+import { AgentDispatchClient, RoomServiceClient } from 'livekit-server-sdk'
 import { env } from '../env'
 import {
   DISPATCH_JOIN_GRACE_MS,
@@ -15,7 +15,6 @@ const logger = createLogger('LivekitService')
 
 /** `ParticipantInfo_Kind.AGENT` from @livekit/protocol, which livekit-server-sdk does not re-export. */
 const AGENT_PARTICIPANT_KIND = 4
-const PARTICIPANT_TOKEN_TTL = '2h'
 /** Extra wait after the join grace period, so a dispatch past it counts as orphaned. */
 const ARRIVAL_CHECK_MARGIN_MS = 2000
 /** Seconds an agent-only room survives without a human participant. */
@@ -35,28 +34,6 @@ const dispatchClient = new AgentDispatchClient(
   env.LIVEKIT_API_KEY,
   env.LIVEKIT_API_SECRET
 )
-
-export interface ParticipantTokenInput {
-  roomName: string
-  identity: string
-  name: string
-}
-
-export async function createParticipantToken(input: ParticipantTokenInput): Promise<string> {
-  const token = new AccessToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
-    identity: input.identity,
-    name: input.name,
-    ttl: PARTICIPANT_TOKEN_TTL,
-  })
-  token.addGrant({
-    room: input.roomName,
-    roomJoin: true,
-    canPublish: true,
-    canSubscribe: true,
-    canPublishData: true,
-  })
-  return token.toJwt()
-}
 
 /**
  * Deletes the MoniBot dispatches in `roomName` that `shouldRetire` selects and, when any existed,
@@ -82,7 +59,7 @@ async function retireAgents(
 
 /**
  * Dispatches the MoniBot worker into `roomName` for `metadata.sessionId` unless that session's
- * dispatch already exists, so repeated token requests and Matrix webhooks never add a second
+ * dispatch already exists, so repeated credential requests and Matrix events never add a second
  * agent. Element Call reuses one LiveKit room per Matrix room, so an agent left over from an
  * earlier session is retired first: it would otherwise log this session's turns under that one.
  */
@@ -110,8 +87,7 @@ async function dispatchAgent(
       const agentInRoom = (await roomClient.listParticipants(roomName)).some(
         (participant) =>
           participant.kind === AGENT_PARTICIPANT_KIND &&
-          (metadata.participantIdentity === undefined ||
-            participant.identity === metadata.participantIdentity)
+          participant.identity === metadata.participantIdentity
       )
       const orphaned = isOrphanedDispatch({
         createdAtNs: existing.state?.createdAt,
@@ -161,8 +137,7 @@ async function checkAgentArrival(
     agentInRoom: participants.some(
       (participant) =>
         participant.kind === AGENT_PARTICIPANT_KIND &&
-        (metadata.participantIdentity === undefined ||
-          participant.identity === metadata.participantIdentity)
+        participant.identity === metadata.participantIdentity
     ),
     studentInRoom: participants.some((participant) => participant.kind !== AGENT_PARTICIPANT_KIND),
     attempt,
@@ -217,6 +192,3 @@ export async function findRoomWithParticipant(identity: string): Promise<string 
     throw upstreamUnavailable('LiveKit', error)
   }
 }
-
-/** URL handed to browsers with their participant token. */
-export const livekitServerUrl = env.LIVEKIT_PUBLIC_URL ?? env.LIVEKIT_URL

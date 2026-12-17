@@ -44,24 +44,10 @@ export function useEndSession() {
   })
 }
 
-export function useLivekitToken(sessionId: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (participantName: string) =>
-      unwrap(
-        await rpc.api.sessions[':id'].token.$post({
-          param: { id: sessionId },
-          json: { participantName },
-        })
-      ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: sessionKeys.detail(sessionId) }),
-  })
-}
-
 /**
  * Matrix login and call password for joining the session's call in embedded Element Call.
- * A mutation, not a query: every call issues a new device (revoking the previous one), so it
- * must never be refetched or cached.
+ * A mutation, not a query: every call issues an access token, so it must never be refetched or
+ * cached.
  */
 export function useMatrixCallCredentials(sessionId: string) {
   return useMutation({

@@ -20,40 +20,17 @@ export const experimentalConditionSchema = z.object({
 })
 export type ExperimentalCondition = z.infer<typeof experimentalConditionSchema>
 
-export const createTutoringSessionSchema = experimentalConditionSchema
-  .extend({
-    title: z.string().trim().min(1).max(200),
-    // Room versions ≤ 11 use `!opaque:server`; v12+ (MSC4291) drops the server part.
-    matrixRoomId: z
-      .string()
-      .regex(
-        /^![A-Za-z0-9._~+/=-]+(:[^\s]+)?$/,
-        'Expected a Matrix room ID like !abc:server or !abc'
-      )
-      .nullable()
-      .default(null),
-    /** Omitted → the API uses its configured `OLLAMA_LLM_MODEL`, so the default follows the hardware. */
-    llmModel: z.string().trim().min(1).optional(),
-    /**
-     * Element Call's shared E2EE key (the call link's `password`), so the agent can decrypt the
-     * students and encrypt its own audio. Write-only: stored encrypted, never returned.
-     */
-    e2eeSharedKey: z.string().min(1).max(512).nullable().default(null),
-    /**
-     * Without a linked `matrixRoomId`, the API creates the session's own encrypted MatrixRTC call
-     * room. `false` makes a plain LiveKit session (no Matrix). Ignored when a room is linked.
-     */
-    createMatrixRoom: z.boolean().default(true),
-  })
-  .refine((input) => input.e2eeSharedKey === null || input.matrixRoomId !== null, {
-    message: 'An E2EE key only applies to a session linked to a Matrix room',
-    path: ['e2eeSharedKey'],
-  })
+export const createTutoringSessionSchema = experimentalConditionSchema.extend({
+  title: z.string().trim().min(1).max(200),
+  /** Omitted → the API uses its configured `OLLAMA_LLM_MODEL`, so the default follows the hardware. */
+  llmModel: z.string().trim().min(1).optional(),
+})
 export type CreateTutoringSession = z.infer<typeof createTutoringSessionSchema>
 
 export const tutoringSessionSchema = z.object({
   id: uuidSchema,
   title: z.string(),
+  /** Null only for sessions from before every session had a Matrix call room. */
   matrixRoomId: z.string().nullable(),
   livekitRoomName: z.string(),
   ragEnabled: z.boolean(),
@@ -63,14 +40,14 @@ export const tutoringSessionSchema = z.object({
   startedAt: isoDateTimeSchema.nullable(),
   endedAt: isoDateTimeSchema.nullable(),
   createdAt: isoDateTimeSchema,
-  /** Whether the session holds an Element Call E2EE key (the key itself is never exposed). */
+  /** Whether the session still holds its call key: until it ends (the key is never exposed). */
   e2eeEnabled: z.boolean(),
   /** Client the call ran on; fixed at creation (see `CALL_CLIENTS`). */
   callClient: callClientSchema,
 })
 export type TutoringSession = z.infer<typeof tutoringSessionSchema>
 
-/** Agent-only: the session's Element Call E2EE key, or null for an unencrypted call. */
+/** Agent-only: the session's Element Call E2EE key, or null once the session has ended. */
 export const agentE2eeKeySchema = z.object({ sharedKey: z.string().min(1).nullable() })
 export type AgentE2eeKey = z.infer<typeof agentE2eeKeySchema>
 
@@ -78,19 +55,6 @@ export const listTutoringSessionsQuerySchema = z.object({
   status: tutoringSessionStatusSchema.optional(),
 })
 export type ListTutoringSessionsQuery = z.infer<typeof listTutoringSessionsQuerySchema>
-
-export const createLivekitTokenSchema = z.object({
-  participantName: z.string().trim().min(1).max(100),
-})
-export type CreateLivekitToken = z.infer<typeof createLivekitTokenSchema>
-
-export const livekitTokenSchema = z.object({
-  token: z.string(),
-  serverUrl: z.string(),
-  roomName: z.string(),
-  agentDispatched: z.boolean(),
-})
-export type LivekitToken = z.infer<typeof livekitTokenSchema>
 
 /** MSC4195 LiveKit focus advertised in a MatrixRTC membership. */
 export const livekitFocusSchema = z.looseObject({
@@ -148,10 +112,10 @@ export type MatrixWebhookResult = z.infer<typeof matrixWebhookResultSchema>
 export const agentDispatchMetadataSchema = z.object({
   sessionId: uuidSchema,
   /**
-   * LiveKit identity the agent must join with. Set for Matrix sessions, where Element Call shows
-   * a participant only if its identity matches a MatrixRTC membership; absent → SDK default.
+   * LiveKit identity the agent must join with: Element Call shows a participant only if its
+   * identity matches a MatrixRTC membership.
    */
-  participantIdentity: z.string().min(1).optional(),
+  participantIdentity: z.string().min(1),
 })
 export type AgentDispatchMetadata = z.infer<typeof agentDispatchMetadataSchema>
 
@@ -180,8 +144,8 @@ export const matrixCallCredentialsSchema = z.object({
   deviceId: z.string().min(1),
   accessToken: z.string().min(1),
   roomId: z.string().min(1),
-  /** Element Call shared-key password; null for a linked call without E2EE. */
-  callPassword: z.string().nullable(),
+  /** Element Call shared-key password. */
+  callPassword: z.string().min(1),
 })
 export type MatrixCallCredentials = z.infer<typeof matrixCallCredentialsSchema>
 

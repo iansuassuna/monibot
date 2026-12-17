@@ -58,7 +58,7 @@ export function encryptRoomData(room: Room): void {
 async function watchTrack(
   track: RemoteTrack,
   publication: RemoteTrackPublication,
-  context: { sessionId: string; e2eeEnabled: boolean }
+  context: { sessionId: string }
 ) {
   const watchdog = new DecryptionWatchdog({ windowMs: DECRYPTION_SILENCE_WINDOW_MS })
   for await (const frame of new AudioStream(track)) {
@@ -82,10 +82,7 @@ async function watchTrack(
  * Watches every student audio track for the only symptom of a failed decryption (LiveKit raises
  * no event): sustained digital silence while unmuted. Logs, never interrupts the session.
  */
-export function watchStudentAudioDecryption(
-  room: Room,
-  context: { sessionId: string; e2eeEnabled: boolean }
-): void {
+export function watchStudentAudioDecryption(room: Room, context: { sessionId: string }): void {
   room.on(
     RoomEvent.TrackSubscribed,
     (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
