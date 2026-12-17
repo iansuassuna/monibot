@@ -39,6 +39,22 @@ export function sharedKeyE2eeOptions(sharedKey: string): E2EEOptions {
   }
 }
 
+/**
+ * Makes `room` encrypt its data channel along with its media. `JobContext.connect` only fills the
+ * deprecated `e2ee` option, which leaves data readable by the LiveKit server, and the SDK
+ * publishes the conversation's transcripts there. They are not turned off instead because the SDK
+ * derives what the student actually heard of an interrupted answer from that same output.
+ */
+export function encryptRoomData(room: Room): void {
+  const connect = room.connect.bind(room)
+  room.connect = (url, token, options) =>
+    connect(
+      url,
+      token,
+      options && { ...options, e2ee: undefined, encryption: options.encryption ?? options.e2ee }
+    )
+}
+
 async function watchTrack(
   track: RemoteTrack,
   publication: RemoteTrackPublication,

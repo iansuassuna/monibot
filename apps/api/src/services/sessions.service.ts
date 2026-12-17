@@ -11,7 +11,7 @@ import { env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
 import { retireSessionAgent } from './livekit.service'
-import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
+import { closeCallRoom, createCallRoom, watchLinkedCallRoom } from './matrix-rooms.service'
 
 export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => ({
   id: row.id,
@@ -49,6 +49,8 @@ export async function createSession(input: CreateTutoringSession): Promise<Tutor
   if (fields.matrixRoomId === null && createMatrixRoom) {
     fields.matrixRoomId = await createCallRoom(fields.title)
     e2eeSharedKey = newCallPassword()
+  } else if (fields.matrixRoomId !== null) {
+    await watchLinkedCallRoom(fields.matrixRoomId)
   }
   const [row] = await getDb()
     .insert(tutoringSessions)

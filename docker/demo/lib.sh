@@ -61,7 +61,8 @@ appservice_is_up() { [ "$(appservice_state)" = "up" ]; }
 # - Synapse restarted with transactions queued: no retry loop exists until a new event arrives,
 #   so the bot creates and leaves a room.
 wake_appservice() {
-  local token room
+  local token room bot
+  bot="$(env_value MATRIX_BOT_USER_ID @monibot:localhost)"
   token="$(env_value MATRIX_AS_TOKEN '')"
   [ -n "$token" ] || return 1
   curl -fsS -m 20 -o /dev/null -X POST -H "Authorization: Bearer $token" \
@@ -70,8 +71,8 @@ wake_appservice() {
   WAIT_SECONDS=5 wait_for "Synapse retried after a ping" appservice_is_up >/dev/null 2>&1 && return 0
   room="$(curl -fsS -m 10 -X POST -H "Authorization: Bearer $token" -H 'content-type: application/json' \
     -d '{"name":"monibot-appservice-wake-up","preset":"private_chat"}' \
-    'http://127.0.0.1:8008/_matrix/client/v3/createRoom?user_id=@monibot:localhost' \
+    "http://127.0.0.1:8008/_matrix/client/v3/createRoom?user_id=$bot" \
     | python3 -c 'import sys, json; print(json.load(sys.stdin)["room_id"])')" || return 1
   curl -fsS -m 10 -o /dev/null -X POST -H "Authorization: Bearer $token" -H 'content-type: application/json' \
-    -d '{}' "http://127.0.0.1:8008/_matrix/client/v3/rooms/$room/leave?user_id=@monibot:localhost"
+    -d '{}' "http://127.0.0.1:8008/_matrix/client/v3/rooms/$room/leave?user_id=$bot"
 }

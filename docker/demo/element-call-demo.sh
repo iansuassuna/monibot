@@ -41,13 +41,15 @@ remove_container() {
 }
 
 run_lk_jwt() {
-  local key secret
+  local key secret url
   key="$(env_value LIVEKIT_API_KEY devkey)"
   secret="$(env_value LIVEKIT_API_SECRET secret)"
+  # As reached by browsers: Element Call gets this URL along with its token.
+  url="$(env_value LIVEKIT_PUBLIC_URL "$(env_value LIVEKIT_URL ws://localhost:7880)")"
   remove_container "$LK_JWT"
   "$RUNTIME" run -d --name "$LK_JWT" --network host "$@" \
     -e LIVEKIT_JWT_PORT=8080 \
-    -e LIVEKIT_URL=ws://localhost:7880 \
+    -e LIVEKIT_URL="$url" \
     -e LIVEKIT_KEY="$key" \
     -e LIVEKIT_SECRET="$secret" \
     -e LIVEKIT_FULL_ACCESS_HOMESERVERS=localhost \
