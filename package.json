@@ -7,20 +7,17 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "turbo run dev --filter=@monibot/web --filter=@monibot/api",
-    "dev:full": "turbo run dev --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker",
+    "up": "bash docker/monibot.sh up",
+    "down": "bash docker/monibot.sh down",
+    "dev": "turbo run dev --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "biome check --write .",
     "lint:check": "biome check .",
-    "format": "biome format --write .",
     "test": "turbo run test",
     "db:generate": "turbo run db:generate --filter=@monibot/db",
     "db:migrate": "turbo run db:migrate --filter=@monibot/db",
-    "db:studio": "bun run --cwd packages/db db:studio",
-    "present": "bash docker/demo/present.sh",
-    "demo:up": "bash docker/demo/element-call-demo.sh up",
-    "demo:down": "bash docker/demo/element-call-demo.sh down"
+    "db:studio": "bun run --cwd packages/db db:studio"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",

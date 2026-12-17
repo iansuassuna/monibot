@@ -1,14 +1,20 @@
-# MoniBot — self-hosted stack for local research sessions.
+# MoniBot's containers: the only definition of them.
 #
-#   cp .env.example .env   # then fill the secrets
-#   docker compose -f docker/docker-compose.yml --env-file .env up -d --build
+#   bun run up                 # these containers + warm models + the apps on the host (docker/monibot.sh)
+#   docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d --build
+#                              # everything in containers, apps included
 #
 # Ports on the host: web 3000 · api 3001 · livekit 7880/7881/7882udp · ollama 11434 ·
-# speaches 8000 · synapse 8008 · lk-jwt-service 8080 · element-call 8090.
+# speaches 8000 · synapse 8008 (8448 with TLS) · lk-jwt-service 8080 · element-call 8090.
+#
+# Host networking (LiveKit, Synapse, its TLS proxy, lk-jwt-service) works on Linux only. LiveKit
+# needs it for WebRTC; with it Synapse reaches the API on 127.0.0.1 wherever the API runs, and
+# keeps reaching it after the machine changes networks.
 #
 # The MatrixRTC chain (LiveKit, Synapse, lk-jwt-service, Element Call) is pinned to the versions
 # verified together; `latest` broke it twice (room v12 power levels, multi-SFU room naming).
-# Upgrade them together and re-run the Element Call checks in README.md.
+# Upgrade them together and re-run the voice suite. Ollama and speaches are pinned because a
+# different build changes the measured latencies.
 name: monibot
 
 x-app-env: &app-env
@@ -43,7 +49,7 @@ services:
       retries: 20
 
   ollama:
-    image: docker.io/ollama/ollama:latest
+    image: docker.io/ollama/ollama@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
     environment:
       # Keep models resident: a cold load would inflate the measured RAG/LLM latencies.
       OLLAMA_KEEP_ALIVE: "-1"
@@ -55,19 +61,23 @@ services:
       retries: 30
 
   ollama-init:
-    image: docker.io/ollama/ollama:latest
+    image: docker.io/ollama/ollama@sha256:1cabd20e1762a7a8444bf4a7110b346d923cd77ab6c97c984434140638c913ec
     depends_on:
       ollama: { condition: service_healthy }
     environment:
       OLLAMA_HOST: http://ollama:11434
     entrypoint: ["sh", "-c"]
+    # Pulls only what is missing, so starting does not need the internet.
     command:
-      - ollama pull ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe} && ollama pull ${OLLAMA_LLM_MODEL:-llama3.1:8b}
+      - >-
+        for model in ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe} ${OLLAMA_LLM_MODEL:-llama3.1:8b}; do
+        ollama show "$$model" >/dev/null 2>&1 || ollama pull "$$model" || exit 1; done
     restart: "no"
 
   speaches:
-    # OpenAI-compatible faster-whisper (STT) + Piper (TTS). Use the `latest-cuda` tag with a GPU.
-    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    # OpenAI-compatible faster-whisper (STT) + Piper (TTS): the `latest-cpu` build of 2025-09. Use a
+    # `-cuda` tag with a GPU.
+    image: ghcr.io/speaches-ai/speaches@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
     environment:
       WHISPER__TTL: "-1"
     volumes: [speaches-cache:/home/ubuntu/.cache/huggingface]
@@ -84,14 +94,15 @@ services:
     entrypoint: ["sh", "-c"]
     command:
       - >-
-        curl -fsS -X POST http://speaches:8000/v1/models/${WHISPER_MODEL:-Systran/faster-whisper-small} &&
-        curl -fsS -X POST http://speaches:8000/v1/models/${TTS_MODEL:-speaches-ai/piper-pt_BR-faber-medium}
+        for model in ${WHISPER_MODEL:-Systran/faster-whisper-small} ${TTS_MODEL:-speaches-ai/piper-pt_BR-faber-medium}; do
+        curl -fsS http://speaches:8000/v1/models | grep -qF "\"$$model\"" ||
+        curl -fsS -X POST "http://speaches:8000/v1/models/$$model" || exit 1; done
     restart: "no"
 
   livekit:
     # Dev mode (keys devkey/secret). For a deployment, mount a livekit.yaml with real keys.
     # Host networking: WebRTC media through rootless/bridge UDP port forwarding fails the DTLS
-    # handshake after ICE connects ("connect timeout after ICE connected"). Linux hosts only.
+    # handshake after ICE connects ("connect timeout after ICE connected").
     image: docker.io/livekit/livekit-server:v1.13.10
     command: ["--dev", "--bind", "0.0.0.0"]
     network_mode: host
@@ -103,31 +114,62 @@ services:
     environment:
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?set MATRIX_AS_TOKEN in .env}
       MATRIX_WEBHOOK_SECRET: ${MATRIX_WEBHOOK_SECRET}
-      MONIBOT_API_URL: http://api:3001/api/matrix
+      MONIBOT_API_URL: http://127.0.0.1:3001/api/matrix
     volumes:
-      - ./synapse:/config:ro
+      - ./synapse:/config:ro,z
       - synapse-data:/data
-    ports: ["8008:8008"]
+    network_mode: host
+
+  synapse-tls:
+    # lk-jwt-service checks each caller's Matrix identity over the federation API, which for
+    # server_name `localhost` means HTTPS on 8448. Caddy serves it with a certificate from its own
+    # CA and shares public CAs + that CA (never its private key), so TLS verification stays on.
+    image: docker.io/library/caddy:2.11.9
+    # A certificate that expired while the container was stopped is not always renewed (calls then
+    # fail with 401), so each start issues a new one.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        rm -rf /data/caddy/certificates
+        (
+          until [ -s /data/caddy/pki/authorities/local/root.crt ]; do sleep 1; done
+          cat /etc/ssl/certs/ca-certificates.crt /data/caddy/pki/authorities/local/root.crt > /trust/ca.tmp
+          chmod 644 /trust/ca.tmp && mv /trust/ca.tmp /trust/ca.pem
+        ) &
+        exec caddy reverse-proxy --from https://localhost:8448 --to 127.0.0.1:8008 --internal-certs --disable-redirects
+    volumes:
+      - synapse-tls-data:/data
+      - synapse-tls-trust:/trust
+    network_mode: host
+    healthcheck:
+      test: ["CMD", "test", "-s", "/trust/ca.pem"]
+      interval: 2s
+      retries: 15
 
   lk-jwt-service:
     # Issues LiveKit tokens to Element Call users from their Matrix OpenID token (MSC4195).
     # Rust build tested with Element Call v0.28.0 (newer than the 0.4.4 tag): pinned by digest.
     image: ghcr.io/element-hq/lk-jwt-service@sha256:2c985ab98de8da3b101c09fb597404dcb2723bb984b1ee20a430a8bb4f6a51a9
+    depends_on:
+      synapse-tls: { condition: service_healthy }
     environment:
-      LIVEKIT_JWT_PORT: "8080"
+      LIVEKIT_JWT_BIND: ":8080"
       # As reached by browsers: Element Call gets this URL along with its token.
-      LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-${LIVEKIT_URL:-ws://localhost:7880}}
       LIVEKIT_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_SECRET: ${LIVEKIT_API_SECRET:-secret}
       LIVEKIT_FULL_ACCESS_HOMESERVERS: localhost
-    ports: ["8080:8080"]
+      SSL_CERT_FILE: /trust/ca.pem
+    volumes: [synapse-tls-trust:/trust:ro]
+    network_mode: host
 
   element-call:
     image: ghcr.io/element-hq/element-call:v0.28.0
-    volumes: [./element-call/config.json:/app/config.json:ro]
+    volumes: ["./element-call/config.json:/app/config.json:ro,z"]
     ports: ["8090:8080"]
 
   api:
+    profiles: [apps]
     build: { context: .., dockerfile: docker/Dockerfile, target: api }
     init: true
     environment:
@@ -136,9 +178,9 @@ services:
       LIVEKIT_URL: ${LIVEKIT_CONTAINER_URL:-ws://host.docker.internal:7880}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
       # Publishes the agent's MatrixRTC membership so Element Call shows it.
-      MATRIX_HOMESERVER_URL: ${MATRIX_CONTAINER_URL:-http://synapse:8008}
+      MATRIX_HOMESERVER_URL: ${MATRIX_CONTAINER_URL:-http://host.docker.internal:8008}
       MATRIX_BOT_USER_ID: ${MATRIX_BOT_USER_ID:-@monibot:localhost}
-      # Students' browsers cannot resolve `synapse`: the call credentials carry these instead.
+      # Students' browsers cannot resolve that name: the call credentials carry these instead.
       MATRIX_PUBLIC_URL: ${MATRIX_PUBLIC_URL:-http://127.0.0.1:8008}
       ELEMENT_CALL_URL: ${ELEMENT_CALL_URL:-http://127.0.0.1:8090}
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?set MATRIX_AS_TOKEN in .env}
@@ -148,6 +190,7 @@ services:
     ports: ["3001:3001"]
 
   web:
+    profiles: [apps]
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -160,6 +203,7 @@ services:
     ports: ["3000:3000"]
 
   agent-worker:
+    profiles: [apps]
     build: { context: .., dockerfile: docker/Dockerfile, target: agent-worker }
     init: true
     # Let in-progress sessions finish and buffered telemetry flush before the worker exits.
@@ -174,8 +218,11 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: [api, livekit, speaches, ollama]
 
+# Fixed names: the ones the containers had before Compose managed them, so their data is kept.
 volumes:
-  postgres-data:
-  ollama-data:
-  speaches-cache:
-  synapse-data:
+  postgres-data: { name: monibot-pg-data }
+  ollama-data: { name: monibot-ollama }
+  speaches-cache: { name: monibot-speaches-cache }
+  synapse-data: { name: monibot-synapse-data }
+  synapse-tls-data:
+  synapse-tls-trust:

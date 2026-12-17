@@ -15,11 +15,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "biome check --write .",
-    "lint:check": "biome check .",
     "db:generate": "drizzle-kit generate --config=./drizzle.config.ts",
     "db:migrate": "bun --env-file=../../.env run ./src/migrate.ts",
-    "db:push": "bun --env-file=../../.env run drizzle-kit push --config=./drizzle.config.ts",
     "db:studio": "bun --env-file=../../.env run drizzle-kit studio --config=./drizzle.config.ts"
   },
   "dependencies": {

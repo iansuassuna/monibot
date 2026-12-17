@@ -22,9 +22,6 @@ dist/
 build/
 *.tsbuildinfo
 
-# local demo state (Caddy CA private key, generated configs)
-docker/demo/.data/
-
 # env
 .env
 .env.*

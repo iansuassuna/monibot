@@ -138,7 +138,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
 | 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Arquivos prontos; aguarda os endereços públicos |
-| 4 | Redução dos scripts | Aguarda |
+| 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Aguarda |
 | 6 | Backend da chamada | Aguarda |
 | 7 | Frontend da chamada | Aguarda |
@@ -167,11 +167,13 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
-- `dev` sobe web, API e worker (junta `dev` e `dev:full`); `up` sobe tudo, aquece os modelos e verifica (junta `present` e `demo:up`); `down` para os contêineres.
-- Saem `lint` e `lint:check` dos 7 pacotes, `format` e `db:push`.
-- O `docker-compose.yml` vira a única definição dos contêineres, com o proxy TLS que hoje só existe no script e **os volumes atuais**, para não perder dados.
-
-- Após semanas parado, o certificado local do Caddy vence e as chamadas falham com 401 até reiniciar o `monibot-fed-tls`; o script `up` deve tratar isso.
+- [x] `up` sobe tudo, aquece os modelos e verifica; `dev` sobe só web, API e worker; `down` remove os contêineres.
+- [x] Saíram `lint` e `lint:check` dos 7 pacotes, `format` e `db:push`. Três scripts de demonstração viraram um, o `docker/monibot.sh`.
+- [x] O `docker-compose.yml` é a única definição dos contêineres, com o proxy TLS e os volumes que já existiam.
+- [x] O Synapse usa a rede do host: trocar de rede não interrompe mais os avisos à API.
+- [x] O certificado local é reemitido a cada início; vencido, ele fazia as chamadas falharem com 401.
+- [x] Versões de Ollama e speaches fixadas (T2).
+- [ ] A variante com os apps em contêineres (`--profile apps`) não foi testada.
 
 ### Etapa 5 — Fluxo único com Matrix
 
@@ -202,7 +204,7 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [x] Criar o CI com typecheck, Biome, testes, checagem de migração pendente, build e `test:e2e` com Postgres (T1). O teste de voz continua local.
 - [ ] Mudar `LOG_LEVEL` para `info` no `.env.example` (S3).
 - [x] Remover `Websrc.zip` e `voice-report.json` do Git e ignorar relatórios (T5).
-- [ ] Fixar as versões de Ollama e speaches (T2).
+- [x] Fixar as versões de Ollama e speaches (T2).
 
 **Pronto quando:** um PR com erro de tipo, lint ou teste é barrado automaticamente.
 
