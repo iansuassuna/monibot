@@ -36,6 +36,10 @@ coverage/
 report.json
 *-report.json
 
+# external test environment (rendered files hold secrets)
+docker/external/external.env
+docker/external/out/
+
 # local data
 docker/data/
 
