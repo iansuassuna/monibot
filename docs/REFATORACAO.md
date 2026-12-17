@@ -1,8 +1,8 @@
 # Refatoração do MoniBot
 
-> **Status:** rascunho inicial para discussão · 2026-12-17 · baseado no commit `074ffaa`
+> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa`
 >
-> Nenhum código da aplicação foi alterado ainda; só a limpeza de arquivos da [seção 8](#8-registro-de-decisões) foi feita. Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
+> Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
 
 ## 1. Objetivo
 
@@ -13,7 +13,7 @@ O código está em bom estado: camadas respeitadas, contratos Zod únicos, nenhu
 3. **Reduzir a complexidade** concentrada no ciclo de vida da sessão, no `entry` do worker e nas duas salas do frontend.
 4. **Automatizar a verificação** (CI) e enxugar a documentação.
 
-**Fora do escopo:** trocar stack ou framework, separar o monolito em serviços, escalar a API para várias instâncias, implantar em produção.
+**Fora do escopo:** trocar stack ou framework, separar o monolito em serviços, escalar a API para várias instâncias, implantar em produção. O teste externo da etapa 3 é só um teste, sem dados reais de alunos.
 
 ## 2. O sistema hoje
 
@@ -61,8 +61,10 @@ Modelos padrão: `faster-whisper-small` (STT), `nomic-embed-text-v2-moe` (embedd
 | `bun run typecheck` | 7 de 7 tarefas passam |
 | `bunx @biomejs/biome check .` | 169 arquivos, sem erros |
 | `bun run test` | 121 testes passam (API 79, worker 31, web 11) |
-| `test:e2e` (46 verificações HTTP) | **Não executado**: exige a stack no ar e grava no banco |
-| `test:voice-e2e` | **Não executado**: exige a stack no ar e os modelos |
+| `test:e2e` (46 verificações HTTP) | 46 passam, antes e depois da etapa 2 |
+| `test:voice-e2e` | 3 chamadas passam, antes e depois da etapa 2: Element Call com RAG e avatar, Element Call só com LLM e LiveKit direto com RAG |
+
+Um turno por chamada, em banco separado e nesta máquina: fim da fala até o primeiro áudio entre 8 e 18 s, com o LLM como maior parcela. Serve para detectar quebras, não como medida do estudo.
 
 ## 3. O que preservar
 
@@ -127,14 +129,74 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | T5 | P2 | **Resolvido.** Arquivos indevidos no Git: `Websrc.zip` (cópia do `src` do primeiro commit) e `voice-report.json` (relatório antigo da suíte HTTP) | `apps/web`, `apps/api` |
 | T6 | P2 | Documentação defasada: `ARCHITECTURE.md` descreve a versão original (por exemplo, `minScore` 0,65 contra 0,35 atual); `CLAUDE.md` mantém marcações `[cite: …]` e a etapa de bootstrap já concluída; um comentário diz que cada credencial cria um dispositivo novo, mas ele é fixo | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`CLAUDE.md`](../CLAUDE.md), [`sessions.ts:63`](../apps/web/src/hooks/queries/sessions.ts) |
 
-## 5. Plano por fases
+## 5. Plano de execução
 
-Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho relativo: P, M, G.
+Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só começa depois de aprovada.
 
-### Fase 0 — Rede de segurança (P)
+| # | Etapa | Situação |
+|---|---|---|
+| 1 | Backup e testes locais, como referência | Feita |
+| 2 | Preparação para o teste externo | Feita |
+| 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Aguarda dados do servidor |
+| 4 | Redução dos scripts | Aguarda |
+| 5 | Fluxo único com Matrix | Aguarda |
+| 6 | Backend da chamada | Aguarda |
+| 7 | Frontend da chamada | Aguarda |
+| 8 | Ports & Adapters | Aguarda |
 
-- [ ] Fazer backup do banco e criar uma tag Git do estado atual.
-- [ ] Rodar `test:e2e` e `test:voice-e2e` e registrar o resultado na seção 2.4.
+### Etapa 1 — Backup e testes
+
+- [x] Backup do Postgres e dos dados do Synapse, em `docker/data/backups/2026-12-17` do checkout principal (fora do Git).
+- [x] Rodar `test:e2e` e `test:voice-e2e` e registrar o resultado na [seção 2.4](#24-linha-de-base-da-verificação).
+
+### Etapa 2 — Preparação
+
+- [x] Servidor Matrix e LiveKit externos configuráveis pelo `.env`; `docker/synapse/render-appservice.sh` gera o registro para qualquer domínio. O Synapse local continua em `localhost`. A configuração do Element Call para o servidor fica para a etapa 3.
+- [x] Registro do appservice limitado às salas do MoniBot. Testado: a entrada em uma chamada de sala alheia não chega à API; a de uma sala vinculada chega.
+- [x] Transcrições ilegíveis para o servidor LiveKit nas sessões Matrix. Nossos eventos saíram do canal de dados, e o canal agora é criptografado, porque o SDK também publica transcrições nele. Desligar essa publicação faria uma resposta interrompida ser gravada inteira, e não só o que o aluno ouviu. Testado com um participante sem a senha.
+- [x] Fixar `record: false` no worker, para o LiveKit Cloud nunca receber áudio nem transcrições.
+
+### Etapa 3 — Teste externo
+
+- Synapse, `lk-jwt-service` e Element Call no servidor; LiveKit Cloud como SFU; site, API, worker e modelos na máquina local, com o site atrás de um túnel HTTPS que aceite SSE.
+- [ ] Trocar as senhas de demonstração (S5) e abrir o túnel só durante os testes: o cadastro é aberto e S1 continua pendente.
+- [ ] Entrar por outra rede e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
+- Repetir depois das etapas 5 e 7.
+
+### Etapa 4 — Scripts (de 52 para 34 comandos)
+
+- `dev` sobe web, API e worker (junta `dev` e `dev:full`); `up` sobe tudo, aquece os modelos e verifica (junta `present` e `demo:up`); `down` para os contêineres.
+- Saem `lint` e `lint:check` dos 7 pacotes, `format` e `db:push`.
+- O `docker-compose.yml` vira a única definição dos contêineres, com o proxy TLS que hoje só existe no script e **os volumes atuais**, para não perder dados.
+
+- Após semanas parado, o certificado local do Caddy vence e as chamadas falham com 401 até reiniciar o `monibot-fed-tls`; o script `up` deve tratar isso.
+
+### Etapa 5 — Fluxo único com Matrix
+
+- Saem a sala LiveKit direta e o vínculo com chamadas externas (R1). Resolve A5 e A6.
+- O valor `livekit_web` continua no banco por causa das sessões antigas.
+
+### Etapa 6 — Backend da chamada
+
+- Um serviço de chamada (criar, entrar, sair, encerrar), um endpoint de entrada e um canal de eventos da sessão que envia o estado atual ao conectar. Cobre A1, A2 e parte do R3.
+
+### Etapa 7 — Frontend da chamada
+
+- O Element Call continua no pacote completo, como widget, **com a barra dele**: compartilhar tela, reações e configurações precisam funcionar.
+- Entrada única nossa, com escolha de microfone e sem o lobby do Element Call; mesmo tema do MoniBot; estados claros (conectando, aguardando o MoniBot, em chamada, encerrada, erro).
+- A experiência do aluno muda: sessões de antes e depois são separadas na análise.
+
+### Etapa 8 — Ports & Adapters
+
+- Portas só para o que varia: STT, LLM, TTS, embeddings, busca, chamada e Matrix. No worker, usar as interfaces do LiveKit Agents. Modelos locais por padrão.
+- Trocar o modelo de embeddings exige reindexar o material; outra dimensão exige migração.
+
+## 5.1 Pendências do diagnóstico, fora da ordem aprovada
+
+Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens P0 da [seção 4](#4-problemas-encontrados), incluindo o R2 (turno único).
+
+#### Fase 0 — Rede de segurança (P)
+
 - [ ] Criar o CI com typecheck, Biome, testes e checagem de migração pendente (T1).
 - [ ] Mudar `LOG_LEVEL` para `info` no `.env.example` (S3).
 - [x] Remover `Websrc.zip` e `voice-report.json` do Git e ignorar relatórios (T5).
@@ -142,7 +204,7 @@ Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho re
 
 **Pronto quando:** um PR com erro de tipo, lint ou teste é barrado automaticamente.
 
-### Fase 1 — Integridade dos dados (M)
+#### Fase 1 — Integridade dos dados (M)
 
 - [ ] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único em `interaction_logs`; reenvio não cria outra linha (D1, T4).
 - [ ] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2).
@@ -156,7 +218,7 @@ Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho re
 
 **Pronto quando:** reenviar o mesmo turno mantém uma única linha; as exportações trazem os campos novos; os dados antigos continuam iguais.
 
-### Fase 2 — Acesso e ciclo de vida da sessão na API (G)
+#### Fase 2 — Acesso e ciclo de vida da sessão na API (G)
 
 - [ ] Autorizar o aluno por participação na sessão em leitura, token, credenciais, SSE e avaliação (S1; depende de D3).
 - [ ] Criar um contrato de sessão para o aluno, sem condições experimentais (S2). A interface ainda precisa saber se há avatar: ver decisão 3.
@@ -169,7 +231,7 @@ Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho re
 
 **Pronto quando:** as rotas só validam, autorizam e respondem; só o serviço de sessões grava em `tutoring_sessions`; o e2e cobre um aluno sem acesso recebendo 403.
 
-### Fase 3 — Worker (M)
+#### Fase 3 — Worker (M)
 
 - [ ] Dividir o `entry` em módulos: fábrica da sessão de voz, ligação de eventos, recursos da sala (avatar, presença) e encerramento (A4).
 - [ ] Reunir os parâmetros de inferência em um só lugar, compartilhado com o playground (D8, D10).
@@ -177,7 +239,7 @@ Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho re
 
 **Pronto quando:** `main.ts` apenas monta as peças e `test:voice-e2e` passa nos dois tipos de chamada, sem mudança relevante de latência.
 
-### Fase 4 — Frontend (M)
+#### Fase 4 — Frontend (M)
 
 - [ ] Extrair o layout comum das salas e uma única função de validação dos eventos do agente (A6).
 - [ ] Tratar a sessão vinculada com orientação própria e revisar a mensagem de `CONFLICT` (A5).
@@ -185,7 +247,7 @@ Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho re
 
 **Pronto quando:** os três casos de sala (Matrix própria, vinculada e LiveKit direta) têm tela coerente, verificada no navegador.
 
-### Fase 5 — Documentação (P)
+#### Fase 5 — Documentação (P)
 
 - [ ] Reescrever `ARCHITECTURE.md` com o estado atual e dividir o README em guia rápido, operação e metodologia.
 - [ ] Limpar o `CLAUDE.md` e retirar as senhas do README (T6, S5).
@@ -198,10 +260,10 @@ Cada fase vira um ou mais PRs pequenos e deixa o sistema funcionando. Tamanho re
 |---|---|---|
 | 1 | Quando começa a próxima coleta? | Concluir o mínimo acima antes; durante a coleta, congelar tudo que afete resposta ou latência |
 | 2 | O que fazer com os dados `livekit_web`? | Tratá-los como piloto, analisados à parte |
-| 3 | O modo LiveKit direto continua? | Manter só para desenvolvimento. Removê-lo dispensaria A6 e parte de S2, pois no Element Call o avatar vem do worker |
+| 3 | O modo LiveKit direto continua? | **Decidido:** sai na etapa 5 |
 | 4 | Cada sessão tem um ou vários alunos? | Um por sessão, o que torna a atribuição dos turnos direta |
 | 5 | Como o aluno é associado à sessão? | O pesquisador atribui, o que também permite controlar a ordem das condições |
-| 6 | Vincular chamadas externas ainda é necessário? | Remover se não fizer parte do protocolo do estudo |
+| 6 | Vincular chamadas externas ainda é necessário? | **Decidido:** sai na etapa 5 |
 | 7 | Reduzir a latência do LLM (modelo menor, histórico ou resposta limitados)? | Decidir antes da coleta e fora da refatoração: muda o que está sendo medido |
 
 ## 7. Regras de execução
@@ -230,6 +292,10 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | L3. Apagar o `AGENTS.md` da raiz | Recusado: o arquivo fica |
 | 2026-12-17 | L4. Reunir os documentos em `docs/` | Aprovado e feito |
 | 2026-12-17 | L5. Apagar o cache `apps/web/.next` | Aprovado e feito |
-| 2026-12-17 | R1. Remover o vínculo com chamadas externas do Element Call | Adiado |
+| 2026-12-17 | R1. Remover o vínculo com chamadas externas do Element Call | Adiado; depois incluído na etapa 5 |
 | 2026-12-17 | R2. Identificador único por turno (D1) | Adiado |
-| 2026-12-17 | R3. Ciclo de vida da sessão em um só serviço (A1) | Adiado |
+| 2026-12-17 | R3. Ciclo de vida da sessão em um só serviço (A1) | Adiado; parte entra na etapa 6 |
+| 2026-12-17 | Ports & Adapters, fluxo único com Matrix e chamada mais integrada | Aprovado (etapas 5 a 8) |
+| 2026-12-17 | Element Call | Continua no pacote completo, como widget e com a barra dele; descartados o componente React experimental e a abertura em outra aba |
+| 2026-12-17 | Redução dos scripts | Aprovado (etapa 4) |
+| 2026-12-17 | Teste externo antecipado, com Synapse próprio e LiveKit Cloud | Aprovado (etapa 3); o LiveKit local continua para desenvolvimento |

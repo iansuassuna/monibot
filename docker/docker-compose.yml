@@ -115,7 +115,8 @@ services:
     image: ghcr.io/element-hq/lk-jwt-service@sha256:2c985ab98de8da3b101c09fb597404dcb2723bb984b1ee20a430a8bb4f6a51a9
     environment:
       LIVEKIT_JWT_PORT: "8080"
-      LIVEKIT_URL: ws://localhost:7880
+      # As reached by browsers: Element Call gets this URL along with its token.
+      LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
       LIVEKIT_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_SECRET: ${LIVEKIT_API_SECRET:-secret}
       LIVEKIT_FULL_ACCESS_HOMESERVERS: localhost
@@ -132,10 +133,11 @@ services:
     environment:
       <<: *app-env
       API_PORT: "3001"
-      LIVEKIT_URL: ws://host.docker.internal:7880
+      LIVEKIT_URL: ${LIVEKIT_CONTAINER_URL:-ws://host.docker.internal:7880}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
       # Publishes the agent's MatrixRTC membership so Element Call shows it.
-      MATRIX_HOMESERVER_URL: http://synapse:8008
+      MATRIX_HOMESERVER_URL: ${MATRIX_CONTAINER_URL:-http://synapse:8008}
+      MATRIX_BOT_USER_ID: ${MATRIX_BOT_USER_ID:-@monibot:localhost}
       # Students' browsers cannot resolve `synapse`: the call credentials carry these instead.
       MATRIX_PUBLIC_URL: ${MATRIX_PUBLIC_URL:-http://127.0.0.1:8008}
       ELEMENT_CALL_URL: ${ELEMENT_CALL_URL:-http://127.0.0.1:8090}
@@ -164,7 +166,7 @@ services:
     stop_grace_period: 2m
     environment:
       <<: *app-env
-      LIVEKIT_URL: ws://host.docker.internal:7880
+      LIVEKIT_URL: ${LIVEKIT_CONTAINER_URL:-ws://host.docker.internal:7880}
       SPEACHES_BASE_URL: http://speaches:8000
       WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
       STT_LANGUAGE: ${STT_LANGUAGE:-pt}

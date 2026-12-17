@@ -201,15 +201,46 @@ const { samples, rate } = await synthesizeQuestion()
 const frameSize = rate / 100
 
 const events: AgentStateEvent[] = []
+function recordEvent(json: string) {
+  const parsed = agentStateEventSchema.safeParse(JSON.parse(json))
+  if (!parsed.success) return
+  events.push(parsed.data)
+  logger.info(`agent state: ${parsed.data.state}`)
+}
+
+/** Follows the API's SSE stream, as the page that embeds Element Call does. */
+async function followAgentEvents(signal: AbortSignal): Promise<void> {
+  const response = await fetch(`${origin}/api/sessions/${sessionId}/agent-events`, {
+    headers: { cookie: studentCookie },
+    signal,
+  })
+  if (!response.ok || !response.body) throw new Error(`agent-events failed: ${response.status}`)
+  let buffer = ''
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const messages = (buffer + chunk).split('\n\n')
+    buffer = messages.pop() ?? ''
+    for (const message of messages) {
+      const lines = message.split('\n')
+      if (!lines.includes('event: agent-state')) continue
+      const data = lines.find((line) => line.startsWith('data: '))
+      if (data) recordEvent(data.slice('data: '.length))
+    }
+  }
+}
+
+const eventStream = new AbortController()
+if (session.callClient === 'element_call') {
+  followAgentEvents(eventStream.signal).catch((error: unknown) => {
+    if (!eventStream.signal.aborted) logger.error('agent event stream failed', { error })
+  })
+}
+let dataChannelEvents = 0
 const room = new Room()
 const decoder = new TextDecoder()
 room.on(RoomEvent.DataReceived, (payload, _participant, _kind, topic) => {
   if (topic !== AGENT_STATE_TOPIC) return
-  const parsed = agentStateEventSchema.safeParse(JSON.parse(decoder.decode(payload)))
-  if (parsed.success) {
-    events.push(parsed.data)
-    logger.info(`agent state: ${parsed.data.state}`)
-  }
+  dataChannelEvents += 1
+  if (session.callClient === 'livekit_web') recordEvent(decoder.decode(payload))
 })
 
 const startedAt = Date.now()
@@ -273,6 +304,7 @@ while (
 }
 await call.leave()
 await room.disconnect()
+eventStream.abort()
 
 const states = events.map((event) => event.state)
 const studentEvent = events.find((event) => event.studentTranscript)
@@ -313,6 +345,10 @@ const checks = [
       ? 'RAG condition retrieved material (searching_rag)'
       : 'LLM-only condition skipped retrieval',
     ok: session.ragEnabled === states.includes('searching_rag'),
+  },
+  {
+    name: 'agent events reach only the page: DataChannel (LiveKit) or API stream (Element Call)',
+    ok: dataChannelEvents > 0 === (session.callClient === 'livekit_web'),
   },
   { name: 'agent spoke an answer', ok: Boolean(answer?.agentResponse) },
   { name: 'telemetry row persisted for the turn', ok: Boolean(row) },

@@ -5,21 +5,24 @@ import { AGENT_STATE_TOPIC, type AgentState, type AgentStateEvent } from '@monib
 const logger = createLogger('AgentStatePublisher')
 const encoder = new TextEncoder()
 
-/** Sends an event elsewhere (the API's live relay); awaited in order, never blocking the caller. */
-export type AgentEventRelay = (event: AgentStateEvent) => Promise<unknown>
+/** Delivers one event to the session's page. */
+export type AgentEventTransport = (event: AgentStateEvent) => Promise<unknown>
 
-/**
- * Publishes `AgentStateEvent`s on the DataChannel topic the web room listens to and, when a relay
- * is given, to the API for pages that are not in the LiveKit room (Element Call embedded).
- */
+/** Transport for pages connected to the LiveKit room (direct LiveKit sessions). */
+export function dataChannelTransport(room: Room): AgentEventTransport {
+  return async (event) =>
+    room.localParticipant?.publishData(encoder.encode(JSON.stringify(event)), {
+      reliable: true,
+      topic: AGENT_STATE_TOPIC,
+    })
+}
+
+/** Publishes `AgentStateEvent`s through one transport, in order, never blocking the caller. */
 export class AgentStatePublisher {
   private current: AgentState = 'idle'
-  private relayQueue: Promise<void> = Promise.resolve()
+  private queue: Promise<void> = Promise.resolve()
 
-  constructor(
-    private readonly room: Room,
-    private readonly relay?: AgentEventRelay
-  ) {}
+  constructor(private readonly send: AgentEventTransport) {}
 
   get state(): AgentState {
     return this.current
@@ -28,25 +31,12 @@ export class AgentStatePublisher {
   publish(event: Omit<AgentStateEvent, 'at'>): void {
     this.current = event.state
     const payload: AgentStateEvent = { ...event, at: Date.now() }
-    if (this.relay) {
-      const relay = this.relay
-      this.relayQueue = this.relayQueue
-        .then(() => relay(payload))
-        .then(
-          () => undefined,
-          (error: unknown) =>
-            logger.warn('Failed to relay agent state', { state: event.state, error })
-        )
-    }
-    const participant = this.room.localParticipant
-    if (!participant) return
-    participant
-      .publishData(encoder.encode(JSON.stringify(payload)), {
-        reliable: true,
-        topic: AGENT_STATE_TOPIC,
-      })
-      .catch((error: unknown) =>
-        logger.warn('Failed to publish agent state', { state: event.state, error })
+    this.queue = this.queue
+      .then(() => this.send(payload))
+      .then(
+        () => undefined,
+        (error: unknown) =>
+          logger.warn('Failed to publish agent state', { state: event.state, error })
       )
   }
 }

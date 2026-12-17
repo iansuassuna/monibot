@@ -14,11 +14,11 @@ import * as silero from '@livekit/agents-plugin-silero'
 import type { E2EEOptions } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
 import { AGENT_DISPLAY_NAME, type AgentSource, agentDispatchMetadataSchema } from '@monibot/types'
-import { AgentStatePublisher } from './agent-state-publisher'
+import { AgentStatePublisher, dataChannelTransport } from './agent-state-publisher'
 import { fetchE2eeKey, fetchSession, sendAgentEvent, sendInteractionLog } from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
-import { sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
+import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
 import { env } from './env'
 import { startMatrixPresence } from './matrix-presence'
 import { TelemetryReporter } from './telemetry-reporter'
@@ -58,13 +58,13 @@ export default defineAgent<ProcessData>({
       e2ee = sharedKeyE2eeOptions(sharedKey)
     }
     watchStudentAudioDecryption(ctx.room, { sessionId, e2eeEnabled: session.e2eeEnabled })
+    encryptRoomData(ctx.room)
     await ctx.connect(e2ee)
     const inElementCall = session.callClient === 'element_call'
     // An Element Call page is not in the LiveKit room: it follows the agent through the API's
-    // live stream instead of the DataChannel.
+    // live stream. Nothing goes to the DataChannel there.
     const publisher = new AgentStatePublisher(
-      ctx.room,
-      inElementCall ? (event) => sendAgentEvent(sessionId, event) : undefined
+      inElementCall ? (event) => sendAgentEvent(sessionId, event) : dataChannelTransport(ctx.room)
     )
     const tracker = new TurnTracker({ sessionId, ragEnabled: session.ragEnabled })
     const reporter = new TelemetryReporter(sendInteractionLog, {
@@ -205,6 +205,9 @@ export default defineAgent<ProcessData>({
       // RoomIO relinks the same identity when it returns, and once only the agent is left
       // LiveKit closes the room, which ends the job.
       inputOptions: { closeOnDisconnect: false },
+      // Unset, the LiveKit Cloud project's settings would decide whether students' audio and
+      // transcripts are uploaded there.
+      record: false,
     })
     logger.info('MoniBot joined the room', {
       sessionId,

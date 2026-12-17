@@ -14,6 +14,7 @@ import {
   deleteDeviceOf,
   getRoomState,
   isMatrixAppserviceConfigured,
+  joinRoom,
   kickFromRoom,
   leaveRoom,
   listDevicesOf,
@@ -35,6 +36,20 @@ export async function createCallRoom(name: string): Promise<string> {
   const roomId = await createRoom(callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID }))
   logger.info('Call room created', { roomId })
   return roomId
+}
+
+/**
+ * Puts the bot in a call room started elsewhere: the homeserver only sends the appservice the
+ * events of rooms MoniBot is in, so otherwise the API would never learn that a student joined the
+ * call. Best effort: the session also works without it, as plain LiveKit.
+ */
+export async function watchLinkedCallRoom(roomId: string): Promise<void> {
+  if (!isMatrixAppserviceConfigured()) return
+  try {
+    await joinRoom(roomId)
+  } catch (error) {
+    logger.warn('Could not join a linked call room', { roomId, error })
+  }
 }
 
 /**
