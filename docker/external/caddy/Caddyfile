@@ -1,0 +1,33 @@
+{
+	admin off
+	# Port 80 belongs to the server's nginx.
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+	acme_dns cloudflare {env.CLOUDFLARE_DNS_TOKEN}
+}
+
+matrix.{$DOMAIN} {
+	# Only the Matrix paths: Synapse's admin API (/_synapse) stays unreachable.
+	@matrix path /_matrix/* /.well-known/matrix/*
+	handle @matrix {
+		reverse_proxy 127.0.0.1:8018
+	}
+	handle {
+		respond 404
+	}
+}
+
+call.{$DOMAIN} {
+	reverse_proxy 127.0.0.1:8090
+}
+
+rtc.{$DOMAIN} {
+	reverse_proxy 127.0.0.1:8080
+}
+
+# The site, through the SSH tunnel from the researcher's machine: 502 while it is down.
+monibot.{$DOMAIN} {
+	reverse_proxy 127.0.0.1:3100
+}

@@ -1,106 +1,89 @@
-# Teste externo
+# Teste externo pela VPN
 
-Permite que alunos entrem de outras redes. Usa um Synapse só para testes, com um domínio próprio, num servidor que já tem outro Synapse. O Synapse existente não é tocado. É só para testes: **não use dados reais de alunos**.
+Permite que outras pessoas na VPN entrem nas sessões. Usa um Synapse só para testes, num servidor que já tem outro Synapse; o existente não é tocado. **Não use dados reais de alunos**.
 
-| Serviço | Onde roda | Endereço público |
+| Serviço | Onde roda | Endereço |
 |---|---|---|
-| Synapse de teste | Servidor, `127.0.0.1:8018` | `https://seu-dominio` (só `/_matrix` e `/.well-known/matrix`) |
+| Caddy (HTTPS) | Servidor, porta 443 | Recebe os quatro endereços |
+| Synapse de teste | Servidor, `127.0.0.1:8018` | `https://matrix.seu-dominio` |
 | Element Call | Servidor, `127.0.0.1:8090` | `https://call.seu-dominio` |
 | `lk-jwt-service` | Servidor, `127.0.0.1:8080` | `https://rtc.seu-dominio` |
 | Site, API, worker e modelos | Sua máquina, por um túnel SSH | `https://monibot.seu-dominio` |
 | Áudio e vídeo | LiveKit Cloud | — |
 
-Nada escuta na rede do servidor: só o túnel da Cloudflare publica os serviços, e só enquanto estiver rodando. O site só fica no ar enquanto `external.sh start` estiver rodando.
+Sem a VPN, os endereços não abrem: o DNS aponta para o IP interno do servidor. O HTTPS é obrigatório porque o navegador só libera o microfone em página segura. O site só fica no ar enquanto `external.sh start` estiver rodando.
 
 ## Antes de começar
 
-- O domínio adicionado à sua conta da Cloudflare. O domínio vira o `server_name` do Synapse, que não pode ser trocado: se ele vencer, as contas de teste param de funcionar.
-- `sudo` no servidor para o Docker, e `cloudflared` instalado lá (não precisa de `sudo`).
+- Um domínio na sua conta da Cloudflare. Ela só cuida do DNS; o tráfego não passa por ela.
+- A porta 443 do servidor livre e acessível pela VPN. Uma porta sem serviço pode parecer bloqueada: teste com algo escutando nela.
+- `sudo` no servidor, para o Docker.
 - No `.env`, a URL `wss://…`, a chave e o segredo do projeto no LiveKit Cloud, com a observabilidade desligada.
 
-## 1. Criar o túnel (no servidor, uma vez)
+## 1. Cloudflare
 
-```bash
-cloudflared tunnel login                     # abre um link: escolha o domínio
-cloudflared tunnel create monibot-teste      # mostra o ID do túnel
-cloudflared tunnel route dns monibot-teste seu-dominio
-cloudflared tunnel route dns monibot-teste call.seu-dominio
-cloudflared tunnel route dns monibot-teste rtc.seu-dominio
-cloudflared tunnel route dns monibot-teste monibot.seu-dominio
+**DNS:** crie quatro registros do tipo A, `matrix`, `call`, `rtc` e `monibot`, com o IP interno do servidor, em modo **DNS only** (nuvem cinza). O IP interno fica visível no DNS público.
+
+**Token:** em *My Profile → API Tokens*, use o modelo *Edit zone DNS*, limitado a esse domínio. O Caddy o usa para emitir e renovar o certificado. Coloque-o no `.env` da raiz, nunca no chat nem no Git:
+
+```
+CLOUDFLARE_DNS_TOKEN=...
 ```
 
-As credenciais ficam em `~/.cloudflared/` no servidor. Não copie esses arquivos para outro lugar.
-
-## 2. Gerar os arquivos (na sua máquina)
+## 2. Gerar e enviar os arquivos (na sua máquina)
 
 ```bash
-cp docker/external/external.env.example docker/external/external.env   # domínio, ID do túnel e host SSH
+cp docker/external/external.env.example docker/external/external.env   # domínio e host SSH
 bash docker/external/external.sh render
+rsync -a --delete docker/external/out/ my-server:monibot-external/
 ```
 
-O resultado vai para `docker/external/out/`. **Esses arquivos têm segredos** e são ignorados pelo Git.
-
-```bash
-scp -r docker/external/out my-server:monibot-external
-```
+**Os arquivos em `out/` têm segredos** e são ignorados pelo Git. O `--delete` apaga do servidor o que não existe mais em `out/`; as contas do Synapse ficam num volume, fora dessa pasta.
 
 ## 3. Subir os serviços (no servidor)
 
-Confira antes se as portas estão livres. Este comando não deve mostrar nada:
-
 ```bash
-ss -ltn | grep -E ':(8018|8080|8090|3100|3101) '
+cd ~/monibot-external && sudo docker compose up -d --build --force-recreate
 ```
 
+A primeira vez demora alguns minutos, porque compila o Caddy com o módulo da Cloudflare. Para acompanhar o certificado:
+
 ```bash
-cd ~/monibot-external
-sudo docker compose up -d
-cloudflared tunnel --config ~/monibot-external/cloudflared.yml ingress validate
+cd ~/monibot-external && sudo docker compose logs -f caddy
 ```
 
-Os contêineres podem ficar ligados: sem o túnel, ninguém de fora os alcança.
-
-## 4. Testar
-
-Em um terminal no servidor, ligue o túnel. Ctrl+C desliga:
+## 4. Conferir (na sua máquina, com a VPN)
 
 ```bash
-cloudflared tunnel --config ~/monibot-external/cloudflared.yml run
-```
-
-Confira de qualquer rede, trocando o domínio pelo seu:
-
-```bash
-curl -s https://seu-dominio/.well-known/matrix/server                     # {"m.server":"seu-dominio:443"}
-curl -s https://seu-dominio/.well-known/matrix/client                     # inclui rtc.seu-dominio
+curl -s https://matrix.seu-dominio/.well-known/matrix/server              # {"m.server":"matrix.seu-dominio:443"}
 curl -s -o /dev/null -w '%{http_code}\n' https://rtc.seu-dominio/healthz  # 200
 curl -s https://call.seu-dominio/config.json                              # endereços do Element Call
 curl -s -o /dev/null -w '%{http_code}\n' https://monibot.seu-dominio      # 502 com o site desligado
 ```
 
-Na sua máquina, com a VPN ligada, suba os contêineres com `bun run up`, pare os apps com Ctrl+C e rode:
+Se o nome não resolver, a rede pode estar bloqueando domínios públicos que apontam para IPs internos. Compare com `dig +short matrix.seu-dominio @1.1.1.1`.
+
+## 5. Testar
+
+Suba os contêineres locais com `bun run up`, pare os apps com Ctrl+C e rode:
 
 ```bash
 bash docker/external/external.sh start
 ```
 
-- [ ] Entrar por outra rede, como a do celular, sem VPN.
+- [ ] Entrar por outro computador na VPN.
 - [ ] Ouvir o MoniBot e ser ouvido; ver o avatar.
 - [ ] Compartilhar a tela, reagir, levantar e abaixar a mão, abrir as configurações.
 - [ ] Recarregar a página e sair da chamada.
 
-Se a chamada falhar com 401, o `lk-jwt-service` não conseguiu confirmar o aluno pelo domínio. Confira o segundo `curl` acima, e se alguma proteção contra robôs da Cloudflare está bloqueando `/_matrix/federation/v1/openid/userinfo`.
-
-O cadastro do site é aberto, e qualquer conta logada acessa qualquer sessão. Troque as senhas de demonstração antes e deixe o site no ar só durante o teste. O cadastro no Synapse de teste é fechado: as contas dos alunos vêm do MoniBot.
-
-A Cloudflare termina o HTTPS e vê o tráfego do site, inclusive as transcrições. Para uma coleta real nessa estrutura, isso precisa constar no termo de consentimento e na aprovação ética.
+Enquanto o site estiver no ar, qualquer pessoa na VPN pode se cadastrar, e qualquer conta logada acessa qualquer sessão. Troque as senhas de demonstração antes. O cadastro no Synapse de teste é fechado: as contas dos alunos vêm do MoniBot.
 
 ## Desfazer (no servidor)
 
+Acrescente `-v` para apagar também as contas, as salas e o certificado:
+
 ```bash
-cd ~/monibot-external
-sudo docker compose down          # acrescente -v para apagar também as contas e salas de teste
-cloudflared tunnel delete monibot-teste
+cd ~/monibot-external && sudo docker compose down
 ```
 
-Depois, apague os registros DNS do túnel no painel da Cloudflare.
+Depois, apague os registros DNS e o token na Cloudflare.

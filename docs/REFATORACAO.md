@@ -137,7 +137,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo: Synapse novo em domínio próprio, LiveKit Cloud e túnel da Cloudflare | Replanejada; aguarda o domínio |
+| 3 | Teste externo pela VPN: Synapse novo em domínio próprio e LiveKit Cloud | Arquivos prontos; falta instalar no servidor |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -158,29 +158,25 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 3 — Teste externo
 
-Replanejada em 2026-12-19: o Synapse do laboratório tem domínio fixo e depende de um proxy que não alcança o servidor (erro 504). O teste passa a usar um Synapse novo, só para testes, com um domínio do pesquisador, no mesmo servidor do laboratório (uso liberado). O Synapse existente não é alterado.
+Replanejada em 2026-12-19. O Synapse do laboratório tem domínio fixo e depende de um proxy que não alcança o servidor (erro 504), então o teste usa um Synapse novo no mesmo servidor (uso liberado), com um domínio do pesquisador. O existente não é alterado. Só quem está na VPN precisa entrar; o túnel da Cloudflare, tentado antes, foi descartado: a rede bloqueia a saída dele (porta 7844), e o acesso público não é necessário.
 
-- Entrada pela internet: túnel da Cloudflare saindo do servidor, ligado só durante os testes. Nenhuma porta aberta no servidor nem no laboratório.
-- No servidor, em contêineres: Synapse novo (SQLite basta para testes), `lk-jwt-service` e Element Call.
-- Na máquina local: site, API, worker e modelos, ligados ao servidor pelo túnel SSH reverso que já existe.
+- Entrada: HTTPS na porta 443 do servidor, acessível pela VPN. O Caddy emite o certificado pelo DNS da Cloudflare, por onde o tráfego não passa.
+- No servidor, em contêineres: Caddy, Synapse novo (SQLite basta para testes), `lk-jwt-service` e Element Call.
+- Na máquina local: site, API, worker e modelos, ligados ao servidor por um túnel SSH reverso.
 - Mídia: LiveKit Cloud como SFU, com `record: false` e E2EE.
-- Endereços: o próprio domínio para o Synapse (só `/_matrix` e `/.well-known/matrix`; o Synapse anuncia `domínio:443` para federação, então um subdomínio `matrix.` seria redundante), `call.` (Element Call), `rtc.` (`lk-jwt-service`) e `monibot.` (site e API).
+- Endereços: `matrix.` (Synapse, e o `server_name` das contas), `call.`, `rtc.` e `monibot.`. O domínio principal fica livre.
 
-Feito:
+Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
 
 - [x] Configuração do appservice validada no Synapse 1.165.0 e uma chamada completa pelo LiveKit Cloud com o Synapse local.
-
-A fazer:
-
-- [x] Pesquisador: registrar o domínio (sem nomes da instituição) e adicioná-lo à sua conta da Cloudflare.
-- [x] Adaptar `docker/external/`: Synapse novo com `server_name` igual ao domínio, cadastro e federação fechados, tudo em `127.0.0.1` e publicado só pelo túnel. Validado localmente com um domínio fictício: `.well-known`, OpenID do `lk-jwt-service`, contas pelo appservice. O túnel em si só pode ser testado no servidor.
-- [ ] Pesquisador, no servidor: criar o túnel (`cloudflared tunnel login`, `create`, `route dns`), sem `sudo`.
-- [ ] Pesquisador, com `sudo` no servidor: instalar o Docker (ou dar acesso a ele) e registrar o túnel.
-- [ ] Senhas de demonstração trocadas (S5) e cadastro fechado ou restrito no Synapse novo (S1).
-- [ ] Entrar por outra rede e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
+- [x] Domínio registrado e adicionado à Cloudflare; porta 443 confirmada pela VPN.
+- [x] `docker/external/` adaptado e testado localmente com domínio e certificado fictícios: rotas, cadastro fechado, contas pelo appservice e verificação de identidade do `lk-jwt-service`. O certificado real só pode ser testado no servidor.
+- [ ] Pesquisador: registros DNS, token da Cloudflare e subida dos contêineres com `sudo`.
+- [ ] Trocar as senhas de demonstração (S5) antes de chamar outras pessoas: o cadastro do site é aberto e S1 continua pendente.
+- [ ] Entrar por outro computador na VPN e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
 - Repetir depois da etapa 7.
 
-Antes de uma coleta real nessa estrutura: a Cloudflare termina o TLS do site e vê o tráfego (inclusive transcrições e a senha da chamada), o que precisa constar no termo de consentimento e na aprovação ética, ou ser evitado. O domínio precisa ser mantido enquanto as contas existirem: o `server_name` não pode ser trocado.
+O `server_name` não pode ser trocado, e o domínio precisa ser mantido enquanto as contas existirem.
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
@@ -323,3 +319,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | Redução dos scripts | Aprovado (etapa 4) |
 | 2026-12-17 | Teste externo antecipado, com Synapse próprio e LiveKit Cloud | Aprovado (etapa 3); o LiveKit local continua para desenvolvimento |
 | 2026-12-19 | Teste externo com Synapse novo em domínio próprio, no servidor do laboratório, via túnel da Cloudflare | Aprovado; o Synapse existente do laboratório não é alterado |
+| 2026-12-19 | Teste externo só pela VPN, com HTTPS no servidor e Synapse em `matrix.` | Aprovado; substitui o túnel da Cloudflare |

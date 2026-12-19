@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# External test environment: students join from other networks through a test homeserver on the
-# server, published by a Cloudflare tunnel.
+# External test environment: people on the VPN join through a test homeserver on the server, over
+# HTTPS.
 #
 #   bash docker/external/external.sh render   # writes the server's files to docker/external/out/
 #   bash docker/external/external.sh start    # opens the SSH tunnel and runs MoniBot on this machine
@@ -37,29 +37,32 @@ livekit_cloud_url() {
 }
 
 render() {
-  local domain tunnel livekit
+  local domain matrix livekit dns_token
   domain="$(external DOMAIN)"
-  tunnel="$(external CLOUDFLARE_TUNNEL_ID)"
+  matrix="matrix.$domain"
   livekit="$(livekit_cloud_url)"
+  dns_token="$(secret CLOUDFLARE_DNS_TOKEN)"
   # The files hold secrets.
   umask 077
   rm -rf "$OUT"
-  mkdir -p "$OUT/synapse"
+  mkdir -p "$OUT/synapse" "$OUT/caddy"
 
   # The SSH tunnel ends on the server itself, so Synapse reaches the API without leaving it.
-  MATRIX_BOT_USER_ID="@monibot:$domain" MONIBOT_API_URL=http://127.0.0.1:3101/api/matrix \
+  MATRIX_BOT_USER_ID="@monibot:$matrix" MONIBOT_API_URL=http://127.0.0.1:3101/api/matrix \
     MATRIX_AS_TOKEN="$(secret MATRIX_AS_TOKEN)" MATRIX_WEBHOOK_SECRET="$(secret MATRIX_WEBHOOK_SECRET)" \
     sh "$ROOT/docker/synapse/render-appservice.sh" > "$OUT/synapse/monibot-appservice.yaml"
   sed "s|__DOMAIN__|$domain|g" "$HERE/synapse-homeserver.template.yaml" > "$OUT/synapse/homeserver.yaml"
   cp "$ROOT/docker/synapse/log.config" "$OUT/synapse/"
-  sed -e "s|__DOMAIN__|$domain|g" -e "s|__TUNNEL_ID__|$tunnel|" \
-    "$HERE/cloudflared.template.yml" > "$OUT/cloudflared.yml"
+
+  cp "$HERE/caddy/Dockerfile" "$HERE/caddy/Caddyfile" "$OUT/caddy/"
+  printf 'DOMAIN=%s\nCLOUDFLARE_DNS_TOKEN=%s\n' "$domain" "$dns_token" > "$OUT/caddy.env"
 
   cp "$HERE/docker-compose.yml" "$OUT/"
+  printf 'MATRIX_HOST=%s\n' "$matrix" > "$OUT/.env"
   cat > "$OUT/element-call.json" <<JSON
 {
   "default_server_config": {
-    "m.homeserver": { "base_url": "https://$domain", "server_name": "$domain" }
+    "m.homeserver": { "base_url": "https://$matrix", "server_name": "$matrix" }
   },
   "livekit": { "livekit_service_url": "https://rtc.$domain" },
   "matrix_rtc_mode": "compatibility"
@@ -72,7 +75,7 @@ LIVEKIT_JWT_BIND=:8080
 LIVEKIT_URL=$livekit
 LIVEKIT_KEY=$(secret LIVEKIT_API_KEY)
 LIVEKIT_SECRET=$(secret LIVEKIT_API_SECRET)
-LIVEKIT_FULL_ACCESS_HOMESERVERS=$domain
+LIVEKIT_FULL_ACCESS_HOMESERVERS=$matrix
 ENV
   echo "Server files written to docker/external/out/ (they contain secrets: never commit or share them)"
 }
@@ -86,8 +89,8 @@ start() {
   monibot="https://monibot.$domain"
   # Set here instead of in .env, so that local development keeps its own addresses.
   export WEB_ORIGIN="$monibot" BETTER_AUTH_URL="$monibot"
-  export MATRIX_HOMESERVER_URL=http://127.0.0.1:8018 MATRIX_PUBLIC_URL="https://$domain"
-  export ELEMENT_CALL_URL="https://call.$domain" MATRIX_BOT_USER_ID="@monibot:$domain"
+  export MATRIX_HOMESERVER_URL=http://127.0.0.1:8018 MATRIX_PUBLIC_URL="https://matrix.$domain"
+  export ELEMENT_CALL_URL="https://call.$domain" MATRIX_BOT_USER_ID="@monibot:matrix.$domain"
   livekit_cloud_url >/dev/null
   # `debug` makes the LiveKit Agents SDK log transcripts.
   export LOG_LEVEL=info
@@ -96,7 +99,7 @@ start() {
     || fail "Ollama is not running: start the local containers with 'bun run up', then Ctrl+C"
   curl -fsS -m 5 -o /dev/null "$(secret SPEACHES_BASE_URL)/health" || fail "speaches is not running"
 
-  # Remote 3100: the site, for the Cloudflare tunnel. Remote 3101: the API, for Synapse only.
+  # Remote 3100: the site, for Caddy. Remote 3101: the API, for Synapse only.
   # Local 8018: the test Synapse, for the API.
   ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
     -R 127.0.0.1:3100:127.0.0.1:3000 -R 127.0.0.1:3101:127.0.0.1:3001 \
@@ -108,8 +111,8 @@ start() {
   curl -fsS -m 5 -o /dev/null "$MATRIX_HOMESERVER_URL/_matrix/client/versions" \
     || fail "the test Synapse does not answer on the server (are its containers up?)"
   curl -fsS -m 10 -o /dev/null "$MATRIX_PUBLIC_URL/_matrix/client/versions" \
-    || fail "$MATRIX_PUBLIC_URL does not answer: start the Cloudflare tunnel on the server"
-  echo "MoniBot will be online at $monibot until you press Ctrl+C"
+    || fail "$MATRIX_PUBLIC_URL does not answer: check the VPN, the DNS record and the caddy container"
+  echo "MoniBot will be online for the VPN at $monibot until you press Ctrl+C"
   cd "$ROOT"
   bunx turbo run start --env-mode=loose \
     --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker

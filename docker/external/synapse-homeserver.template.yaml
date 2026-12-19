@@ -1,9 +1,9 @@
 # Test homeserver for the external test: its own server_name, next to (never inside) any other Synapse.
-server_name: "__DOMAIN__"
-public_baseurl: "https://__DOMAIN__/"
+server_name: "matrix.__DOMAIN__"
+public_baseurl: "https://matrix.__DOMAIN__/"
 pid_file: /data/homeserver.pid
 listeners:
-  # Only the Cloudflare tunnel and the SSH tunnel reach it: nothing listens on the network.
+  # Only Caddy and the SSH tunnel reach it.
   - port: 8018
     type: http
     tls: false
@@ -46,8 +46,8 @@ rc_delayed_event_mgmt:
   per_second: 1
   burst_count: 20
 
-# lk-jwt-service finds this server through these
-# (port 443, as 8448 is closed), and MatrixRTC clients find lk-jwt-service.
+# lk-jwt-service finds this server through these (port 443, as 8448 is closed), and MatrixRTC
+# clients find lk-jwt-service.
 serve_server_wellknown: true
 extra_well_known_client_content:
   org.matrix.msc4143.rtc_foci:
