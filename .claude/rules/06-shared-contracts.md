@@ -8,7 +8,7 @@ paths:
 
 ## Purpose
 
-Every payload that crosses a process boundary (web ↔ api, worker ↔ api, DataChannel, DB JSONB columns) is defined **once** here as a Zod schema. Types are inferred from schemas, never hand-written alongside them.
+Every payload that crosses a process boundary (web ↔ api, worker ↔ api, SSE, DB JSONB columns) is defined **once** here as a Zod schema. Types are inferred from schemas, never hand-written alongside them.
 
 ## Layout
 
@@ -37,7 +37,7 @@ packages/types/src/
 
 - `apps/api`: `zValidator('json', createTutoringSessionSchema)`.
 - `apps/web`: `zodResolver(createTutoringSessionSchema)` and inferred types for props.
-- `apps/agent-worker`: parse API responses and DataChannel messages with `.parse()`; build telemetry with `interactionLogCreateSchema`.
+- `apps/agent-worker`: parse API responses with `.parse()`; build telemetry with `interactionLogCreateSchema`.
 - `@monibot/db`: `.$type<RetrievedChunk[]>()` for JSONB columns.
 
 Changing a schema is a contract change: update every consumer in the same change and run `bun run typecheck` at the root.

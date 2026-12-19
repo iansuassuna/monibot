@@ -8,12 +8,12 @@ Everything runs locally: PostgreSQL + pgvector, Ollama, faster-whisper and Piper
 
 ```
 apps/web           Next.js — knowledge studio + RAG playground, sessions, the tutoring room (embedded Element Call
-                   as a widget for Matrix sessions, or a direct LiveKit room), SUS/TAM form, analytics
-apps/api           Bun + Hono — typed RPC (AppType), RAG ingestion/retrieval, LiveKit tokens + agent dispatch,
+                   as a widget), SUS/TAM form, analytics
+apps/api           Bun + Hono — typed RPC (AppType), RAG ingestion/retrieval, LiveKit agent dispatch,
                    Matrix application service (session call rooms, students' Matrix accounts and call credentials,
                    MoniBot's MatrixRTC presence), live agent events over SSE, telemetry, analytics, CSV/JSON export
 apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → Ollama → Piper, shared-key E2EE,
-                   avatar video track, agent state (DataChannel + API relay), telemetry
+                   avatar video track, agent state (sent through the API), telemetry
 packages/db        Drizzle schema (auth, knowledge, sessions, evaluations), pgvector HNSW, migrations
 packages/types     Zod contracts shared by every app, plus the pedagogical prompts
 packages/auth      Better Auth (email + password, student/researcher roles)
@@ -86,8 +86,8 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 ## Running a session
 
 1. **Researcher** → *Base de conhecimento*: add lecture notes, exercise lists, past exams or code (fenced code blocks are never split). Try the *Playground RAG comparativo* to compare LLM vs LLM + RAG answers.
-2. **Researcher** → *Sessões*: create a session and choose the condition (RAG on/off, avatar on/off). The API creates the session's own Matrix call room (invite-only, encrypted with a generated call password); optionally link an existing Element Call call instead.
-3. **Student**: open the session from the home page, click *Entrar na monitoria*, join the call and talk. For a session with a Matrix room (the default) the page embeds **Element Call** as a widget: the student gets their own Matrix account and the call starts audio-only; MoniBot appears as a call member (its avatar, in the avatar condition, is its video tile). A session without a Matrix room uses the direct LiveKit room. Either way the agent greets, listens, searches the material (RAG condition), thinks, and answers; the side panel shows the transcript and the sources (over SSE for Element Call, the DataChannel for LiveKit).
+2. **Researcher** → *Sessões*: create a session and choose the condition (RAG on/off, avatar on/off). The API creates the session's own Matrix call room (invite-only, encrypted with a generated call password).
+3. **Student**: open the session from the home page, click *Entrar na monitoria*, join the call and talk. The page embeds **Element Call** as a widget: the student gets their own Matrix account and the call starts audio-only; MoniBot appears as a call member (its avatar, in the avatar condition, is its video tile). The agent greets, listens, searches the material (RAG condition), thinks, and answers; the side panel shows the transcript and the sources.
 4. **Student** → after leaving the room: the SUS/TAM questionnaire.
 5. **Researcher** → *Métricas*: latency per pipeline stage (mean, p50, p95), SUS and TAM per condition; export CSV/JSON.
 
@@ -95,16 +95,9 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 
 MoniBot joins an Element Call call as a regular participant: it shows up as **MoniBot** in the call, hears the students and answers, with Element Call's shared-key end-to-end encryption on.
 
-**Session call rooms (default).** Each session gets its own room, created by the API as `@monibot` (room v11, invite-only, history visible from joining, members allowed to publish their MatrixRTC membership), with a generated call password stored sealed. Students join from the web app (*How a tutoring call works* above): no Element Call login, no link to share. A reload or rejoin uses the same Matrix device, so MoniBot keeps hearing the student, and issuing the call credentials makes sure the agent is in the call. Ending the session removes the members and pending invites, revokes the students' devices and the bot leaves.
+Each session gets its own room, created by the API as `@monibot` (room v11, invite-only, history visible from joining, members allowed to publish their MatrixRTC membership), with a generated call password stored sealed. Students join from the web app (*How a tutoring call works* above): no Element Call login, no link to share. A reload or rejoin uses the same Matrix device, so MoniBot keeps hearing the student, and issuing the call credentials makes sure the agent is in the call. Ending the session removes the members and pending invites, revokes the students' devices and the bot leaves.
 
-**Linking an existing call.** Rooms the bot did not create are never touched; to have MoniBot join a call started elsewhere:
-
-1. Start a call in Element Call and copy its link (*Invite* → *Copy link*).
-2. **Researcher** → *Sessões*: paste the link into *Vincular a uma chamada Element Call existente*. The form fills the Matrix room and, for an encrypted call, captures the call key (the link's `password`). The sessions table then shows *chamada criptografada*.
-3. The students join that call in Element Call itself. Synapse forwards their `m.call.member` event (MSC4143) to the MoniBot application service; the API finds the LiveKit room they are connected to and dispatches the agent there, with the identity `@monibot:localhost:MONIBOT`.
-4. The worker joins with the call key and reports its presence; the API publishes MoniBot's own MatrixRTC membership, which is what makes Element Call show it. If the worker dies, Synapse withdraws that membership by itself about 30 s later (MSC4140 delayed leave).
-
-For a linked call, create the session **before** the students join: Element Call does not always publish a leave on hang-up, and Synapse drops an identical rejoin, so a student who leaves and rejoins may not bring MoniBot back; start a new call instead.
+Once the student joins, Synapse forwards their `call.member` event (MSC4143) to the API, which finds the LiveKit room they are connected to and dispatches the agent there as `@monibot:localhost:MONIBOT`. The API then publishes MoniBot's own MatrixRTC membership, which is what makes Element Call show it; if the worker dies, Synapse withdraws it about 30 s later (MSC4140 delayed leave).
 
 Every session records its call client (`call_client`: `element_call` or `livekit_web`) for the methodology — see the footer.
 
@@ -131,9 +124,9 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 46 HTTP checks (needs api + Postgres; LiveKit/Ollama optional)
+bun run --cwd apps/api test:e2e                # 41 HTTP checks (needs api + Postgres + Synapse; LiveKit/Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
-  bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (MatrixRTC like Element Call for element_call sessions; checks the avatar video)
+  bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```
 
 Set `E2E_REPORT_PATH=report.json` on either e2e suite for a machine-readable report.
@@ -162,11 +155,11 @@ Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 
 ## Known limitations
 
-- **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). The API therefore reaches LiveKit at `host.docker.internal` in Compose and hands browsers `LIVEKIT_PUBLIC_URL`. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
+- **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from `lk-jwt-service`. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
 
 - **Element Call** is verified locally (Element Call v0.28.0, Synapse 1.163.0, the pinned `lk-jwt-service` build, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS instead of the local Caddy CA.
-- **E2EE**: only Element Call's shared-key mode (call link `password`) is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) would need MoniBot to run a full Matrix crypto device. A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
-- **Rejoining a call**: in a session call room a reload or rejoin keeps the student's identity and re-ensures the agent. In a *linked* external call, once the LiveKit room has closed, rejoining may not trigger a new dispatch (identical membership, dropped by Synapse); start a new call.
+- **E2EE**: only Element Call's shared-key mode is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) would need MoniBot to run a full Matrix crypto device. A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
+- **Sessions from before Matrix became mandatory** (`livekit_web`, or linked to a call started elsewhere) keep their data and can still be evaluated and ended, but no longer joined.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A smaller model, a shorter history or capped answers would help (not applied yet).
 - **Element Call widget host**: encrypted to-device messages are not supported (Element Call logs an error; unused with a shared key) and sticky events (MSC4354) are refused, as Synapse 1.163 does not have them.
@@ -195,10 +188,10 @@ Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 >
 > | `call_client` | Como o aluno participou | Avatar (condição `avatarEnabled`) |
 > |---|---|---|
-> | `livekit_web` | Sala LiveKit direta da aplicação web | Desenhado na página (`MoniBotAvatar`) |
-> | `element_call` | Chamada Element Call (embutida na web ou por link colado) | Faixa de vídeo publicada pelo agente na chamada (Fase 5) |
+> | `livekit_web` | Sala LiveKit direta da aplicação web (removida em 2026-12-17) | Era desenhado na página |
+> | `element_call` | Chamada Element Call (embutida na web; até 2026-12-17, também por link colado) | Faixa de vídeo publicada pelo agente na chamada (Fase 5) |
 >
-> - **Atribuição:** definida na criação da sessão (`element_call` quando há sala Matrix) e imutável. Sessões antigas foram preenchidas pela migração `0003` pela mesma regra: 27 `element_call` e 23 `livekit_web` em 2026-11-10. As sessões Matrix anteriores a essa data usaram o Element Call avulso (link colado pelo pesquisador), sem o avatar em vídeo.
+> - **Atribuição:** definida na criação da sessão e imutável; desde 2026-12-17 é sempre `element_call`. Sessões antigas foram preenchidas pela migração `0003` pela mesma regra: 27 `element_call` e 23 `livekit_web` em 2026-11-10. As sessões Matrix anteriores a essa data usaram o Element Call avulso (link colado pelo pesquisador), sem o avatar em vídeo.
 > - **Por que não comparar diretamente:** a apresentação do avatar muda de natureza (página × vídeo na chamada), o áudio do aluno passa pelo Element Call (criptografia por chave compartilhada, outro processamento de áudio) e a interface é outra. Isso afeta SUS/TAM, a nota de naturalidade do avatar e, potencialmente, as latências.
 > - **O painel *Métricas* agrega por `ragEnabled × avatarEnabled` sem separar `call_client`.** Até isso mudar, filtre as exportações por `callClient` antes de analisar.
 > - **Decidir depois:** descartar os dados `livekit_web` como piloto, analisá-los à parte ou incluir `call_client` como covariável; e registrar a decisão na metodologia.

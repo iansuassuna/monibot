@@ -11,7 +11,8 @@ const SESSION_ID = 'c87563d8-0f38-461c-bc66-25335a0dc781'
 
 describe('dispatchSessionId', () => {
   test('reads the session id the API attached to the dispatch', () => {
-    expect(dispatchSessionId(JSON.stringify({ sessionId: SESSION_ID }))).toBe(SESSION_ID)
+    const metadata = { sessionId: SESSION_ID, participantIdentity: '@monibot:localhost:MONIBOT' }
+    expect(dispatchSessionId(JSON.stringify(metadata))).toBe(SESSION_ID)
   })
 
   test('returns undefined for dispatches without metadata (created by other tools)', () => {

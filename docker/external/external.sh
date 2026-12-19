@@ -85,19 +85,19 @@ start() {
   monibot="$(external MONIBOT_URL)"
   # Set here instead of in .env, so that local development keeps its own addresses.
   export WEB_ORIGIN="$monibot" BETTER_AUTH_URL="$monibot"
-  export MATRIX_HOMESERVER_URL MATRIX_PUBLIC_URL ELEMENT_CALL_URL MATRIX_BOT_USER_ID LIVEKIT_PUBLIC_URL
+  export MATRIX_HOMESERVER_URL MATRIX_PUBLIC_URL ELEMENT_CALL_URL MATRIX_BOT_USER_ID
   MATRIX_HOMESERVER_URL="$(external MATRIX_INTERNAL_URL)"
   MATRIX_PUBLIC_URL="$(external MATRIX_URL)"
   ELEMENT_CALL_URL="$(external ELEMENT_CALL_URL)"
   MATRIX_BOT_USER_ID="@monibot:$(external MATRIX_SERVER_NAME)"
-  LIVEKIT_PUBLIC_URL="$(livekit_cloud_url)"
+  livekit_cloud_url >/dev/null
   # `debug` makes the LiveKit Agents SDK log transcripts.
   export LOG_LEVEL=info
 
   curl -fsS -m 5 -o /dev/null "$MATRIX_HOMESERVER_URL/_matrix/client/versions" \
     || fail "cannot reach Synapse at $MATRIX_HOMESERVER_URL (is the VPN up?)"
   curl -fsS -m 5 -o /dev/null "$(secret OLLAMA_BASE_URL)/api/version" \
-    || fail "Ollama is not running: start the local containers with `bun run up`, then Ctrl+C"
+    || fail "Ollama is not running: start the local containers with 'bun run up', then Ctrl+C"
   curl -fsS -m 5 -o /dev/null "$(secret SPEACHES_BASE_URL)/health" || fail "speaches is not running"
 
   # 3100: the site, published by the web-tunnel container. 3101: the API, for Synapse only.

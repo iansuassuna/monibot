@@ -51,10 +51,4 @@ describe('elementCallWidgetUrl', () => {
     expect(p.get('deviceId')).toBe('DEVICE')
     expect(p.get('baseUrl')).toBe('http://127.0.0.1:8008')
   })
-
-  test('omits the password for a call without shared-key encryption', () => {
-    expect(params(elementCallWidgetUrl({ ...base, callPassword: null })).has('password')).toBe(
-      false
-    )
-  })
 })

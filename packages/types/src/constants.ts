@@ -15,19 +15,16 @@ export const KNOWLEDGE_CATEGORIES = [
 export const KNOWLEDGE_DOCUMENT_STATUSES = ['processing', 'indexed', 'failed'] as const
 
 /**
- * How students joined a session's call, recorded for the methodology: data from the two clients
- * are not directly comparable (the avatar is drawn on the page in `livekit_web`, and is the
- * agent's video tile in `element_call`, which also adds Element Call's audio path).
+ * How students joined a session's call, recorded for the methodology. Every session is now an
+ * `element_call`; `livekit_web` marks older ones, joined on a page of our own. Their data are not
+ * directly comparable: there the avatar was drawn on the page, not sent as the agent's video.
  */
 export const CALL_CLIENTS = ['livekit_web', 'element_call'] as const
 
 export const TUTORING_SESSION_STATUSES = ['scheduled', 'active', 'ended'] as const
 
-/** States the agent broadcasts over the LiveKit DataChannel to drive the avatar. */
+/** States the agent reports, shown on the session page and driving its avatar. */
 export const AGENT_STATES = ['idle', 'listening', 'searching_rag', 'thinking', 'speaking'] as const
-
-/** LiveKit DataChannel topic carrying `AgentStateEvent` payloads. */
-export const AGENT_STATE_TOPIC = 'monibot.agent-state'
 
 /** Name the agent shows in LiveKit and, as its Matrix display name, in Element Call. */
 export const AGENT_DISPLAY_NAME = 'MoniBot'

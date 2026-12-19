@@ -48,7 +48,7 @@ jobs:
           bun run build
 
   api-e2e:
-    name: API end to end (Postgres)
+    name: API end to end (Postgres, Synapse, LiveKit)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -73,8 +73,18 @@ jobs:
         run: |
           cp .env.example .env
           bun run db:migrate
-      # LiveKit, Ollama and Synapse are not here: the suite asserts that the endpoints needing them
-      # fail with 503 UPSTREAM_UNAVAILABLE. The voice suite needs the models and stays local.
+      # The same containers as everywhere else; every session needs its Matrix room. Ollama is not
+      # here: the suite asserts that the endpoints needing it fail with 503 UPSTREAM_UNAVAILABLE.
+      # The voice suite needs the models and stays local.
+      - name: Start Synapse and LiveKit
+        run: |
+          docker compose -f docker/docker-compose.yml --env-file .env up -d synapse livekit
+          for _ in $(seq 1 60); do
+            curl -fsS -o /dev/null http://127.0.0.1:8008/_matrix/client/versions && exit 0
+            sleep 1
+          done
+          docker compose -f docker/docker-compose.yml --env-file .env logs synapse
+          exit 1
       - name: HTTP suite
         env:
           LOG_LEVEL: info

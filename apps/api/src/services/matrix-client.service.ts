@@ -16,11 +16,6 @@ interface MatrixResponse {
   body: unknown
 }
 
-/** Whether the appservice token is configured, i.e. the API may act as the bot user. */
-export function isMatrixAppserviceConfigured(): boolean {
-  return env.MATRIX_AS_TOKEN !== undefined
-}
-
 /** Client-server API call as the appservice's bot user (`?user_id=` assertion). */
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
@@ -43,7 +38,7 @@ async function asRequest(
     const response = await fetch(url, {
       method,
       headers: {
-        authorization: `Bearer ${env.MATRIX_AS_TOKEN ?? ''}`,
+        authorization: `Bearer ${env.MATRIX_AS_TOKEN}`,
         'content-type': 'application/json',
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
