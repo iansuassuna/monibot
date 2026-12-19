@@ -137,7 +137,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Arquivos prontos; aguarda os endereços públicos |
+| 3 | Teste externo: Synapse novo em domínio próprio, LiveKit Cloud e túnel da Cloudflare | Replanejada; aguarda o domínio |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -158,12 +158,28 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 3 — Teste externo
 
-- Synapse, `lk-jwt-service` e Element Call no servidor; LiveKit Cloud como SFU; site, API, worker e modelos na máquina local, publicados por um túnel SSH até o servidor. Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
-- [x] Configuração validada no Synapse 1.165.0 (46 de 46 no `test:e2e`) e uma chamada completa pelo LiveKit Cloud com o Synapse local.
-- [ ] Endereços HTTPS do site, do Element Call e do `lk-jwt-service`, e conserto do repasse ao Synapse (erro 504).
-- [ ] Trocar as senhas de demonstração (S5) e abrir o túnel só durante os testes: o cadastro é aberto e S1 continua pendente.
+Replanejada em 2026-12-19: o Synapse do laboratório tem domínio fixo e depende de um proxy que não alcança o servidor (erro 504). O teste passa a usar um Synapse novo, só para testes, com um domínio do pesquisador, no mesmo servidor do laboratório (uso liberado). O Synapse existente não é alterado.
+
+- Entrada pela internet: túnel da Cloudflare saindo do servidor, ligado só durante os testes. Nenhuma porta aberta no servidor nem no laboratório.
+- No servidor, em contêineres: Synapse novo (SQLite basta para testes), `lk-jwt-service` e Element Call.
+- Na máquina local: site, API, worker e modelos, ligados ao servidor pelo túnel SSH reverso que já existe.
+- Mídia: LiveKit Cloud como SFU, com `record: false` e E2EE.
+- Subdomínios propostos: `matrix.` (Synapse, com a delegação `.well-known` no domínio raiz), `call.` (Element Call), `rtc.` (`lk-jwt-service`) e `monibot.` (site e API).
+
+Feito:
+
+- [x] Configuração do appservice validada no Synapse 1.165.0 e uma chamada completa pelo LiveKit Cloud com o Synapse local.
+
+A fazer:
+
+- [ ] Pesquisador: registrar o domínio (sem "ufc" nem "atlab" no nome) e adicioná-lo à sua conta da Cloudflare.
+- [ ] Adaptar `docker/external/`: Synapse novo com `server_name` igual ao domínio, configuração do túnel da Cloudflare, `.well-known`, e `lk-jwt-service` e Element Call apontando para o novo Synapse. Valores reais só no `external.env`, fora do Git.
+- [ ] Pesquisador, com `sudo` no servidor: instalar o Docker (ou dar acesso a ele) e registrar o túnel.
+- [ ] Senhas de demonstração trocadas (S5) e cadastro fechado ou restrito no Synapse novo (S1).
 - [ ] Entrar por outra rede e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
-- Repetir depois das etapas 5 e 7.
+- Repetir depois da etapa 7.
+
+Antes de uma coleta real nessa estrutura: a Cloudflare termina o TLS do site e vê o tráfego (inclusive transcrições e a senha da chamada), o que precisa constar no termo de consentimento e na aprovação ética, ou ser evitado. O domínio precisa ser mantido enquanto as contas existirem: o `server_name` não pode ser trocado.
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
@@ -305,3 +321,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | Element Call | Continua no pacote completo, como widget e com a barra dele; descartados o componente React experimental e a abertura em outra aba |
 | 2026-12-17 | Redução dos scripts | Aprovado (etapa 4) |
 | 2026-12-17 | Teste externo antecipado, com Synapse próprio e LiveKit Cloud | Aprovado (etapa 3); o LiveKit local continua para desenvolvimento |
+| 2026-12-19 | Teste externo com Synapse novo em domínio próprio, no servidor do laboratório, via túnel da Cloudflare | Aprovado; o Synapse existente do laboratório não é alterado |
