@@ -172,7 +172,7 @@ Feito:
 
 A fazer:
 
-- [x] Pesquisador: registrar o domínio (sem "ufc" nem "atlab" no nome) e adicioná-lo à sua conta da Cloudflare.
+- [x] Pesquisador: registrar o domínio (sem nomes da instituição) e adicioná-lo à sua conta da Cloudflare.
 - [x] Adaptar `docker/external/`: Synapse novo com `server_name` igual ao domínio, cadastro e federação fechados, tudo em `127.0.0.1` e publicado só pelo túnel. Validado localmente com um domínio fictício: `.well-known`, OpenID do `lk-jwt-service`, contas pelo appservice. O túnel em si só pode ser testado no servidor.
 - [ ] Pesquisador, no servidor: criar o túnel (`cloudflared tunnel login`, `create`, `route dns`), sem `sudo`.
 - [ ] Pesquisador, com `sudo` no servidor: instalar o Docker (ou dar acesso a ele) e registrar o túnel.
