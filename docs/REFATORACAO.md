@@ -101,7 +101,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 |---|---|---|---|---|
 | S1 | P0 | Qualquer conta autenticada lê, entra e acompanha ao vivo qualquer sessão | Um aluno com o ID da sessão (a listagem os fornece) vê a transcrição de outro | [`sessions.routes.ts:53`](../apps/api/src/routes/sessions.routes.ts) |
 | S2 | P0 | A API envia `ragEnabled` e `avatarEnabled` ao aluno; só a interface os esconde | O participante pode descobrir a própria condição | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts), [`student-session-list.tsx`](../apps/web/src/components/sessions/student-session-list.tsx) |
-| S3 | P0 | O `.env.example` vem com `LOG_LEVEL=debug`, nível em que o SDK registra transcrições | Quem copia o exemplo e roda `dev:full` expõe falas de alunos no log do worker | [`.env.example:2`](../.env.example) |
+| S3 | P0 | **Resolvido.** O SDK registrava falas de alunos no log, inclusive no nível `info`; o `.env.example` vinha com `debug` | O worker agora esconde esses campos em qualquer nível, e o exemplo usa `info` | [`.env.example:2`](../.env.example) |
 | S4 | P1 | `AGENT_SECRET` autentica o worker **e** cifra as chaves das chamadas | Trocar o segredo inutiliza as chaves de sessões abertas | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts) |
 | S5 | P1 | Contas e senhas de demonstração publicadas no README | Risco se existirem fora da máquina local | [`README.md`](../README.md) |
 

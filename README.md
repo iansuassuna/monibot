@@ -105,7 +105,7 @@ Every session records its call client (`call_client`: `element_call` or `livekit
 
 `bun run up` takes about 25 s from a cold machine and 10 s with the containers up. Each step exists for a reason:
 
-- **Warm-up** with the agent's own options, so the first answer does not pay ~20 s of model loading. It warns when `OLLAMA_EMBED_NUM_GPU` is not 0 and replaces `LOG_LEVEL=debug` (logs transcripts) with `info` for the run.
+- **Warm-up** with the agent's own options, so the first answer does not pay ~20 s of model loading. It warns when `OLLAMA_EMBED_NUM_GPU` is not 0 and runs with `LOG_LEVEL=info`.
 - **`synapse-tls`**: `lk-jwt-service` validates the caller's Matrix OpenID token over the federation API, which for `server_name: localhost` means HTTPS on port 8448. Caddy provides it with its own local CA, which `lk-jwt-service` trusts on top of the public ones, so TLS verification stays on.
 - **Synapse's delivery queue**: call memberships it could not deliver while the API was down wait in a backoff of up to 8.5 min; `up` forces a retry.
 
@@ -149,7 +149,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
-| `LOG_LEVEL` | `info` | `debug` makes the LiveKit Agents SDK log transcripts; `bun run up` always uses `info` |
+| `LOG_LEVEL` | `info` | `bun run up` always uses `info` |
 
 Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 
@@ -163,7 +163,7 @@ Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A smaller model, a shorter history or capped answers would help (not applied yet).
 - **Element Call widget host**: encrypted to-device messages are not supported (Element Call logs an error; unused with a shared key) and sticky events (MSC4354) are refused, as Synapse 1.163 does not have them.
-- **`LOG_LEVEL=debug` logs transcripts**: the LiveKit Agents SDK writes `lk.pii.*` transcript fields at debug level. Use `LOG_LEVEL=info` for real sessions.
+- **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is `interaction_logs`.
 - **Coqui TTS** is not wired in; Piper (through speaches) is the TTS engine.
 - On rootless Podman, `localhost` can resolve to `::1` where published ports may not answer; use `127.0.0.1` in scripts if a request hangs.
 

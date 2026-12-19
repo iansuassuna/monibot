@@ -74,7 +74,7 @@ preflight() {
     echo "      (answers take 20-30 s). Set OLLAMA_EMBED_NUM_GPU=0 in .env unless the GPU holds both."
   fi
   if [ "$(env_value LOG_LEVEL info)" = debug ]; then
-    echo "  ..  .env has LOG_LEVEL=debug (logs transcripts): this run uses info"
+    echo "  ..  .env has LOG_LEVEL=debug: this run uses info"
   fi
 }
 

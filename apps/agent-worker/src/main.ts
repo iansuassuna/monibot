@@ -20,6 +20,7 @@ import { MouthEnvelope } from './avatar/mouth-envelope'
 import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
 import { env } from './env'
 import { startMatrixPresence } from './matrix-presence'
+import { redactSdkTranscripts } from './sdk-log-redaction'
 import { TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
@@ -41,6 +42,9 @@ export default defineAgent<ProcessData>({
     proc.userData.vad = await silero.VAD.load()
   },
   entry: async (ctx: JobContext<ProcessData>) => {
+    // Here, not in `prewarm`: starting the job replaced the SDK's logger, and the session's
+    // loggers are created from this one.
+    redactSdkTranscripts()
     const { sessionId } = agentDispatchMetadataSchema.parse(JSON.parse(ctx.job.metadata || '{}'))
     // Experimental flags are read once and stay fixed for the whole session.
     const session = await fetchSession(sessionId)
