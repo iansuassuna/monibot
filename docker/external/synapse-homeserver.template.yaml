@@ -1,0 +1,55 @@
+# Test homeserver for the external test: its own server_name, next to (never inside) any other Synapse.
+server_name: "__DOMAIN__"
+public_baseurl: "https://__DOMAIN__/"
+pid_file: /data/homeserver.pid
+listeners:
+  # Only the Cloudflare tunnel and the SSH tunnel reach it: nothing listens on the network.
+  - port: 8018
+    type: http
+    tls: false
+    x_forwarded: true
+    bind_addresses: ["127.0.0.1"]
+    resources:
+      - names: [client, openid]
+        compress: false
+database:
+  name: sqlite3
+  args:
+    database: /data/homeserver.db
+log_config: /config/log.config
+media_store_path: /data/media_store
+signing_key_path: /data/signing.key
+trusted_key_servers: []
+report_stats: false
+suppress_key_server_warning: true
+
+# Students' accounts come from MoniBot's appservice, so nobody needs to register, and no other
+# homeserver needs to talk to this one. lk-jwt-service only uses the OpenID endpoint.
+enable_registration: false
+federation_domain_whitelist: []
+
+app_service_config_files:
+  - /config/monibot-appservice.yaml
+
+# MatrixRTC requirements (Element Call): room summaries, state_after, delayed events.
+experimental_features:
+  msc3266_enabled: true
+  msc4222_enabled: true
+  msc4140_enabled: true
+max_event_delay_duration: 24h
+# Room v12 rejects the creator in power_levels.users, which Element Call's createRoom sends.
+default_room_version: "11"
+rc_message:
+  per_second: 0.5
+  burst_count: 30
+rc_delayed_event_mgmt:
+  per_second: 1
+  burst_count: 20
+
+# lk-jwt-service finds this server through these
+# (port 443, as 8448 is closed), and MatrixRTC clients find lk-jwt-service.
+serve_server_wellknown: true
+extra_well_known_client_content:
+  org.matrix.msc4143.rtc_foci:
+    - type: livekit
+      livekit_service_url: "https://rtc.__DOMAIN__"

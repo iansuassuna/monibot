@@ -1,0 +1,16 @@
+# Locally-managed Cloudflare tunnel; cloudflared finds the credentials in ~/.cloudflared/<id>.json.
+tunnel: __TUNNEL_ID__
+ingress:
+  # Synapse answers at the bare domain, the server_name, but only the Matrix paths: its admin API
+  # (/_synapse) stays unreachable.
+  - hostname: __DOMAIN__
+    path: ^/(_matrix|\.well-known/matrix)/
+    service: http://127.0.0.1:8018
+  - hostname: call.__DOMAIN__
+    service: http://127.0.0.1:8090
+  - hostname: rtc.__DOMAIN__
+    service: http://127.0.0.1:8080
+  # The site, through the SSH tunnel from the researcher's machine: 502 while it is down.
+  - hostname: monibot.__DOMAIN__
+    service: http://127.0.0.1:3100
+  - service: http_status:404

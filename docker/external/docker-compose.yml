@@ -1,25 +1,38 @@
-# Runs on the homeserver's machine, next to Synapse. See README.md in this folder.
-# Same pins as docker/docker-compose.yml (versions verified together).
+# Runs on the server. Everything listens on 127.0.0.1: only the Cloudflare tunnel publishes it.
+# Same pins as docker/docker-compose.yml (versions verified together). See README.md in this folder.
 name: monibot-external
 
 services:
+  synapse:
+    # 1.163.0 as tested; the v1.163.0 tag points to a different build, so pin the digest.
+    image: docker.io/matrixdotorg/synapse@sha256:97665cd4539dcf107c69fb6afdb720e1d1c9c09fb2b5701fb13d6c33b22cd8f0
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        mkdir -p /data/media_store &&
+        { [ -f /data/signing.key ] || python -m synapse.app.homeserver -c /config/homeserver.yaml --generate-keys; } &&
+        exec python -m synapse.app.homeserver -c /config/homeserver.yaml
+    volumes:
+      - ./synapse:/config:ro
+      - synapse-data:/data
+    # Host network: it pushes events to the API through the SSH tunnel on the server's 127.0.0.1.
+    network_mode: host
+    restart: unless-stopped
+
   element-call:
     image: ghcr.io/element-hq/element-call:v0.28.0
     volumes: [./element-call.json:/app/config.json:ro]
-    ports: ["8090:8080"]
+    ports: ["127.0.0.1:8090:8080"]
     restart: unless-stopped
 
   lk-jwt-service:
-    # Issues LiveKit Cloud tokens to the homeserver's users from their Matrix OpenID token.
+    # Issues LiveKit Cloud tokens to this homeserver's users from their Matrix OpenID token.
     image: ghcr.io/element-hq/lk-jwt-service@sha256:2c985ab98de8da3b101c09fb597404dcb2723bb984b1ee20a430a8bb4f6a51a9
     env_file: lk-jwt.env
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     restart: unless-stopped
 
-  web-tunnel:
-    # `sshd` only lets the SSH tunnel listen on 127.0.0.1; this is what the entry proxy reaches.
-    # Answers 502 while the tunnel is down, so MoniBot is only online when someone starts it.
-    image: docker.io/library/caddy:2.11.9
-    command: ["caddy", "reverse-proxy", "--from", ":3000", "--to", "127.0.0.1:3100"]
-    network_mode: host
-    restart: unless-stopped
+volumes:
+  synapse-data:
+    name: monibot-external-synapse-data

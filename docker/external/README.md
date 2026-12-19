@@ -1,27 +1,40 @@
 # Teste externo
 
-Permite que alunos entrem de outras redes, usando um Synapse que já existe. É só para testes: **não use dados reais de alunos**.
+Permite que alunos entrem de outras redes. Usa um Synapse só para testes, com um domínio próprio, num servidor que já tem outro Synapse. O Synapse existente não é tocado. É só para testes: **não use dados reais de alunos**.
 
-| Serviço | Onde roda | Porta no servidor |
+| Serviço | Onde roda | Endereço público |
 |---|---|---|
-| Synapse | Servidor | 8008 |
-| `lk-jwt-service` | Servidor | 8080 |
-| Element Call | Servidor | 8090 |
-| Site, API, worker e modelos | Sua máquina, por um túnel SSH | 3000 |
+| Synapse de teste | Servidor, `127.0.0.1:8018` | `https://seu-dominio` (só `/_matrix` e `/.well-known/matrix`) |
+| Element Call | Servidor, `127.0.0.1:8090` | `https://call.seu-dominio` |
+| `lk-jwt-service` | Servidor, `127.0.0.1:8080` | `https://rtc.seu-dominio` |
+| Site, API, worker e modelos | Sua máquina, por um túnel SSH | `https://monibot.seu-dominio` |
 | Áudio e vídeo | LiveKit Cloud | — |
 
-O site só fica no ar enquanto `external.sh start` estiver rodando.
+Nada escuta na rede do servidor: só o túnel da Cloudflare publica os serviços, e só enquanto estiver rodando. O site só fica no ar enquanto `external.sh start` estiver rodando.
 
 ## Antes de começar
 
-- Quatro endereços HTTPS que o proxy de entrada repasse para as portas acima. O do Synapse precisa incluir `/.well-known/matrix/`. O do site precisa aceitar conexões longas, sem buffer.
-- Uma pessoa com `sudo` no servidor, e Docker com Compose instalado lá.
+- O domínio adicionado à sua conta da Cloudflare. O domínio vira o `server_name` do Synapse, que não pode ser trocado: se ele vencer, as contas de teste param de funcionar.
+- `sudo` no servidor para o Docker, e `cloudflared` instalado lá (não precisa de `sudo`).
 - No `.env`, a URL `wss://…`, a chave e o segredo do projeto no LiveKit Cloud, com a observabilidade desligada.
 
-## 1. Gerar os arquivos (na sua máquina)
+## 1. Criar o túnel (no servidor, uma vez)
 
 ```bash
-cp docker/external/external.env.example docker/external/external.env   # ajuste os endereços
+cloudflared tunnel login                     # abre um link: escolha o domínio
+cloudflared tunnel create monibot-teste      # mostra o ID do túnel
+cloudflared tunnel route dns monibot-teste seu-dominio
+cloudflared tunnel route dns monibot-teste call.seu-dominio
+cloudflared tunnel route dns monibot-teste rtc.seu-dominio
+cloudflared tunnel route dns monibot-teste monibot.seu-dominio
+```
+
+As credenciais ficam em `~/.cloudflared/` no servidor. Não copie esses arquivos para outro lugar.
+
+## 2. Gerar os arquivos (na sua máquina)
+
+```bash
+cp docker/external/external.env.example docker/external/external.env   # domínio, ID do túnel e host SSH
 bash docker/external/external.sh render
 ```
 
@@ -31,70 +44,63 @@ O resultado vai para `docker/external/out/`. **Esses arquivos têm segredos** e 
 scp -r docker/external/out my-server:monibot-external
 ```
 
-## 2. Instalar (no servidor)
+## 3. Subir os serviços (no servidor)
 
-Faça uma cópia do banco e da configuração. O Synapse para por alguns segundos:
-
-```bash
-sudo systemctl stop matrix-synapse
-sudo tar -czf /root/synapse-antes-do-monibot.tar.gz /etc/matrix-synapse /var/lib/matrix-synapse
-sudo systemctl start matrix-synapse
-```
-
-Confira se nenhum arquivo já define as mesmas opções, porque o Synapse usa só a última. Este comando não deve mostrar nada:
+Confira antes se as portas estão livres. Este comando não deve mostrar nada:
 
 ```bash
-sudo grep -nE '^(public_baseurl|app_service_config_files|experimental_features|max_event_delay_duration|rc_message|rc_delayed_event_mgmt|serve_server_wellknown|extra_well_known_client_content):' /etc/matrix-synapse/homeserver.yaml /etc/matrix-synapse/conf.d/*.yaml
+ss -ltn | grep -E ':(8018|8080|8090|3100|3101) '
 ```
-
-Instale e reinicie:
 
 ```bash
 cd ~/monibot-external
-sudo install -o root -g matrix-synapse -m 640 synapse/monibot-appservice.yaml /etc/matrix-synapse/
-sudo install -o root -g matrix-synapse -m 640 synapse/monibot.yaml /etc/matrix-synapse/conf.d/
-sudo systemctl restart matrix-synapse && systemctl is-active matrix-synapse
-sudo docker compose -f services/docker-compose.yml up -d
+sudo docker compose up -d
+cloudflared tunnel --config ~/monibot-external/cloudflared.yml ingress validate
 ```
 
-## 3. Conferir
-
-Troque os endereços pelos seus:
-
-```bash
-curl -s https://matrix.example.org/.well-known/matrix/server              # {"m.server":"matrix.example.org:443"}
-curl -s https://matrix.example.org/_matrix/federation/v1/version          # versão do Synapse
-curl -s -o /dev/null -w '%{http_code}\n' https://rtc.example.org/healthz  # 200
-curl -s https://call.example.org/config.json                              # endereços do Element Call
-curl -s -o /dev/null -w '%{http_code}\n' https://monibot.example.org      # 502 com o túnel desligado
-```
-
-O próprio servidor também precisa alcançar o endereço público do Synapse: o `lk-jwt-service` confirma por ele a identidade de cada aluno. Sem isso, a chamada falha com 401.
+Os contêineres podem ficar ligados: sem o túnel, ninguém de fora os alcança.
 
 ## 4. Testar
 
-Ligue a VPN. Suba os contêineres com `bun run up`, pare os apps com Ctrl+C e rode:
+Em um terminal no servidor, ligue o túnel. Ctrl+C desliga:
+
+```bash
+cloudflared tunnel --config ~/monibot-external/cloudflared.yml run
+```
+
+Confira de qualquer rede, trocando o domínio pelo seu:
+
+```bash
+curl -s https://seu-dominio/.well-known/matrix/server                     # {"m.server":"seu-dominio:443"}
+curl -s https://seu-dominio/.well-known/matrix/client                     # inclui rtc.seu-dominio
+curl -s -o /dev/null -w '%{http_code}\n' https://rtc.seu-dominio/healthz  # 200
+curl -s https://call.seu-dominio/config.json                              # endereços do Element Call
+curl -s -o /dev/null -w '%{http_code}\n' https://monibot.seu-dominio      # 502 com o site desligado
+```
+
+Na sua máquina, com a VPN ligada, suba os contêineres com `bun run up`, pare os apps com Ctrl+C e rode:
 
 ```bash
 bash docker/external/external.sh start
 ```
-
-Ctrl+C tira o MoniBot do ar.
 
 - [ ] Entrar por outra rede, como a do celular, sem VPN.
 - [ ] Ouvir o MoniBot e ser ouvido; ver o avatar.
 - [ ] Compartilhar a tela, reagir, levantar e abaixar a mão, abrir as configurações.
 - [ ] Recarregar a página e sair da chamada.
 
-O cadastro do site é aberto, e qualquer conta logada acessa qualquer sessão. Troque as senhas de demonstração antes e deixe o site no ar só durante o teste.
+Se a chamada falhar com 401, o `lk-jwt-service` não conseguiu confirmar o aluno pelo domínio. Confira o segundo `curl` acima, e se alguma proteção contra robôs da Cloudflare está bloqueando `/_matrix/federation/v1/openid/userinfo`.
+
+O cadastro do site é aberto, e qualquer conta logada acessa qualquer sessão. Troque as senhas de demonstração antes e deixe o site no ar só durante o teste. O cadastro no Synapse de teste é fechado: as contas dos alunos vêm do MoniBot.
+
+A Cloudflare termina o HTTPS e vê o tráfego do site, inclusive as transcrições. Para uma coleta real nessa estrutura, isso precisa constar no termo de consentimento e na aprovação ética.
 
 ## Desfazer (no servidor)
 
 ```bash
 cd ~/monibot-external
-sudo docker compose -f services/docker-compose.yml down
-sudo rm /etc/matrix-synapse/conf.d/monibot.yaml /etc/matrix-synapse/monibot-appservice.yaml
-sudo systemctl restart matrix-synapse
+sudo docker compose down          # acrescente -v para apagar também as contas e salas de teste
+cloudflared tunnel delete monibot-teste
 ```
 
-As contas `@monibot` e `@aluno-…` e as salas criadas continuam no banco do Synapse.
+Depois, apague os registros DNS do túnel no painel da Cloudflare.

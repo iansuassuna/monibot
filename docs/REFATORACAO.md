@@ -164,7 +164,7 @@ Replanejada em 2026-12-19: o Synapse do laboratório tem domínio fixo e depende
 - No servidor, em contêineres: Synapse novo (SQLite basta para testes), `lk-jwt-service` e Element Call.
 - Na máquina local: site, API, worker e modelos, ligados ao servidor pelo túnel SSH reverso que já existe.
 - Mídia: LiveKit Cloud como SFU, com `record: false` e E2EE.
-- Subdomínios propostos: `matrix.` (Synapse, com a delegação `.well-known` no domínio raiz), `call.` (Element Call), `rtc.` (`lk-jwt-service`) e `monibot.` (site e API).
+- Endereços: o próprio domínio para o Synapse (só `/_matrix` e `/.well-known/matrix`; o Synapse anuncia `domínio:443` para federação, então um subdomínio `matrix.` seria redundante), `call.` (Element Call), `rtc.` (`lk-jwt-service`) e `monibot.` (site e API).
 
 Feito:
 
@@ -172,8 +172,9 @@ Feito:
 
 A fazer:
 
-- [ ] Pesquisador: registrar o domínio (sem "ufc" nem "atlab" no nome) e adicioná-lo à sua conta da Cloudflare.
-- [ ] Adaptar `docker/external/`: Synapse novo com `server_name` igual ao domínio, configuração do túnel da Cloudflare, `.well-known`, e `lk-jwt-service` e Element Call apontando para o novo Synapse. Valores reais só no `external.env`, fora do Git.
+- [x] Pesquisador: registrar o domínio (sem "ufc" nem "atlab" no nome) e adicioná-lo à sua conta da Cloudflare.
+- [x] Adaptar `docker/external/`: Synapse novo com `server_name` igual ao domínio, cadastro e federação fechados, tudo em `127.0.0.1` e publicado só pelo túnel. Validado localmente com um domínio fictício: `.well-known`, OpenID do `lk-jwt-service`, contas pelo appservice. O túnel em si só pode ser testado no servidor.
+- [ ] Pesquisador, no servidor: criar o túnel (`cloudflared tunnel login`, `create`, `route dns`), sem `sudo`.
 - [ ] Pesquisador, com `sudo` no servidor: instalar o Docker (ou dar acesso a ele) e registrar o túnel.
 - [ ] Senhas de demonstração trocadas (S5) e cadastro fechado ou restrito no Synapse novo (S1).
 - [ ] Entrar por outra rede e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
