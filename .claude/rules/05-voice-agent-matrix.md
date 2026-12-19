@@ -92,5 +92,5 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 ## Data handling
 
 - Transcripts are research data: log them only to `interaction_logs`, never to stdout (debug logs carry lengths and durations only).
-- The LiveKit Agents SDK itself logs transcripts (`lk.pii.transcript`, `lk.pii.user_transcript`) at **debug** level. Run real sessions with `LOG_LEVEL=info`; `debug` is for development with synthetic audio only.
+- The LiveKit Agents SDK logs transcripts and answers in `lk.pii.*` fields, several at `info` and `warn` since 1.9, so no log level keeps them out. `redactSdkTranscripts` (called at the start of `entry`: starting a job replaces the SDK's logger, so `prewarm` is too early) replaces them with `[redacted]` in every job process; `sdk-log-redaction.test.ts` fails when an SDK upgrade logs a field the list lacks. The main worker process is not covered: it logs no sessions.
 - Never record raw audio unless the session explicitly has consent tracking (not implemented — do not add recording).
