@@ -1,0 +1,5 @@
+{
+  "restrictBaseUrl": ["http://localhost:8018", "http://localhost:8008"],
+  "wellKnownDiscovery": false,
+  "asManagedUsers": ["^@monibot:", "^@aluno-"]
+}

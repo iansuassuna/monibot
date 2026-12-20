@@ -26,6 +26,9 @@ suppress_key_server_warning: true
 # Students' accounts come from MoniBot's appservice, so nobody needs to register, and no other
 # homeserver needs to talk to this one. lk-jwt-service only uses the OpenID endpoint.
 enable_registration: false
+# The exception is an administrator, created on the server itself with `register_new_matrix_user`,
+# which needs this secret. Synapse creates the file on its first start.
+registration_shared_secret_path: /data/registration_shared_secret
 federation_domain_whitelist: []
 
 app_service_config_files:

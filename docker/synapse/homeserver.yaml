@@ -25,6 +25,8 @@ suppress_key_server_warning: true
 # Open registration is for local testing only.
 enable_registration: true
 enable_registration_without_verification: true
+# Created on the first start; `register_new_matrix_user` uses it to create administrators.
+registration_shared_secret_path: /data/registration_shared_secret
 
 app_service_config_files:
   - /data/monibot-appservice.yaml

@@ -166,6 +166,18 @@ With the three `LLM_*` variables set, new sessions and the playground use that s
 - **Data**: what students say and the retrieved course material are sent to the service. Use it for tests; a data collection needs it in the consent form and the ethics approval.
 - **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4) with a 4,096-token context. The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.
 
+### Synapse panel
+
+`bun run panel` opens a web panel (Ketesa) at http://localhost:8095 to browse Synapse's users, rooms, members and devices. It runs only on this machine, until Ctrl+C. It shows who joined, where and when, not what was said: calls are encrypted and go through LiveKit.
+
+It needs an administrator account, which each Synapse creates from inside. The command asks for a password:
+
+```bash
+podman exec -it monibot-synapse-1 register_new_matrix_user -c /config/homeserver.yaml -a -u admin http://127.0.0.1:8008
+```
+
+For the external test's Synapse, see [`docker/external/README.md`](docker/external/README.md). **An administrator can delete rooms and accounts**: the panel protects MoniBot's and the students' accounts from edits, but not their rooms.
+
 ### Speech on the GPU
 
 With an NVIDIA GPU, install the package that lets containers use it, and check that it lists `nvidia.com/gpu=all`:

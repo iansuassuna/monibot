@@ -9,6 +9,7 @@
   "scripts": {
     "up": "bash docker/monibot.sh up",
     "down": "bash docker/monibot.sh down",
+    "panel": "bash docker/synapse-panel.sh",
     "dev": "turbo run dev --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",

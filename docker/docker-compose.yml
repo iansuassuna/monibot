@@ -175,6 +175,14 @@ services:
     volumes: ["./element-call/config.json:/app/config.json:ro,z"]
     ports: ["8090:8080"]
 
+  # Started by `bun run panel`. Only on 127.0.0.1: it handles a Synapse administrator's login.
+  panel:
+    image: ghcr.io/etkecc/ketesa:v1.5.3@sha256:d381757e9e3c2d931b25b1e8a4f4e888f85c300a29c3f47c0768969043dff0bd
+    profiles: [panel]
+    volumes: ["./synapse-panel/config.json:/var/public/config.json:ro,z"]
+    # 8080 is where it listens, whatever port the image declares.
+    ports: ["127.0.0.1:8095:8080"]
+
   api:
     profiles: [apps]
     build: { context: .., dockerfile: docker/Dockerfile, target: api }
