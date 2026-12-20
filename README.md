@@ -159,6 +159,8 @@ Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 With the three `LLM_*` variables set, new sessions and the playground use that service, and `bun run up` neither downloads nor loads Ollama's LLM (about 5 GB of memory). It checks the key and the model with a one-token question before starting. Embeddings, speech recognition and speech synthesis stay local.
 
 - **The model recorded in the session decides where it runs**: only `LLM_MODEL` goes to the service. Earlier sessions still use Ollama, and opening one loads the local model again. A session recorded with the hosted model does not work after the variables are removed.
+- **Models that reason before answering** need `LLM_REASONING_EFFORT=none`: measured on 2026-12-20, `nvidia/nemotron-3.5-super-vl:free` took 22 s to its first word with reasoning and about 0.6 s without. Leave it unset for models that do not reason.
+- **Free models** (`:free` on OpenRouter) have a daily request limit (50 for an account without credits), and a turn can use two requests. Providers may also refuse requests at busy times, and the answer then fails.
 - **There is no fallback**: if the service fails, the answer fails, because switching models would mix two in one session.
 - **Data**: what students say and the retrieved course material are sent to the service. Use it for tests; a data collection needs it in the consent form and the ethics approval.
 - **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4) with a 4,096-token context. The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.

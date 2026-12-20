@@ -37,5 +37,6 @@ export function createTutorLlm(model: string, { hosted, ollamaUrl }: TutorLlmOpt
     }),
     model,
     temperature: TUTOR_TEMPERATURE,
+    ...(target?.reasoningEffort ? { reasoningEffort: target.reasoningEffort } : {}),
   })
 }

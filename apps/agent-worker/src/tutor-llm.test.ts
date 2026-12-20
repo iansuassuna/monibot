@@ -5,18 +5,19 @@ import { createTutorLlm } from './tutor-llm'
 initializeLogger({ pretty: false, level: 'silent' })
 
 const SPOKEN = 'minha dúvida sobre laços'
-const received: { path: string; auth: string | null; model: unknown }[] = []
+const received: { path: string; auth: string | null; model: unknown; effort: unknown }[] = []
 let refuse = false
 
 /** Stands for both servers: Ollama under `/ollama`, the hosted provider under `/hosted`. */
 const server = Bun.serve({
   port: 0,
   async fetch(request) {
-    const body = (await request.json()) as { model: unknown }
+    const body = (await request.json()) as { model: unknown; reasoning_effort?: unknown }
     received.push({
       path: new URL(request.url).pathname,
       auth: request.headers.get('authorization'),
       model: body.model,
+      effort: body.reasoning_effort,
     })
     if (refuse) return Response.json({ error: { message: `flagged: ${SPOKEN}` } }, { status: 403 })
     const chunk = { id: 'c', object: 'chat.completion.chunk', created: 0, model: 'm' }
@@ -34,7 +35,12 @@ beforeEach(() => {
 
 const options = {
   ollamaUrl: `${server.url}ollama`,
-  hosted: { baseUrl: `${server.url}hosted/v1`, apiKey: 'secret-key', model: 'vendor/model' },
+  hosted: {
+    baseUrl: `${server.url}hosted/v1`,
+    apiKey: 'secret-key',
+    model: 'vendor/model',
+    reasoningEffort: 'none' as const,
+  },
 }
 
 async function ask(model: string) {
@@ -56,14 +62,24 @@ describe('createTutorLlm', () => {
   test('sends a session with the hosted model to the provider, with its key', async () => {
     expect((await ask('vendor/model')).answer).toBe('Oi')
     expect(received).toEqual([
-      { path: '/hosted/v1/chat/completions', auth: 'Bearer secret-key', model: 'vendor/model' },
+      {
+        path: '/hosted/v1/chat/completions',
+        auth: 'Bearer secret-key',
+        model: 'vendor/model',
+        effort: 'none',
+      },
     ])
   })
 
-  test('keeps an earlier session in Ollama and never shows it the key', async () => {
+  test('keeps an earlier session in Ollama, without the hosted key or reasoning setting', async () => {
     expect((await ask('llama3.1:8b')).answer).toBe('Oi')
     expect(received).toEqual([
-      { path: '/ollama/v1/chat/completions', auth: 'Bearer ollama', model: 'llama3.1:8b' },
+      {
+        path: '/ollama/v1/chat/completions',
+        auth: 'Bearer ollama',
+        model: 'llama3.1:8b',
+        effort: undefined,
+      },
     ])
   })
 
