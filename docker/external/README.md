@@ -61,7 +61,11 @@ curl -s https://call.seu-dominio/config.json                              # ende
 curl -s -o /dev/null -w '%{http_code}\n' https://monibot.seu-dominio      # 502 com o site desligado
 ```
 
-Se o nome não resolver, a rede pode estar bloqueando domínios públicos que apontam para IPs internos. Compare com `dig +short matrix.seu-dominio @1.1.1.1`.
+Se o nome não resolver, o DNS da VPN pode estar escondendo domínios públicos que apontam para IPs internos. Compare com `dig +short matrix.seu-dominio @1.1.1.1`. A solução para todos é pedir à equipe de rede uma exceção para o domínio. Até lá, cada computador precisa desta linha no `/etc/hosts`:
+
+```
+IP-DO-SERVIDOR matrix.seu-dominio call.seu-dominio rtc.seu-dominio monibot.seu-dominio
+```
 
 ## 5. Testar
 

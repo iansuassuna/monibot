@@ -137,7 +137,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo pela VPN: Synapse novo em domínio próprio e LiveKit Cloud | Arquivos prontos; falta instalar no servidor |
+| 3 | Teste externo pela VPN: Synapse novo em domínio próprio e LiveKit Cloud | No ar pela VPN; faltam os recursos da chamada e o teste com outra pessoa |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -170,8 +170,8 @@ Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
 
 - [x] Configuração do appservice validada no Synapse 1.165.0 e uma chamada completa pelo LiveKit Cloud com o Synapse local.
 - [x] Domínio registrado e adicionado à Cloudflare; porta 443 confirmada pela VPN.
-- [x] `docker/external/` adaptado e testado localmente com domínio e certificado fictícios: rotas, cadastro fechado, contas pelo appservice e verificação de identidade do `lk-jwt-service`. O certificado real só pode ser testado no servidor.
-- [ ] Pesquisador: registros DNS, token da Cloudflare e subida dos contêineres com `sudo`.
+- [x] `docker/external/` adaptado e testado localmente com domínio e certificado fictícios: rotas, cadastro fechado, contas pelo appservice e verificação de identidade do `lk-jwt-service`. O DNS da VPN esconde domínios que apontam para IPs internos: até haver uma exceção, cada testador precisa de uma linha no `/etc/hosts`.
+- [x] Registros DNS, token da Cloudflare e contêineres no servidor, com certificado válido e a identidade de um aluno conferida de ponta a ponta.
 - [ ] Trocar as senhas de demonstração (S5) antes de chamar outras pessoas: o cadastro do site é aberto e S1 continua pendente.
 - [ ] Entrar por outro computador na VPN e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
 - Repetir depois da etapa 7.
@@ -181,7 +181,8 @@ O `server_name` não pode ser trocado, e o domínio precisa ser mantido enquanto
 Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não comporta o Llama junto com o resto:
 
 - [x] `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` trocam o modelo das sessões novas e do playground. O modelo gravado na sessão decide o destino; sem as variáveis, tudo continua no Ollama. Testado com um serviço simulado.
-- [ ] Testar com o serviço real, com e sem RAG: o Llama é sensível à posição do material na conversa.
+- [x] Testado com o serviço real, com e sem RAG, por texto e por voz pela VPN. Em 4 turnos, o MoniBot começou a falar em 3,6 a 5,9 s, contra 8 a 31 s nos testes com o modelo local. São poucos turnos, com perguntas diferentes: não comparam as condições.
+- [ ] Rodar o Whisper na placa de vídeo: no processador, ele toma de 56% a 73% dessa espera e erra palavras.
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
