@@ -182,7 +182,8 @@ Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não 
 
 - [x] `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` trocam o modelo das sessões novas e do playground. O modelo gravado na sessão decide o destino; sem as variáveis, tudo continua no Ollama. Testado com um serviço simulado.
 - [x] Testado com o serviço real, com e sem RAG, por texto e por voz pela VPN. Em 4 turnos, o MoniBot começou a falar em 3,6 a 5,9 s, contra 8 a 31 s nos testes com o modelo local. São poucos turnos, com perguntas diferentes: não comparam as condições.
-- [ ] Rodar o Whisper na placa de vídeo: no processador, ele toma de 56% a 73% dessa espera e erra palavras.
+- [x] Whisper e Piper na placa de vídeo, como opção (`SPEACHES_GPU=1`), porque no processador o Whisper tomava de 56% a 73% da espera. Na GTX 1650, a transcrição caiu de 3,8 s (`small`, no processador) para 1,4 s (`large-v3-turbo`), com menos erros. Medido com fala sintética.
+- [ ] Conferir o ganho numa conversa real e escolher a configuração antes da coleta.
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
@@ -328,3 +329,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-19 | Teste externo com Synapse novo em domínio próprio, no servidor do laboratório, via túnel da Cloudflare | Aprovado; o Synapse existente do laboratório não é alterado |
 | 2026-12-19 | Teste externo só pela VPN, com HTTPS no servidor e Synapse em `matrix.` | Aprovado; substitui o túnel da Cloudflare |
 | 2026-12-20 | Modelo de linguagem na nuvem (OpenRouter) durante os testes | Aprovado; o Ollama continua como padrão e faz os embeddings |
+| 2026-12-20 | Whisper e Piper na placa de vídeo, como opção | Aprovado; sem placa, tudo continua no processador |
