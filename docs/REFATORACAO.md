@@ -186,6 +186,14 @@ Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não 
 - [ ] Conferir o ganho numa conversa real e escolher a configuração antes da coleta.
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
+Migração do site, da API, do banco e dos embeddings para o servidor, em estudo. Testados em contêineres em 2026-12-20, com limites de memória e banco temporário:
+
+- [x] Imagens construídas e `test:e2e` com 43 de 43. Memória em uso: Ollama 1,2 GB (morre com limite de 1,15 GB e funciona com 1,3 GB), API 61 MB, site 45 MB, Postgres 12 MB.
+- [x] O `.dockerignore` deixava entrar nas imagens os arquivos gerados para o servidor, que têm segredos.
+- [ ] API e site na rede do host: em rede própria, não alcançam os serviços que só escutam em `127.0.0.1`.
+- [ ] A API escuta em todas as interfaces. No servidor, precisa escutar só em `127.0.0.1`.
+- [ ] Backup diário do banco, com teste de restauração.
+
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
 - [x] `up` sobe tudo, aquece os modelos e verifica; `dev` sobe só web, API e worker; `down` remove os contêineres.

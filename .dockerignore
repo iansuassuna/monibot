@@ -7,4 +7,7 @@
 .env.*
 !.env.example
 docker/data
+# Rendered for the server: they hold secrets.
+docker/external/out
+docker/external/external.env
 .git
