@@ -7,6 +7,8 @@ import {
   agentE2eeKeySchema,
   agentEventDeliverySchema,
   agentPresenceResultSchema,
+  type DiscardedTurnCreate,
+  discardedTurnSchema,
   type InteractionLogCreate,
   interactionLogSchema,
   type RetrieveRequest,
@@ -91,10 +93,10 @@ export function retrieveChunks(input: RetrieveRequest): Promise<RetrieveResponse
   return request('/api/knowledge/retrieve', { method: 'POST', body: input }, retrieveResponseSchema)
 }
 
-/** Uploads one turn; a 4xx response means the payload itself is invalid and is not retryable. */
-export async function sendInteractionLog(log: InteractionLogCreate): Promise<void> {
+/** A 4xx response means the payload itself is invalid and is not retryable. */
+async function upload(path: string, body: unknown, schema: z.ZodType): Promise<void> {
   try {
-    await request('/api/telemetry/logs', { method: 'POST', body: log }, interactionLogSchema)
+    await request(path, { method: 'POST', body }, schema)
   } catch (error) {
     if (error instanceof ApiRequestError && error.status >= 400 && error.status < 500) {
       throw new TelemetryRejectedError(error.status, error.message)
@@ -102,3 +104,9 @@ export async function sendInteractionLog(log: InteractionLogCreate): Promise<voi
     throw error
   }
 }
+
+export const sendInteractionLog = (log: InteractionLogCreate) =>
+  upload('/api/telemetry/logs', log, interactionLogSchema)
+
+export const sendDiscardedTurn = (turn: DiscardedTurnCreate) =>
+  upload('/api/telemetry/discarded-turns', turn, discardedTurnSchema)

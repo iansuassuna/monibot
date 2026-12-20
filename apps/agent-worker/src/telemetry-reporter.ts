@@ -1,5 +1,3 @@
-import type { InteractionLogCreate } from '@monibot/types'
-
 /** The API rejected the turn as invalid; retrying the same payload can never succeed. */
 export class TelemetryRejectedError extends Error {
   constructor(
@@ -11,10 +9,10 @@ export class TelemetryRejectedError extends Error {
   }
 }
 
-interface TelemetryReporterOptions {
+interface TelemetryReporterOptions<Turn> {
   retryDelaysMs?: readonly number[]
-  onDropped?: (log: InteractionLogCreate, error: TelemetryRejectedError) => void
-  onStillPending?: (log: InteractionLogCreate, error: unknown) => void
+  onDropped?: (turn: Turn, error: TelemetryRejectedError) => void
+  onStillPending?: (turn: Turn, error: unknown) => void
 }
 
 const DEFAULT_RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000] as const
@@ -24,14 +22,14 @@ const DEFAULT_RETRY_DELAYS_MS = [500, 1_000, 2_000, 4_000] as const
  * the next flush (each turn and shutdown flushes); a permanent rejection drops that turn — via
  * `onDropped`, never silently — so it cannot block the turns queued behind it.
  */
-export class TelemetryReporter {
-  private readonly buffer: InteractionLogCreate[] = []
+export class TelemetryReporter<Turn> {
+  private readonly buffer: Turn[] = []
   private inFlight: Promise<void> | null = null
   private readonly retryDelaysMs: readonly number[]
 
   constructor(
-    private readonly send: (log: InteractionLogCreate) => Promise<void>,
-    private readonly options: TelemetryReporterOptions = {}
+    private readonly send: (turn: Turn) => Promise<void>,
+    private readonly options: TelemetryReporterOptions<Turn> = {}
   ) {
     this.retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS
   }
@@ -40,8 +38,8 @@ export class TelemetryReporter {
     return this.buffer.length
   }
 
-  report(log: InteractionLogCreate): void {
-    this.buffer.push(log)
+  report(turn: Turn): void {
+    this.buffer.push(turn)
     void this.flush()
   }
 
@@ -63,19 +61,19 @@ export class TelemetryReporter {
     }
   }
 
-  private async sendWithRetry(log: InteractionLogCreate): Promise<'sent' | 'dropped' | 'pending'> {
+  private async sendWithRetry(turn: Turn): Promise<'sent' | 'dropped' | 'pending'> {
     for (let attempt = 0; ; attempt++) {
       try {
-        await this.send(log)
+        await this.send(turn)
         return 'sent'
       } catch (error) {
         if (error instanceof TelemetryRejectedError) {
-          this.options.onDropped?.(log, error)
+          this.options.onDropped?.(turn, error)
           return 'dropped'
         }
         const delay = this.retryDelaysMs[attempt]
         if (delay === undefined) {
-          this.options.onStillPending?.(log, error)
+          this.options.onStillPending?.(turn, error)
           return 'pending'
         }
         await new Promise((resolve) => setTimeout(resolve, delay))

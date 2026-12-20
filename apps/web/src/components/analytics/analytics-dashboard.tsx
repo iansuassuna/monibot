@@ -49,6 +49,10 @@ const EXPORTS = [
     label: 'Interações (JSON)',
     href: evaluationExportHref({ dataset: 'interactions', format: 'json' }),
   },
+  {
+    label: 'Descartados (CSV)',
+    href: evaluationExportHref({ dataset: 'discarded-turns', format: 'csv' }),
+  },
 ] as const
 
 export function AnalyticsDashboard() {
@@ -147,7 +151,8 @@ export function AnalyticsDashboard() {
               </p>
               <p className="pt-2 text-muted-foreground text-xs">
                 {plural(data?.sessionCount ?? 0, 'sessão', 'sessões')} ·{' '}
-                {plural(data?.turnCount ?? 0, 'turno', 'turnos')} · SUS{' '}
+                {plural(data?.turnCount ?? 0, 'turno', 'turnos')} ·{' '}
+                {plural(data?.discardedTurnCount ?? 0, 'descartado', 'descartados')} · SUS{' '}
                 {data?.susScore ? formatScore(data.susScore.mean) : '—'}
               </p>
             </CardContent>

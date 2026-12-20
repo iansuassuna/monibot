@@ -29,6 +29,13 @@
       "when": 1794281012208,
       "tag": "0003_illegal_squadron_supreme",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797786144170,
+      "tag": "0004_shiny_exiles",
+      "breakpoints": true
     }
   ]
 }

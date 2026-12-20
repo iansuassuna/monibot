@@ -124,7 +124,7 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 41 HTTP checks (needs api + Postgres + Synapse; LiveKit/Ollama optional)
+bun run --cwd apps/api test:e2e                # 43 HTTP checks (needs api + Postgres + Synapse; LiveKit/Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
   bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```

@@ -11,6 +11,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="$HERE/out"
+LOG="$ROOT/docker/data/external.log"
 
 fail() { echo "FAIL $1" >&2; exit 1; }
 
@@ -106,6 +107,9 @@ start() {
     unload_local_llm "$(secret OLLAMA_BASE_URL)"
   fi
 
+  cd "$ROOT"
+  bun run db:migrate --env-mode=loose >/dev/null || fail "the database migrations failed"
+
   # Remote 3100: the site, for Caddy. Remote 3101: the API, for Synapse only.
   # Local 8018: the test Synapse, for the API.
   ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
@@ -119,10 +123,11 @@ start() {
     || fail "the test Synapse does not answer on the server (are its containers up?)"
   curl -fsS -m 10 -o /dev/null "$MATRIX_PUBLIC_URL/_matrix/client/versions" \
     || fail "$MATRIX_PUBLIC_URL does not answer: check the VPN, the DNS record and the caddy container"
-  echo "MoniBot will be online for the VPN at $monibot until you press Ctrl+C"
-  cd "$ROOT"
+  # Why a turn was lost is only in the log. `tee -i` outlives Ctrl+C, to record the shutdown too.
+  mkdir -p "$(dirname "$LOG")"
+  echo "MoniBot will be online for the VPN at $monibot until you press Ctrl+C (log: $LOG)"
   bunx turbo run start --env-mode=loose \
-    --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker
+    --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker 2>&1 | tee -i "$LOG"
 }
 
 case "${1:-}" in

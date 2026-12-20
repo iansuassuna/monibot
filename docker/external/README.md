@@ -82,6 +82,14 @@ bash docker/external/external.sh start
 
 Enquanto o site estiver no ar, qualquer pessoa na VPN pode se cadastrar, e qualquer conta logada acessa qualquer sessão. Troque as senhas de demonstração antes. O cadastro no Synapse de teste é fechado: as contas dos alunos vêm do MoniBot.
 
+## Ver o log do MoniBot
+
+O `external.sh start` grava tudo o que mostra em `docker/data/external.log`, recriado a cada início. As falas aparecem como `[redacted]`. Para ver turnos perdidos e erros:
+
+```bash
+grep -E 'Turn discarded|Telemetry|Agent session error|unresponsive' docker/data/external.log
+```
+
 ## Ver o que acontece no Synapse
 
 **Log ao vivo**, no servidor: salas criadas, entradas, saídas, logins e avisos enviados ao MoniBot.

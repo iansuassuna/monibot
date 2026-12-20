@@ -237,7 +237,8 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [ ] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único em `interaction_logs`; reenvio não cria outra linha (D1, T4).
 - [ ] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2).
 - [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
-- [ ] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4).
+- [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
+- [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
 - [ ] Separar `callClient` no painel e nas agregações (D5).
 - [ ] Verificar duplicatas existentes e criar a restrição única `(session_id, user_id)` em avaliações (D6).
 - [ ] Exigir a nota do avatar quando `avatarEnabled`, no formulário e na API (D7).
@@ -330,3 +331,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-19 | Teste externo só pela VPN, com HTTPS no servidor e Synapse em `matrix.` | Aprovado; substitui o túnel da Cloudflare |
 | 2026-12-20 | Modelo de linguagem na nuvem (OpenRouter) durante os testes | Aprovado; o Ollama continua como padrão e faz os embeddings |
 | 2026-12-20 | Whisper e Piper na placa de vídeo, como opção | Aprovado; sem placa, tudo continua no processador |
+| 2026-12-20 | Turnos descartados gravados no banco, com o motivo (D4) | Aprovado; `interaction_logs` não muda |

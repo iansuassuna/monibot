@@ -42,6 +42,22 @@ export const AGENT_MATRIX_MEMBERSHIP_OUTCOMES = [
   'not_applicable',
 ] as const
 
+/** Why a voice turn is missing from `interaction_logs`. */
+export const TURN_DISCARD_REASONS = [
+  /** The SDK did not report when the student stopped speaking, so there is no total latency. */
+  'end_of_speech_unknown',
+  /** The agent started speaking before the student stopped, according to the two clocks. */
+  'negative_latency',
+  /** A measurement is missing, e.g. the answer was interrupted before any audio. */
+  'incomplete_measurements',
+  /** The student spoke again before the agent answered. */
+  'superseded',
+  /** Retrieval failed, so the agent did not answer (RAG condition). */
+  'retrieval_failed',
+  /** The call ended before the agent answered. */
+  'session_ended',
+] as const
+
 export const USER_ROLES = ['student', 'researcher'] as const
 
 export const RETRIEVAL_DEFAULT_TOP_K = 4

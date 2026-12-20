@@ -64,9 +64,7 @@ export class TutorAgent extends voice.Agent {
   ): Promise<void> {
     const { session, publisher, tracker, onSources } = this.options
     const transcript = newMessage.textContent?.trim() ?? ''
-    const superseded = tracker.onUserTurnCompleted({ transcript })
-    if (superseded && !superseded.ok)
-      logger.warn('Turn discarded', { sessionId: session.id, reason: superseded.reason })
+    tracker.onUserTurnCompleted({ transcript })
 
     if (!session.ragEnabled) {
       onSources([])
@@ -107,6 +105,7 @@ export class TutorAgent extends voice.Agent {
     } catch (error) {
       // The RAG condition must never silently answer without retrieval: skip this reply.
       logger.error('Retrieval failed; turn skipped', { sessionId: session.id, error })
+      tracker.onRetrievalFailed()
       publisher.publish({ state: 'idle' })
       throw new voice.StopResponse()
     }

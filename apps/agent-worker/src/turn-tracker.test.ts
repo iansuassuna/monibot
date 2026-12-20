@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { type TurnResult, TurnTracker } from './turn-tracker'
-
-function logOf(result: TurnResult | null) {
-  if (!result?.ok) throw new Error(`expected a logged turn, got ${JSON.stringify(result)}`)
-  return result.log
-}
+import type { DiscardedTurnCreate, InteractionLogCreate } from '@monibot/types'
+import { TurnTracker } from './turn-tracker'
 
 const SESSION_ID = '0b9f1c2e-3d4a-4b5c-8d6e-7f8091a2b3c4'
 const CHUNK = {
@@ -12,6 +8,20 @@ const CHUNK = {
   score: 0.81,
   excerpt: 'O laço while repete…',
 }
+
+function createTracker({ ragEnabled }: { ragEnabled: boolean }) {
+  const valid: InteractionLogCreate[] = []
+  const discarded: DiscardedTurnCreate[] = []
+  const tracker = new TurnTracker({
+    sessionId: SESSION_ID,
+    ragEnabled,
+    onValid: (log) => valid.push(log),
+    onDiscarded: (turn) => discarded.push(turn),
+  })
+  return { tracker, valid, discarded }
+}
+
+const COMPLETE = { interrupted: false }
 
 function completeTurn(
   tracker: TurnTracker,
@@ -24,15 +34,26 @@ function completeTurn(
   tracker.onLlmMetrics({ ttftMs: 420.4, durationMs: 1800.2, cancelled: false })
   tracker.onTtsMetrics({ ttfbMs: 150.5 })
   tracker.onAgentSpeaking(overrides.agentSpeakingAt ?? 10_980)
-  return tracker.onAgentResponse('O que acontece com a variável de controle a cada volta?')
+  tracker.onAgentResponse('O que acontece com a variável de controle a cada volta?', COMPLETE)
+}
+
+/** One answered turn as the SDK reports it up to the moment its answer starts playing. */
+function speakAnswer(tracker: TurnTracker, name: string, at: number) {
+  tracker.onSttMetrics({ durationMs: 1000 })
+  tracker.onUserTurnCompleted({ transcript: `pergunta ${name}` })
+  tracker.onEou({ lastSpeakingTimeMs: at, speechId: name })
+  tracker.onLlmMetrics({ ttftMs: 700, durationMs: 2000, cancelled: false, speechId: name })
+  tracker.onTtsMetrics({ ttfbMs: 300, speechId: name })
+  tracker.onAgentSpeaking(at + 2500)
 }
 
 describe('TurnTracker', () => {
   test('assembles a complete turn into an interaction log with integer milliseconds', () => {
-    const result = completeTurn(new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true }))
-    expect(result).toEqual({
-      ok: true,
-      log: {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
+    completeTurn(tracker)
+    expect(discarded).toEqual([])
+    expect(valid).toEqual([
+      {
         sessionId: SESSION_ID,
         studentTranscript: 'Por que meu while não para?',
         agentResponse: 'O que acontece com a variável de controle a cada volta?',
@@ -44,27 +65,25 @@ describe('TurnTracker', () => {
         ttsLatencyMs: 151,
         totalE2eLatencyMs: 980,
       },
-    })
+    ])
   })
 
   test('forces ragLatencyMs = 0 and no chunks when RAG is disabled, even if retrieval is reported', () => {
-    const result = completeTurn(new TurnTracker({ sessionId: SESSION_ID, ragEnabled: false }))
-    expect(logOf(result).ragLatencyMs).toBe(0)
-    expect(logOf(result).retrievedChunks).toEqual([])
+    const { tracker, valid } = createTracker({ ragEnabled: false })
+    completeTurn(tracker)
+    expect(valid[0]).toMatchObject({ ragLatencyMs: 0, retrievedChunks: [] })
   })
 
   test('sums STT requests from several utterances in the same user turn', () => {
-    const tracker = new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true })
+    const { tracker, valid } = createTracker({ ragEnabled: true })
     tracker.onSttMetrics({ durationMs: 200 })
-    const result = completeTurn(tracker)
-    expect(logOf(result).sttLatencyMs).toBe(512)
+    completeTurn(tracker)
+    expect(valid[0]?.sttLatencyMs).toBe(512)
   })
 
   test('keeps the first LLM and TTS measurement of the turn (later sentences do not overwrite it)', () => {
-    const tracker = new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true })
-    tracker.onSttMetrics({ durationMs: 300 })
+    const { tracker, valid } = createTracker({ ragEnabled: true })
     tracker.onUserTurnCompleted({ transcript: 'pergunta' })
-    tracker.onRetrieval({ ragLatencyMs: 40, chunks: [] })
     tracker.onEou({ lastSpeakingTimeMs: 1_000 })
     tracker.onLlmMetrics({ ttftMs: 400, durationMs: 1500, cancelled: false })
     tracker.onLlmMetrics({ ttftMs: 999, durationMs: 9999, cancelled: false })
@@ -72,16 +91,17 @@ describe('TurnTracker', () => {
     tracker.onTtsMetrics({ ttfbMs: 80 })
     tracker.onAgentSpeaking(1_900)
     tracker.onAgentSpeaking(5_000)
-    const result = tracker.onAgentResponse('resposta')
-    const log = logOf(result)
-    expect([log.llmTtftMs, log.llmTotalLatencyMs, log.ttsLatencyMs, log.totalE2eLatencyMs]).toEqual(
-      [400, 1500, 120, 900]
-    )
+    tracker.onAgentResponse('resposta', COMPLETE)
+    expect(valid[0]).toMatchObject({
+      llmTtftMs: 400,
+      llmTotalLatencyMs: 1500,
+      ttsLatencyMs: 120,
+      totalE2eLatencyMs: 900,
+    })
   })
 
   test('ignores cancelled or unmeasured LLM requests (e.g. preemptive generation) and keeps the real one', () => {
-    const tracker = new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true })
-    tracker.onSttMetrics({ durationMs: 300 })
+    const { tracker, valid } = createTracker({ ragEnabled: true })
     tracker.onUserTurnCompleted({ transcript: 'pergunta' })
     tracker.onEou({ lastSpeakingTimeMs: 1_000 })
     tracker.onLlmMetrics({ ttftMs: -1, durationMs: 50, cancelled: true })
@@ -89,57 +109,147 @@ describe('TurnTracker', () => {
     tracker.onLlmMetrics({ ttftMs: 410, durationMs: 1600, cancelled: false })
     tracker.onTtsMetrics({ ttfbMs: 110 })
     tracker.onAgentSpeaking(1_800)
-    const log = logOf(tracker.onAgentResponse('resposta'))
-    expect([log.llmTtftMs, log.llmTotalLatencyMs]).toEqual([410, 1600])
+    tracker.onAgentResponse('resposta', COMPLETE)
+    expect(valid[0]).toMatchObject({ llmTtftMs: 410, llmTotalLatencyMs: 1600 })
   })
 
-  test('discards a turn the agent never spoke (interrupted) with an explicit reason', () => {
-    const tracker = new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true })
+  test('keeps a preemptive answer measured before its turn was complete (no RAG)', () => {
+    const { tracker, valid } = createTracker({ ragEnabled: false })
+    tracker.onLlmMetrics({ ttftMs: 300, durationMs: 500, cancelled: false, speechId: 'adiantada' })
+    tracker.onUserTurnCompleted({ transcript: 'pergunta' })
+    tracker.onEou({ lastSpeakingTimeMs: 1_000, speechId: 'adiantada' })
+    tracker.onTtsMetrics({ ttfbMs: 110, speechId: 'adiantada' })
+    tracker.onAgentSpeaking(1_800)
+    tracker.onAgentResponse('resposta', COMPLETE)
+    expect(valid[0]).toMatchObject({ llmTtftMs: 300, llmTotalLatencyMs: 500 })
+  })
+
+  test('talking over an answer loses neither turn, though it is reported after the next one starts', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    speakAnswer(tracker, 'A', 10_000)
+    tracker.onSttMetrics({ durationMs: 900 })
+    tracker.onUserTurnCompleted({ transcript: 'pergunta B' })
+    tracker.onAgentResponse('começo da resposta A', { interrupted: true })
+    tracker.onEou({ lastSpeakingTimeMs: 20_000, speechId: 'B' })
+    // A late sentence of the interrupted answer must not count for the new one.
+    tracker.onTtsMetrics({ ttfbMs: 9_999, speechId: 'A' })
+    tracker.onLlmMetrics({ ttftMs: 600, durationMs: 1200, cancelled: false, speechId: 'B' })
+    tracker.onTtsMetrics({ ttfbMs: 200, speechId: 'B' })
+    tracker.onAgentSpeaking(22_000)
+    tracker.onAgentResponse('resposta B', COMPLETE)
+
+    expect(discarded).toEqual([])
+    expect(valid).toEqual([
+      expect.objectContaining({
+        studentTranscript: 'pergunta A',
+        agentResponse: 'começo da resposta A',
+        sttLatencyMs: 1000,
+        totalE2eLatencyMs: 2500,
+      }),
+      expect.objectContaining({
+        studentTranscript: 'pergunta B',
+        agentResponse: 'resposta B',
+        sttLatencyMs: 900,
+        llmTtftMs: 600,
+        ttsLatencyMs: 200,
+        totalE2eLatencyMs: 2000,
+      }),
+    ])
+  })
+
+  test('an interrupted answer that is never reported does not take the next one', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    speakAnswer(tracker, 'A', 10_000)
+    speakAnswer(tracker, 'B', 20_000)
+    tracker.onAgentResponse('começo da resposta B', { interrupted: true })
+    expect(discarded).toEqual([
+      expect.objectContaining({ studentTranscript: 'pergunta A', reason: 'superseded' }),
+    ])
+    expect(valid.map((log) => log.studentTranscript)).toEqual(['pergunta B'])
+  })
+
+  test('discards an answer interrupted before any audio, keeping what was measured', () => {
+    const { tracker, discarded } = createTracker({ ragEnabled: true })
     tracker.onSttMetrics({ durationMs: 300 })
     tracker.onUserTurnCompleted({ transcript: 'pergunta' })
     tracker.onEou({ lastSpeakingTimeMs: 1_000 })
     tracker.onLlmMetrics({ ttftMs: 400, durationMs: 1500, cancelled: false })
-    const result = tracker.onAgentResponse('resposta parcial')
-    expect(result).toEqual({ ok: false, reason: expect.stringContaining('ttsLatencyMs') })
+    tracker.onAgentResponse('resposta parcial', { interrupted: true })
+    // What was not measured is null, never 0.
+    expect(discarded).toEqual([
+      {
+        sessionId: SESSION_ID,
+        reason: 'incomplete_measurements',
+        studentTranscript: 'pergunta',
+        agentResponse: 'resposta parcial',
+        sttLatencyMs: 300,
+        ragLatencyMs: null,
+        llmTtftMs: 400,
+        llmTotalLatencyMs: 1500,
+        ttsLatencyMs: null,
+      },
+    ])
   })
 
-  test('discards a turn whose end of speech was not detected (lastSpeakingTimeMs = 0)', () => {
-    const result = completeTurn(new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true }), {
-      lastSpeakingTimeMs: 0,
-    })
-    expect(result).toEqual({ ok: false, reason: expect.stringContaining('end of speech') })
+  test('discards a turn whose end of speech is unknown or after the answer, instead of inventing a total', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
+    completeTurn(tracker, { lastSpeakingTimeMs: 0 })
+    completeTurn(tracker, { lastSpeakingTimeMs: 10_000, agentSpeakingAt: 9_000 })
+    expect(valid).toEqual([])
+    expect(discarded.map((turn) => turn.reason)).toEqual([
+      'end_of_speech_unknown',
+      'negative_latency',
+    ])
   })
 
-  test('discards a turn with negative end-to-end latency instead of storing a corrupt value', () => {
-    const result = completeTurn(new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true }), {
-      lastSpeakingTimeMs: 10_000,
-      agentSpeakingAt: 9_000,
-    })
-    expect(result).toEqual({ ok: false, reason: expect.stringContaining('negative') })
-  })
-
-  test('a new user turn discards the unfinished previous one and starts clean', () => {
-    const tracker = new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true })
+  test('a new user turn discards one not yet answered and starts clean', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
     tracker.onSttMetrics({ durationMs: 300 })
     tracker.onUserTurnCompleted({ transcript: 'primeira' })
     tracker.onEou({ lastSpeakingTimeMs: 1_000 })
     tracker.onSttMetrics({ durationMs: 250 })
-    const discarded = tracker.onUserTurnCompleted({ transcript: 'segunda' })
-    expect(discarded).toEqual({ ok: false, reason: expect.stringContaining('superseded') })
+    tracker.onUserTurnCompleted({ transcript: 'segunda' })
+    expect(discarded).toEqual([
+      expect.objectContaining({ reason: 'superseded', studentTranscript: 'primeira' }),
+    ])
     tracker.onEou({ lastSpeakingTimeMs: 2_000 })
     tracker.onLlmMetrics({ ttftMs: 300, durationMs: 900, cancelled: false })
     tracker.onTtsMetrics({ ttfbMs: 100 })
     tracker.onAgentSpeaking(2_700)
-    const result = tracker.onAgentResponse('resposta')
-    expect(logOf(result).studentTranscript).toBe('segunda')
+    tracker.onAgentResponse('resposta', COMPLETE)
     // The discarded turn's STT time must not leak into the new turn.
-    expect(logOf(result).sttLatencyMs).toBe(250)
+    expect(valid[0]).toMatchObject({ studentTranscript: 'segunda', sttLatencyMs: 250 })
   })
 
-  test('agent responses outside a user turn (e.g. the greeting) produce no log', () => {
-    const tracker = new TurnTracker({ sessionId: SESSION_ID, ragEnabled: true })
-    tracker.onTtsMetrics({ ttfbMs: 100 })
+  test('a failed retrieval discards only its own turn, not the answer it interrupted', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
+    speakAnswer(tracker, 'A', 10_000)
+    tracker.onUserTurnCompleted({ transcript: 'pergunta B' })
+    tracker.onRetrievalFailed()
+    tracker.onAgentResponse('começo da resposta A', { interrupted: true })
+    expect(discarded.map((turn) => turn.reason)).toEqual(['retrieval_failed'])
+    expect(valid.map((log) => log.studentTranscript)).toEqual(['pergunta A'])
+  })
+
+  test('a call that ends mid-answer records each open turn once', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    speakAnswer(tracker, 'A', 10_000)
+    tracker.onUserTurnCompleted({ transcript: 'pergunta B' })
+    tracker.onSessionEnd()
+    tracker.onSessionEnd()
+    tracker.onAgentResponse('tarde demais', COMPLETE)
+    expect(valid).toEqual([])
+    expect(discarded.map((turn) => [turn.studentTranscript, turn.reason])).toEqual([
+      ['pergunta A', 'session_ended'],
+      ['pergunta B', 'session_ended'],
+    ])
+  })
+
+  test('agent responses outside a user turn (e.g. the greeting) produce no record', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
+    tracker.onTtsMetrics({ ttfbMs: 100, speechId: 'saudação' })
     tracker.onAgentSpeaking(500)
-    expect(tracker.onAgentResponse('Olá! Sou o MoniBot.')).toBeNull()
+    tracker.onAgentResponse('Olá! Sou o MoniBot.', COMPLETE)
+    expect([...valid, ...discarded]).toEqual([])
   })
 })

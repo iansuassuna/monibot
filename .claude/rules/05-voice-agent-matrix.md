@@ -79,7 +79,8 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 | `ttsLatencyMs` | first `tts_metrics.ttfbMs` of the turn |
 | `totalE2eLatencyMs` | `agent_state_changed → speaking`.createdAt − `eou_metrics.lastSpeakingTimeMs` (both wall-clock ms from the SDK) |
 
-- A turn missing a measurement, with no detected end of speech, or with a negative span is discarded **with a logged reason**, never stored with a made-up value.
+- When the student talks over an answer, the SDK completes the new turn **before** it reports the interrupted answer (`ConversationItemAdded` with `interrupted`). Both turns stay open until then, LLM/TTS metrics are matched by `speechId`, and the interrupted turn counts as valid, with the part of the answer that was played.
+- A turn missing a measurement, with no detected end of speech, or with a negative span never counts as valid: it goes to `discarded_turns` (`POST /api/telemetry/discarded-turns`) with one of `TURN_DISCARD_REASONS` and whatever was measured, like a turn superseded, left unanswered when the call ends, or whose retrieval failed. It is never stored with a made-up value.
 - `TelemetryReporter` (`src/telemetry-reporter.ts`) sends turns in order without blocking audio: transient failures stay buffered (flushed each turn and at shutdown); a 4xx rejection drops that turn with an error log so it cannot block the queue.
 - Analytics aggregate mean, p50, p95, and sample standard deviation grouped by `ragEnabled` × `avatarEnabled` in SQL (`percentile_cont`) in `analytics.service.ts`.
 
@@ -91,6 +92,6 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 
 ## Data handling
 
-- Transcripts are research data: log them only to `interaction_logs`, never to stdout (debug logs carry lengths and durations only).
+- Transcripts are research data: log them only to `interaction_logs` and `discarded_turns`, never to stdout (debug logs carry lengths and durations only).
 - The LiveKit Agents SDK logs transcripts and answers in `lk.pii.*` fields, several at `info` and `warn` since 1.9, so no log level keeps them out. `redactSdkTranscripts` (called at the start of `entry`: starting a job replaces the SDK's logger, so `prewarm` is too early) replaces them with `[redacted]` in every job process; `sdk-log-redaction.test.ts` fails when an SDK upgrade logs a field the list lacks. The main worker process is not covered: it logs no sessions.
 - Never record raw audio unless the session explicitly has consent tracking (not implemented — do not add recording).

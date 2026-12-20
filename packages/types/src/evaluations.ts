@@ -31,7 +31,7 @@ export const userEvaluationSchema = z.object({
 })
 export type UserEvaluation = z.infer<typeof userEvaluationSchema>
 
-export const EXPORT_DATASETS = ['evaluations', 'interactions'] as const
+export const EXPORT_DATASETS = ['evaluations', 'interactions', 'discarded-turns'] as const
 
 export const evaluationExportQuerySchema = z.object({
   dataset: z.enum(EXPORT_DATASETS).default('evaluations'),
