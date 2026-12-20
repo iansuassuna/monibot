@@ -290,6 +290,40 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 **Dependências:** 0 → 1 → 2. As fases 3 e 4 podem ocorrer em paralelo depois da 2. Se a coleta estiver próxima, as fases 0 e 1 mais os itens S1 e S2 são o mínimo recomendado antes dela.
 
+## 5.2 Pontos de interesse para a refatoração
+
+Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidido ainda.
+
+**Quem o MoniBot ouve.** O LiveKit Agents (1.9.3) liga a sessão de voz a um único participante: o primeiro que está na sala ou entra nela, sem contar o agente. Depois fica preso a essa identidade; se ela sair, ele espera que volte e não ouve mais ninguém. Com um aluno por sessão isso funciona, mas outra pessoa que entre antes faz o MoniBot ouvir a pessoa errada, e uma sessão com vários alunos não é atendida.
+
+- [ ] Fixar a identidade do aluno da sessão (`participantIdentity` nas opções de entrada), em vez de depender da ordem de chegada.
+- [ ] Decidir se haverá sessões com vários alunos (decisão 4 da seção 6) e, se sim, como ouvir cada um e registrar quem falou em cada turno (D3).
+
+**Transcrição só depois da fala.** Cada trecho cortado pelo VAD vai inteiro para o Whisper, em `/v1/audio/transcriptions`, quando o aluno para de falar. O modo em tempo real do plugin está desligado porque não funcionou com o speaches, embora a versão usada exponha `/v1/realtime`. Toda a transcrição entra no tempo de resposta.
+
+- [ ] Testar de novo o modo em tempo real do speaches com o plugin.
+- [ ] Comparar STTs com transcrição em tempo real em português, locais primeiro; na nuvem, só com o termo de consentimento e a aprovação ética.
+- [ ] Muda o `sttLatencyMs` e o tempo total: decidir antes da coleta e registrar na metodologia.
+
+**Element Call na geração anterior.** As versões fixadas (Element Call v0.28.0, Synapse 1.163 no local e 1.165 no servidor, `lk-jwt-service` anterior à 0.10) seguem o fluxo antigo do MatrixRTC. A documentação atual, lida em 2026-12-20 na branch `main` dos dois projetos, descreve outro:
+
+| Ponto | Documentação atual | MoniBot |
+|---|---|---|
+| Pacote em modo widget | *Embedded Package*, dentro de um app de mensagens | *Full Package*, hospedado pela nossa página |
+| Descoberta do LiveKit | `GET /_matrix/client/v1/rtc/transports` (`matrix_rtc.transports` no Synapse) | `.well-known` com `rtc_foci` e `livekit_service_url` no `config.json`, que a documentação reserva para desenvolvimento |
+| Token do LiveKit | Pedido ao Synapse (`/rtc/livekit/get_token`), com o `lk-jwt-service` como application service que confere a participação na sala | `/sfu/get` direto, com um token OpenID conferido pela federação (por isso o `synapse-tls` na 8448) e `LIVEKIT_FULL_ACCESS_HOMESERVERS`, hoje descontinuado |
+| Saída da chamada | Saída agendada delegada ao `lk-jwt-service`, acionada pelo webhook do LiveKit | O Element Call agenda e renova pelo widget |
+| Presença | `call.member`, migrando para sticky events (MSC4354) | `call.member` em `compatibility`; sticky events recusados, ausentes no Synapse 1.163 |
+| Criptografia | Chaves por participante no modo embutido | Senha compartilhada, porque o agente não troca chaves por Olm |
+| Agente | Não previsto | Próprio: a API recebe o `call.member`, chama o agente e publica a presença dele |
+
+Funciona enquanto as versões ficarem fixadas. Atualizar o Synapse (1.167 em diante) ou o `lk-jwt-service` (depois da 0.10) exige migrar para o fluxo novo. A senha compartilhada e a presença do agente continuam nossas em qualquer versão.
+
+- [ ] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
+- [ ] Planejar a migração com a etapa 7 e com a ida para o servidor: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele e sticky events.
+- [ ] Avaliar o *Embedded Package* no lugar do *Full Package*.
+- [ ] Repetir `test:voice-e2e` e o teste externo depois de cada atualização.
+
 ## 6. Decisões em aberto
 
 | # | Decisão | Recomendação |
