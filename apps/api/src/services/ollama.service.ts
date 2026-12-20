@@ -87,14 +87,13 @@ export async function embedQuery(text: string): Promise<number[]> {
   return embedding
 }
 
-/** Non-streaming chat completion; returns the answer and its wall-clock generation time. */
-export async function chat(messages: readonly ChatMessage[], model = env.OLLAMA_LLM_MODEL) {
-  const start = performance.now()
+/** Non-streaming chat completion with a local model. */
+export async function ollamaChat(messages: readonly ChatMessage[], model: string): Promise<string> {
   const result = await post(
     '/api/chat',
     { model, messages, stream: false },
     chatResponseSchema,
     CHAT_TIMEOUT_MS
   )
-  return { content: result.message.content, latencyMs: Math.round(performance.now() - start) }
+  return result.message.content
 }

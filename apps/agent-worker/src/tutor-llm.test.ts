@@ -1,0 +1,79 @@
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { initializeLogger, llm } from '@livekit/agents'
+import { createTutorLlm } from './tutor-llm'
+
+initializeLogger({ pretty: false, level: 'silent' })
+
+const SPOKEN = 'minha dúvida sobre laços'
+const received: { path: string; auth: string | null; model: unknown }[] = []
+let refuse = false
+
+/** Stands for both servers: Ollama under `/ollama`, the hosted provider under `/hosted`. */
+const server = Bun.serve({
+  port: 0,
+  async fetch(request) {
+    const body = (await request.json()) as { model: unknown }
+    received.push({
+      path: new URL(request.url).pathname,
+      auth: request.headers.get('authorization'),
+      model: body.model,
+    })
+    if (refuse) return Response.json({ error: { message: `flagged: ${SPOKEN}` } }, { status: 403 })
+    const chunk = { id: 'c', object: 'chat.completion.chunk', created: 0, model: 'm' }
+    const choices = [{ index: 0, delta: { role: 'assistant', content: 'Oi' }, finish_reason: null }]
+    return new Response(`data: ${JSON.stringify({ ...chunk, choices })}\n\ndata: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    })
+  },
+})
+afterAll(() => server.stop(true))
+beforeEach(() => {
+  received.length = 0
+  refuse = false
+})
+
+const options = {
+  ollamaUrl: `${server.url}ollama`,
+  hosted: { baseUrl: `${server.url}hosted/v1`, apiKey: 'secret-key', model: 'vendor/model' },
+}
+
+async function ask(model: string) {
+  const tutor = createTutorLlm(model, options)
+  const errors: unknown[] = []
+  tutor.on('error', (event) => errors.push(event))
+  const chatCtx = llm.ChatContext.empty()
+  chatCtx.addMessage({ role: 'user', content: SPOKEN })
+  const stream = tutor.chat({
+    chatCtx,
+    connOptions: { maxRetry: 0, retryIntervalMs: 0, timeoutMs: 5_000 },
+  })
+  let answer = ''
+  for await (const chunk of stream) answer += chunk.delta?.content ?? ''
+  return { answer, errors }
+}
+
+describe('createTutorLlm', () => {
+  test('sends a session with the hosted model to the provider, with its key', async () => {
+    expect((await ask('vendor/model')).answer).toBe('Oi')
+    expect(received).toEqual([
+      { path: '/hosted/v1/chat/completions', auth: 'Bearer secret-key', model: 'vendor/model' },
+    ])
+  })
+
+  test('keeps an earlier session in Ollama and never shows it the key', async () => {
+    expect((await ask('llama3.1:8b')).answer).toBe('Oi')
+    expect(received).toEqual([
+      { path: '/ollama/v1/chat/completions', auth: 'Bearer ollama', model: 'llama3.1:8b' },
+    ])
+  })
+
+  test("keeps the provider's words out of the errors the SDK logs", async () => {
+    refuse = true
+    const { errors } = await ask('vendor/model')
+    const [event] = errors as { error: Error & { statusCode: number; body: unknown } }[]
+    expect(event?.error.statusCode).toBe(403)
+    expect(`${event?.error.message} ${event?.error.stack} ${JSON.stringify(event)}`).not.toContain(
+      SPOKEN
+    )
+  })
+})

@@ -147,11 +147,21 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `MATRIX_BOT_USER_ID` | `@monibot:localhost` | the appservice's `sender_localpart` user; its server part is the homeserver's `server_name`. For a homeserver other than the local one, generate its registration file with `docker/synapse/render-appservice.sh` |
 | `MATRIX_PUBLIC_URL` / `ELEMENT_CALL_URL` | `MATRIX_HOMESERVER_URL` / `http://127.0.0.1:8090` | Synapse and Element Call as reached by students' browsers (the call credentials carry them) |
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
 | `LOG_LEVEL` | `info` | `bun run up` always uses `info` |
 
 Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
+
+### Hosted LLM
+
+With the three `LLM_*` variables set, new sessions and the playground use that service, and `bun run up` neither downloads nor loads Ollama's LLM (about 5 GB of memory). It checks the key and the model with a one-token question before starting. Embeddings, speech recognition and speech synthesis stay local.
+
+- **The model recorded in the session decides where it runs**: only `LLM_MODEL` goes to the service. Earlier sessions still use Ollama, and opening one loads the local model again. A session recorded with the hosted model does not work after the variables are removed.
+- **There is no fallback**: if the service fails, the answer fails, because switching models would mix two in one session.
+- **Data**: what students say and the retrieved course material are sent to the service. Use it for tests; a data collection needs it in the consent form and the ethics approval.
+- **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4) with a 4,096-token context. The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.
 
 ## Known limitations
 

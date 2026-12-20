@@ -30,6 +30,9 @@ x-app-env: &app-env
   OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe}
   OLLAMA_LLM_MODEL: ${OLLAMA_LLM_MODEL:-llama3.1:8b}
   OLLAMA_EMBED_NUM_GPU: ${OLLAMA_EMBED_NUM_GPU:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-}
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
   LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-monibot}
@@ -66,11 +69,14 @@ services:
       ollama: { condition: service_healthy }
     environment:
       OLLAMA_HOST: http://ollama:11434
+      HOSTED_LLM: ${LLM_MODEL:-}
     entrypoint: ["sh", "-c"]
-    # Pulls only what is missing, so starting does not need the internet.
+    # Pulls only what is missing, so starting does not need the internet. A hosted LLM replaces the
+    # local one, which is then not pulled.
     command:
       - >-
-        for model in ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe} ${OLLAMA_LLM_MODEL:-llama3.1:8b}; do
+        llm=${OLLAMA_LLM_MODEL:-llama3.1:8b}; [ -z "$$HOSTED_LLM" ] || llm=;
+        for model in ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe} $$llm; do
         ollama show "$$model" >/dev/null 2>&1 || ollama pull "$$model" || exit 1; done
     restart: "no"
 

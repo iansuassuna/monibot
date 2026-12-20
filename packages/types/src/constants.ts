@@ -2,7 +2,7 @@
 export const EMBEDDING_DIMENSIONS = 768
 
 export const DEFAULT_COURSE = 'Fundamentos de Programação'
-/** Study default; deployments override it with `OLLAMA_LLM_MODEL` (the DB column default mirrors it). */
+/** Study default; deployments override it with `OLLAMA_LLM_MODEL` or `LLM_MODEL` (the DB column default mirrors it). */
 export const DEFAULT_LLM_MODEL = 'llama3.1:8b'
 
 export const KNOWLEDGE_CATEGORIES = [

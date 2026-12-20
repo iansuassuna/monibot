@@ -178,6 +178,12 @@ Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
 
 O `server_name` não pode ser trocado, e o domínio precisa ser mantido enquanto as contas existirem.
 
+Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não comporta o Llama junto com o resto:
+
+- [x] `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` trocam o modelo das sessões novas e do playground. O modelo gravado na sessão decide o destino; sem as variáveis, tudo continua no Ollama. Testado com um serviço simulado.
+- [ ] Testar com o serviço real, com e sem RAG: o Llama é sensível à posição do material na conversa.
+- [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
+
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
 - [x] `up` sobe tudo, aquece os modelos e verifica; `dev` sobe só web, API e worker; `down` remove os contêineres.
@@ -320,3 +326,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | Teste externo antecipado, com Synapse próprio e LiveKit Cloud | Aprovado (etapa 3); o LiveKit local continua para desenvolvimento |
 | 2026-12-19 | Teste externo com Synapse novo em domínio próprio, no servidor do laboratório, via túnel da Cloudflare | Aprovado; o Synapse existente do laboratório não é alterado |
 | 2026-12-19 | Teste externo só pela VPN, com HTTPS no servidor e Synapse em `matrix.` | Aprovado; substitui o túnel da Cloudflare |
+| 2026-12-20 | Modelo de linguagem na nuvem (OpenRouter) durante os testes | Aprovado; o Ollama continua como padrão e faz os embeddings |

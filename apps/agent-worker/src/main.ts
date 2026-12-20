@@ -18,12 +18,13 @@ import { fetchE2eeKey, fetchSession, sendAgentEvent, sendInteractionLog } from '
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
-import { env } from './env'
+import { env, hostedLlm } from './env'
 import { startMatrixPresence } from './matrix-presence'
 import { redactSdkTranscripts } from './sdk-log-redaction'
 import { TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
+import { createTutorLlm } from './tutor-llm'
 
 const logger = createLogger('AgentWorker')
 
@@ -86,22 +87,17 @@ export default defineAgent<ProcessData>({
         // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
         useRealtime: false,
       }),
-      llm: new openai.LLM({
-        baseURL: `${env.OLLAMA_BASE_URL}/v1`,
-        apiKey: 'ollama',
-        model: session.llmModel,
-        temperature: 0.4,
-      }),
+      llm: createTutorLlm(session.llmModel, { hosted: hostedLlm, ollamaUrl: env.OLLAMA_BASE_URL }),
       tts: new openai.TTS({
         baseURL: `${env.SPEACHES_BASE_URL}/v1`,
         apiKey: 'local',
         model: env.TTS_MODEL,
       }),
-      // On a small GPU llama3.1:8b runs mostly on the CPU, so a long prompt can take more than the
+      // Locally, on a small GPU, llama3.1:8b runs mostly on the CPU, so a long prompt can take more than the
       // SDK's default 10 s to its first token; the abort and retry then add seconds to the turn,
       // and three in a row fail it.
       connOptions: { llmConnOptions: { timeoutMs: LLM_TIMEOUT_MS } },
-      // Local-only: VAD end-of-turn and VAD-based interruptions (the adaptive detector is a hosted model).
+      // Local: VAD end-of-turn and VAD-based interruptions (the adaptive detector is a hosted model).
       turnHandling: { turnDetection: 'vad', interruption: { mode: 'vad' } },
     })
 

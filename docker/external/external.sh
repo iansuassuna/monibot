@@ -24,6 +24,9 @@ value() {
 external() { value "$HERE/external.env" "$1"; }
 secret() { value "$ROOT/.env" "$1"; }
 
+# shellcheck source=../hosted-llm.sh
+. "$ROOT/docker/hosted-llm.sh"
+
 [ -f "$HERE/external.env" ] || fail "copy docker/external/external.env.example to external.env first"
 [ -f "$ROOT/.env" ] || fail ".env not found in $ROOT"
 
@@ -98,6 +101,10 @@ start() {
   curl -fsS -m 5 -o /dev/null "$(secret OLLAMA_BASE_URL)/api/version" \
     || fail "Ollama is not running: start the local containers with 'bun run up', then Ctrl+C"
   curl -fsS -m 5 -o /dev/null "$(secret SPEACHES_BASE_URL)/health" || fail "speaches is not running"
+  if uses_hosted_llm; then
+    check_hosted_llm
+    unload_local_llm "$(secret OLLAMA_BASE_URL)"
+  fi
 
   # Remote 3100: the site, for Caddy. Remote 3101: the API, for Synapse only.
   # Local 8018: the test Synapse, for the API.

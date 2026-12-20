@@ -17,10 +17,11 @@ import {
   type RetrieveResponse,
 } from '@monibot/types'
 import { eq } from 'drizzle-orm'
-import { env } from '../env'
+import { defaultLlmModel } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { chunkDocument } from './chunking.service'
-import { chat, embedQuery, embedTexts } from './ollama.service'
+import { chat } from './llm.service'
+import { embedQuery, embedTexts } from './ollama.service'
 
 const logger = createLogger('RagService')
 
@@ -151,6 +152,6 @@ export async function runPlayground(input: PlaygroundRequest): Promise<Playgroun
       ragLatencyMs: retrieval.ragLatencyMs,
       chunks: retrieval.chunks,
     },
-    model: env.OLLAMA_LLM_MODEL,
+    model: defaultLlmModel,
   }
 }

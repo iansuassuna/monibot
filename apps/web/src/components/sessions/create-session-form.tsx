@@ -56,7 +56,7 @@ export function CreateSessionForm() {
             {errors.title && <p className="text-destructive text-xs">Informe um título.</p>}
           </div>
           <div className="flex flex-col gap-2 md:col-span-2">
-            <Label htmlFor="llmModel">Modelo LLM (Ollama)</Label>
+            <Label htmlFor="llmModel">Modelo LLM</Label>
             <Input
               id="llmModel"
               placeholder="Padrão do servidor"

@@ -1,3 +1,4 @@
+import { hostedLlmEnvSchema } from '@monibot/types'
 import { z } from 'zod'
 
 const envSchema = z.object({
@@ -47,3 +48,8 @@ export type Env = z.infer<typeof envSchema>
 
 /** The only place in apps/api that reads `process.env` (DATABASE_URL and BETTER_AUTH_* are read by their packages). */
 export const env: Env = envSchema.parse(process.env)
+
+/** Set when new sessions and the playground use a hosted LLM instead of Ollama's. */
+export const hostedLlm = hostedLlmEnvSchema.parse(process.env)
+
+export const defaultLlmModel = hostedLlm?.model ?? env.OLLAMA_LLM_MODEL
