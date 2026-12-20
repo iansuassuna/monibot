@@ -137,7 +137,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo: Synapse próprio, LiveKit Cloud e túnel HTTPS | Arquivos prontos; aguarda os endereços públicos |
+| 3 | Teste externo pela VPN: Synapse novo em domínio próprio e LiveKit Cloud | No ar pela VPN; faltam os recursos da chamada e o teste com outra pessoa |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -158,12 +158,32 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 3 — Teste externo
 
-- Synapse, `lk-jwt-service` e Element Call no servidor; LiveKit Cloud como SFU; site, API, worker e modelos na máquina local, publicados por um túnel SSH até o servidor. Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
-- [x] Configuração validada no Synapse 1.165.0 (46 de 46 no `test:e2e`) e uma chamada completa pelo LiveKit Cloud com o Synapse local.
-- [ ] Endereços HTTPS do site, do Element Call e do `lk-jwt-service`, e conserto do repasse ao Synapse (erro 504).
-- [ ] Trocar as senhas de demonstração (S5) e abrir o túnel só durante os testes: o cadastro é aberto e S1 continua pendente.
-- [ ] Entrar por outra rede e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
-- Repetir depois das etapas 5 e 7.
+Replanejada em 2026-12-19. O Synapse do laboratório tem domínio fixo e depende de um proxy que não alcança o servidor (erro 504), então o teste usa um Synapse novo no mesmo servidor (uso liberado), com um domínio do pesquisador. O existente não é alterado. Só quem está na VPN precisa entrar; o túnel da Cloudflare, tentado antes, foi descartado: a rede bloqueia a saída dele (porta 7844), e o acesso público não é necessário.
+
+- Entrada: HTTPS na porta 443 do servidor, acessível pela VPN. O Caddy emite o certificado pelo DNS da Cloudflare, por onde o tráfego não passa.
+- No servidor, em contêineres: Caddy, Synapse novo (SQLite basta para testes), `lk-jwt-service` e Element Call.
+- Na máquina local: site, API, worker e modelos, ligados ao servidor por um túnel SSH reverso.
+- Mídia: LiveKit Cloud como SFU, com `record: false` e E2EE.
+- Endereços: `matrix.` (Synapse, e o `server_name` das contas), `call.`, `rtc.` e `monibot.`. O domínio principal fica livre.
+
+Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
+
+- [x] Configuração do appservice validada no Synapse 1.165.0 e uma chamada completa pelo LiveKit Cloud com o Synapse local.
+- [x] Domínio registrado e adicionado à Cloudflare; porta 443 confirmada pela VPN.
+- [x] `docker/external/` adaptado e testado localmente com domínio e certificado fictícios: rotas, cadastro fechado, contas pelo appservice e verificação de identidade do `lk-jwt-service`. O DNS da VPN esconde domínios que apontam para IPs internos: até haver uma exceção, cada testador precisa de uma linha no `/etc/hosts`.
+- [x] Registros DNS, token da Cloudflare e contêineres no servidor, com certificado válido e a identidade de um aluno conferida de ponta a ponta.
+- [ ] Trocar as senhas de demonstração (S5) antes de chamar outras pessoas: o cadastro do site é aberto e S1 continua pendente.
+- [ ] Entrar por outro computador na VPN e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
+- Repetir depois da etapa 7.
+
+O `server_name` não pode ser trocado, e o domínio precisa ser mantido enquanto as contas existirem.
+
+Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não comporta o Llama junto com o resto:
+
+- [x] `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` trocam o modelo das sessões novas e do playground. O modelo gravado na sessão decide o destino; sem as variáveis, tudo continua no Ollama. Testado com um serviço simulado.
+- [x] Testado com o serviço real, com e sem RAG, por texto e por voz pela VPN. Em 4 turnos, o MoniBot começou a falar em 3,6 a 5,9 s, contra 8 a 31 s nos testes com o modelo local. São poucos turnos, com perguntas diferentes: não comparam as condições.
+- [ ] Rodar o Whisper na placa de vídeo: no processador, ele toma de 56% a 73% dessa espera e erra palavras.
+- [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
@@ -305,3 +325,6 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | Element Call | Continua no pacote completo, como widget e com a barra dele; descartados o componente React experimental e a abertura em outra aba |
 | 2026-12-17 | Redução dos scripts | Aprovado (etapa 4) |
 | 2026-12-17 | Teste externo antecipado, com Synapse próprio e LiveKit Cloud | Aprovado (etapa 3); o LiveKit local continua para desenvolvimento |
+| 2026-12-19 | Teste externo com Synapse novo em domínio próprio, no servidor do laboratório, via túnel da Cloudflare | Aprovado; o Synapse existente do laboratório não é alterado |
+| 2026-12-19 | Teste externo só pela VPN, com HTTPS no servidor e Synapse em `matrix.` | Aprovado; substitui o túnel da Cloudflare |
+| 2026-12-20 | Modelo de linguagem na nuvem (OpenRouter) durante os testes | Aprovado; o Ollama continua como padrão e faz os embeddings |

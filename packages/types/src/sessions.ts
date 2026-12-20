@@ -22,7 +22,7 @@ export type ExperimentalCondition = z.infer<typeof experimentalConditionSchema>
 
 export const createTutoringSessionSchema = experimentalConditionSchema.extend({
   title: z.string().trim().min(1).max(200),
-  /** Omitted → the API uses its configured `OLLAMA_LLM_MODEL`, so the default follows the hardware. */
+  /** Omitted → the API uses its configured default (`LLM_MODEL`, else `OLLAMA_LLM_MODEL`), so the default follows the hardware. */
   llmModel: z.string().trim().min(1).optional(),
 })
 export type CreateTutoringSession = z.infer<typeof createTutoringSessionSchema>

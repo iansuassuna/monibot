@@ -7,7 +7,7 @@ import type {
   TutoringSession,
 } from '@monibot/types'
 import { desc, eq } from 'drizzle-orm'
-import { env } from '../env'
+import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
 import { retireSessionAgent } from './livekit.service'
@@ -51,7 +51,7 @@ export async function createSession(input: CreateTutoringSession): Promise<Tutor
     .values({
       ...input,
       matrixRoomId,
-      llmModel: input.llmModel ?? env.OLLAMA_LLM_MODEL,
+      llmModel: input.llmModel ?? defaultLlmModel,
       livekitRoomName: `${PLACEHOLDER_ROOM_PREFIX}${crypto.randomUUID()}`,
       callClient: 'element_call',
       e2eeKeyCiphertext: await sealSecret(newCallPassword(), env.AGENT_SECRET),

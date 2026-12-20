@@ -1,0 +1,46 @@
+{
+	admin off
+	# Port 80 belongs to the server's nginx.
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+(certificate) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_DNS_TOKEN}
+		# Caddy's own propagation check asks Cloudflare's nameservers over IPv6, which the server's
+		# network drops, and gives up before Let's Encrypt looks. Wait a fixed time instead.
+		propagation_delay 30s
+		propagation_timeout -1
+	}
+}
+
+matrix.{$DOMAIN} {
+	import certificate
+	# Only the Matrix paths: Synapse's admin API (/_synapse) stays unreachable.
+	@matrix path /_matrix/* /.well-known/matrix/*
+	handle @matrix {
+		reverse_proxy 127.0.0.1:8018
+	}
+	handle {
+		respond 404
+	}
+}
+
+call.{$DOMAIN} {
+	import certificate
+	reverse_proxy 127.0.0.1:8090
+}
+
+rtc.{$DOMAIN} {
+	import certificate
+	reverse_proxy 127.0.0.1:8080
+}
+
+# The site, through the SSH tunnel from the researcher's machine: 502 while it is down.
+monibot.{$DOMAIN} {
+	import certificate
+	reverse_proxy 127.0.0.1:3100
+}

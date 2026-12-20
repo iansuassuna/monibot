@@ -39,6 +39,9 @@ env_value() {
   printf '%s' "${value:-$2}"
 }
 
+# shellcheck source=hosted-llm.sh
+. "$ROOT/docker/hosted-llm.sh"
+
 compose() { "$RUNTIME" compose -f "$ROOT/docker/docker-compose.yml" --env-file "$ROOT/.env" "$@"; }
 
 wait_for() {
@@ -69,7 +72,7 @@ preflight() {
     systemctl --user start podman.socket || fail "could not start podman.socket"
   fi
   echo "  ok  LiveKit: $(env_value LIVEKIT_URL '')"
-  if [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then
+  if ! uses_hosted_llm && [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then
     echo "  !!  OLLAMA_EMBED_NUM_GPU is not 0: on a small GPU every question evicts the LLM"
     echo "      (answers take 20-30 s). Set OLLAMA_EMBED_NUM_GPU=0 in .env unless the GPU holds both."
   fi
@@ -100,10 +103,15 @@ warm_models() {
   llm="$(env_value OLLAMA_LLM_MODEL llama3.1:8b)"
   tts="$(env_value TTS_MODEL speaches-ai/piper-pt_BR-faber-medium)"
   stt="$(env_value WHISPER_MODEL Systran/faster-whisper-small)"
-  curl -fsS -m 300 -o /dev/null http://127.0.0.1:11434/api/generate \
-    -d "{\"model\":\"$llm\",\"prompt\":\"ok\",\"stream\":false,\"keep_alive\":-1,\"options\":{\"num_predict\":1}}" \
-    || fail "LLM $llm did not load"
-  echo "  ok  LLM $llm"
+  if uses_hosted_llm; then
+    check_hosted_llm
+    unload_local_llm http://127.0.0.1:11434
+  else
+    curl -fsS -m 300 -o /dev/null http://127.0.0.1:11434/api/generate \
+      -d "{\"model\":\"$llm\",\"prompt\":\"ok\",\"stream\":false,\"keep_alive\":-1,\"options\":{\"num_predict\":1}}" \
+      || fail "LLM $llm did not load"
+    echo "  ok  LLM $llm"
+  fi
   # The agent's TTS sends the OpenAI plugin's default voice; speaches requires the field.
   curl -fsS -m 120 -o "$LOGS/warm-up.wav" http://127.0.0.1:8000/v1/audio/speech \
     -H 'content-type: application/json' \
