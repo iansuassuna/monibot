@@ -44,7 +44,7 @@ packages/db/
 ## Experimental flags and telemetry
 
 - `tutoring_sessions.rag_enabled` and `avatar_enabled` are `boolean NOT NULL` with defaults — never nullable, never derived. They are the independent variables of the experiment.
-- `interaction_logs` stores every latency as `integer NOT NULL` milliseconds: `stt_latency_ms`, `rag_latency_ms` (0 when RAG is disabled), `llm_ttft_ms`, `llm_total_latency_ms`, `tts_latency_ms`, `total_e2e_latency_ms`. Never store seconds or floats; never allow `NULL` to mean "not measured".
+- `interaction_logs` stores every latency as `integer NOT NULL` milliseconds: `stt_latency_ms`, `rag_latency_ms` (0 when RAG is disabled), `llm_ttft_ms`, `llm_total_latency_ms`, `tts_latency_ms`, `total_e2e_latency_ms`. Never store seconds or floats; never allow `NULL` to mean "not measured". Turns that could not be measured go to `discarded_turns`, with a `reason`; only there `NULL` means "not measured".
 
 ## Vectors
 

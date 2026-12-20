@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, latencyMsSchema, uuidSchema } from './common'
-import { AGENT_STATES } from './constants'
+import { AGENT_STATES, TURN_DISCARD_REASONS } from './constants'
 import { retrievedChunkRefSchema } from './knowledge'
 
 export const agentStateSchema = z.enum(AGENT_STATES)
@@ -64,6 +64,32 @@ export const interactionLogSchema = interactionLogCreateSchema.extend({
 })
 export type InteractionLog = z.infer<typeof interactionLogSchema>
 
+export const turnDiscardReasonSchema = z.enum(TURN_DISCARD_REASONS)
+export type TurnDiscardReason = z.infer<typeof turnDiscardReasonSchema>
+
+/**
+ * A turn that cannot count as a measurement, kept apart from the valid ones so the study can report
+ * how many were lost and why. Here `null` means "not measured".
+ */
+export const discardedTurnCreateSchema = z.object({
+  sessionId: uuidSchema,
+  reason: turnDiscardReasonSchema,
+  studentTranscript: z.string(),
+  agentResponse: z.string().nullable(),
+  sttLatencyMs: latencyMsSchema.nullable(),
+  ragLatencyMs: latencyMsSchema.nullable(),
+  llmTtftMs: latencyMsSchema.nullable(),
+  llmTotalLatencyMs: latencyMsSchema.nullable(),
+  ttsLatencyMs: latencyMsSchema.nullable(),
+})
+export type DiscardedTurnCreate = z.infer<typeof discardedTurnCreateSchema>
+
+export const discardedTurnSchema = discardedTurnCreateSchema.extend({
+  id: uuidSchema,
+  createdAt: isoDateTimeSchema,
+})
+export type DiscardedTurn = z.infer<typeof discardedTurnSchema>
+
 export const LATENCY_METRICS = [
   'sttLatencyMs',
   'ragLatencyMs',
@@ -90,6 +116,8 @@ export const conditionAnalyticsSchema = z.object({
   avatarEnabled: z.boolean(),
   sessionCount: z.number().int().nonnegative(),
   turnCount: z.number().int().nonnegative(),
+  /** Turns lost to the statistics below; see `TURN_DISCARD_REASONS`. */
+  discardedTurnCount: z.number().int().nonnegative(),
   /** `null` when the cell has no recorded turns yet. */
   latency: z.record(latencyMetricSchema, metricSummarySchema).nullable(),
   susScore: metricSummarySchema.nullable(),

@@ -21,7 +21,7 @@ services:
       - -c
       - >-
         mkdir -p /data/media_store &&
-        { [ -f /data/signing.key ] || python -m synapse.app.homeserver -c /config/homeserver.yaml --generate-keys; } &&
+        { { [ -f /data/signing.key ] && [ -f /data/registration_shared_secret ]; } || python -m synapse.app.homeserver -c /config/homeserver.yaml --generate-keys; } &&
         exec python -m synapse.app.homeserver -c /config/homeserver.yaml
     volumes:
       - ./synapse:/config:ro

@@ -1,4 +1,10 @@
-import { getDb, interactionLogs, tutoringSessions, userEvaluations } from '@monibot/db'
+import {
+  discardedTurns,
+  getDb,
+  interactionLogs,
+  tutoringSessions,
+  userEvaluations,
+} from '@monibot/db'
 import type { AnalyticsResponse, ConditionAnalytics, MetricSummary } from '@monibot/types'
 import { count, countDistinct, eq, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
@@ -31,7 +37,7 @@ const DESIGN_CELLS = [
 export async function getAnalytics(): Promise<AnalyticsResponse> {
   const db = getDb()
 
-  const [sessionCounts, latencyRows, evaluationRows] = await Promise.all([
+  const [sessionCounts, latencyRows, discardedCounts, evaluationRows] = await Promise.all([
     db
       .select({
         ragEnabled: tutoringSessions.ragEnabled,
@@ -59,6 +65,15 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
       .select({
         ragEnabled: tutoringSessions.ragEnabled,
         avatarEnabled: tutoringSessions.avatarEnabled,
+        discardedTurnCount: count(),
+      })
+      .from(discardedTurns)
+      .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
+      .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
+    db
+      .select({
+        ragEnabled: tutoringSessions.ragEnabled,
+        avatarEnabled: tutoringSessions.avatarEnabled,
         evaluationCount: countDistinct(userEvaluations.id),
         susScore: summarize(userEvaluations.susCalculatedScore),
         tamPerceivedUsefulness: summarize(userEvaluations.tamPerceivedUsefulness),
@@ -73,6 +88,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
     new Map(rows.map((row) => [conditionKey(row.ragEnabled, row.avatarEnabled), row]))
   const sessionsByCell = index(sessionCounts)
   const latencyByCell = index(latencyRows)
+  const discardedByCell = index(discardedCounts)
   const evaluationsByCell = index(evaluationRows)
 
   const conditions = DESIGN_CELLS.map(({ ragEnabled, avatarEnabled }): ConditionAnalytics => {
@@ -87,6 +103,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
       avatarEnabled,
       sessionCount: sessionsByCell.get(key)?.sessionCount ?? 0,
       turnCount: latency?.turnCount ?? 0,
+      discardedTurnCount: discardedByCell.get(key)?.discardedTurnCount ?? 0,
       latency: latency
         ? {
             sttLatencyMs: latency.sttLatencyMs,

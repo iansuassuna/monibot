@@ -14,14 +14,20 @@ import * as silero from '@livekit/agents-plugin-silero'
 import { createLogger } from '@monibot/logger'
 import { AGENT_DISPLAY_NAME, type AgentSource, agentDispatchMetadataSchema } from '@monibot/types'
 import { AgentStatePublisher } from './agent-state-publisher'
-import { fetchE2eeKey, fetchSession, sendAgentEvent, sendInteractionLog } from './api-client'
+import {
+  fetchE2eeKey,
+  fetchSession,
+  sendAgentEvent,
+  sendDiscardedTurn,
+  sendInteractionLog,
+} from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
 import { env, hostedLlm } from './env'
 import { startMatrixPresence } from './matrix-presence'
 import { redactSdkTranscripts } from './sdk-log-redaction'
-import { TelemetryReporter } from './telemetry-reporter'
+import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
 import { createTutorLlm } from './tutor-llm'
@@ -62,16 +68,26 @@ export default defineAgent<ProcessData>({
     await ctx.connect(sharedKeyE2eeOptions(sharedKey))
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
     const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
-    const tracker = new TurnTracker({ sessionId, ragEnabled: session.ragEnabled })
-    const reporter = new TelemetryReporter(sendInteractionLog, {
-      onDropped: (_log, error) =>
+    const onUploadFailure = {
+      onDropped: (_turn: unknown, error: TelemetryRejectedError) =>
         logger.error('Telemetry rejected by the API; turn dropped', {
           sessionId,
           status: error.status,
           error,
         }),
-      onStillPending: (_log, error) =>
+      onStillPending: (_turn: unknown, error: unknown) =>
         logger.error('Telemetry upload failed; turn kept in buffer', { sessionId, error }),
+    }
+    const reporter = new TelemetryReporter(sendInteractionLog, onUploadFailure)
+    const discardReporter = new TelemetryReporter(sendDiscardedTurn, onUploadFailure)
+    const tracker = new TurnTracker({
+      sessionId,
+      ragEnabled: session.ragEnabled,
+      onValid: (log) => reporter.report(log),
+      onDiscarded: (turn) => {
+        logger.warn('Turn discarded', { sessionId, reason: turn.reason })
+        discardReporter.report(turn)
+      },
     })
     let sources: AgentSource[] = []
     // Avatar condition: MoniBot's face is its video tile in the call.
@@ -93,9 +109,9 @@ export default defineAgent<ProcessData>({
         apiKey: 'local',
         model: env.TTS_MODEL,
       }),
-      // Locally, on a small GPU, llama3.1:8b runs mostly on the CPU, so a long prompt can take more than the
-      // SDK's default 10 s to its first token; the abort and retry then add seconds to the turn,
-      // and three in a row fail it.
+      // Locally, on a small GPU, llama3.1:8b runs mostly on the CPU, so a long prompt can take more
+      // than the SDK's default 10 s to its first token; the abort and retry then add seconds to the
+      // turn, and three in a row fail it.
       connOptions: { llmConnOptions: { timeoutMs: LLM_TIMEOUT_MS } },
       // Local: VAD end-of-turn and VAD-based interruptions (the adaptive detector is a hosted model).
       turnHandling: { turnDetection: 'vad', interruption: { mode: 'vad' } },
@@ -111,17 +127,21 @@ export default defineAgent<ProcessData>({
           tracker.onSttMetrics({ durationMs: metrics.durationMs })
           break
         case 'eou_metrics':
-          tracker.onEou({ lastSpeakingTimeMs: metrics.lastSpeakingTimeMs })
+          tracker.onEou({
+            lastSpeakingTimeMs: metrics.lastSpeakingTimeMs,
+            speechId: metrics.speechId,
+          })
           break
         case 'llm_metrics':
           tracker.onLlmMetrics({
             ttftMs: metrics.ttftMs,
             durationMs: metrics.durationMs,
             cancelled: metrics.cancelled,
+            speechId: metrics.speechId,
           })
           break
         case 'tts_metrics':
-          tracker.onTtsMetrics({ ttfbMs: metrics.ttfbMs })
+          tracker.onTtsMetrics({ ttfbMs: metrics.ttfbMs, speechId: metrics.speechId })
           break
       }
     })
@@ -146,10 +166,7 @@ export default defineAgent<ProcessData>({
       if (item.type !== 'message' || item.role !== 'assistant') return
       const agentResponse = item.textContent ?? ''
       publisher.publish({ state: 'idle', agentResponse })
-      const result = tracker.onAgentResponse(agentResponse)
-      if (!result) return
-      if (result.ok) reporter.report(result.log)
-      else logger.warn('Turn discarded', { sessionId, reason: result.reason })
+      tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
     })
 
     agentSession.on(
@@ -171,12 +188,10 @@ export default defineAgent<ProcessData>({
     })
 
     ctx.addShutdownCallback(async () => {
-      await reporter.flush()
-      if (reporter.pending > 0)
-        logger.error('Telemetry still pending at shutdown', {
-          sessionId,
-          pending: reporter.pending,
-        })
+      tracker.onSessionEnd()
+      await Promise.all([reporter.flush(), discardReporter.flush()])
+      const pending = reporter.pending + discardReporter.pending
+      if (pending > 0) logger.error('Telemetry still pending at shutdown', { sessionId, pending })
     })
 
     await agentSession.start({

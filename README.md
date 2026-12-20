@@ -38,7 +38,7 @@ The browser only talks to the web origin: Next.js proxies `/api/*` to the API, s
 
 - [Bun](https://bun.sh) 1.4+
 - Linux, with rootless Podman and a Compose provider (or Docker: set `CONTAINER_RUNTIME=docker`)
-- About 10 GB of disk for models; a GPU is optional (use speaches' `latest-cuda` tag and Ollama's GPU support)
+- About 10 GB of disk for models; an NVIDIA GPU is optional (*Speech on the GPU* below; Ollama runs on the CPU in this setup)
 
 ## Quick start
 
@@ -124,7 +124,7 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 41 HTTP checks (needs api + Postgres + Synapse; LiveKit/Ollama optional)
+bun run --cwd apps/api test:e2e                # 43 HTTP checks (needs api + Postgres + Synapse; LiveKit/Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
   bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```
@@ -149,6 +149,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
+| `SPEACHES_GPU` | — | `1` runs speech recognition and synthesis on an NVIDIA GPU: see *Speech on the GPU* below |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
 | `LOG_LEVEL` | `info` | `bun run up` always uses `info` |
 
@@ -164,6 +165,47 @@ With the three `LLM_*` variables set, new sessions and the playground use that s
 - **There is no fallback**: if the service fails, the answer fails, because switching models would mix two in one session.
 - **Data**: what students say and the retrieved course material are sent to the service. Use it for tests; a data collection needs it in the consent form and the ethics approval.
 - **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4) with a 4,096-token context. The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.
+
+### Synapse panel
+
+`bun run panel` opens a web panel (Ketesa) at http://localhost:8095 to browse Synapse's users, rooms, members and devices. It runs only on this machine, until Ctrl+C. It shows who joined, where and when, not what was said: calls are encrypted and go through LiveKit.
+
+It needs an administrator account, which each Synapse creates from inside. The command asks for a password:
+
+```bash
+podman exec -it monibot-synapse-1 register_new_matrix_user -c /config/homeserver.yaml -a -u admin http://127.0.0.1:8008
+```
+
+For the external test's Synapse, see [`docker/external/README.md`](docker/external/README.md). **An administrator can delete rooms and accounts**: the panel protects MoniBot's and the students' accounts from edits, but not their rooms.
+
+### Speech on the GPU
+
+With an NVIDIA GPU, install the package that lets containers use it, and check that it lists `nvidia.com/gpu=all`:
+
+```bash
+sudo apt install nvidia-container-toolkit
+```
+
+```bash
+nvidia-ctk cdi list
+```
+
+Then set these in `.env` and run `bun run up`:
+
+```
+SPEACHES_GPU=1
+WHISPER_MODEL=deepdml/faster-whisper-large-v3-turbo-ct2
+```
+
+Measured on 2026-12-20 on a GTX 1650 (4 GB), with six questions read by MoniBot's own voice (78 words):
+
+| Where | Whisper model | Time per question (median) | Wrong words |
+|---|---|---|---|
+| CPU | `small` (default) | 3.8 s | 7 |
+| GPU | `small` | 0.8 s | 7 |
+| GPU | `large-v3-turbo` | 1.4 s | 4 |
+
+Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models together use about 1.4 GB of the GPU. Synthetic speech is cleaner than a student's microphone, so expect more errors in calls. Without a GPU keep `small`. **This changes the measured latencies**: choose one setup before a data collection and record it in the methodology.
 
 ## Known limitations
 

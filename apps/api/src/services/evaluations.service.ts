@@ -1,4 +1,10 @@
-import { getDb, interactionLogs, tutoringSessions, userEvaluations } from '@monibot/db'
+import {
+  discardedTurns,
+  getDb,
+  interactionLogs,
+  tutoringSessions,
+  userEvaluations,
+} from '@monibot/db'
 import type { CreateUserEvaluation, UserEvaluation } from '@monibot/types'
 import { and, asc, eq } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
@@ -161,5 +167,50 @@ export const INTERACTION_EXPORT_COLUMNS = [
   'llmTotalLatencyMs',
   'ttsLatencyMs',
   'totalE2eLatencyMs',
+  'createdAt',
+] as const
+
+/** One row per turn that could not be measured, with the reason. Empty latency: not measured. */
+export async function exportDiscardedTurnRows() {
+  const rows = await getDb()
+    .select({
+      discardedTurnId: discardedTurns.id,
+      sessionId: tutoringSessions.id,
+      ragEnabled: tutoringSessions.ragEnabled,
+      avatarEnabled: tutoringSessions.avatarEnabled,
+      llmModel: tutoringSessions.llmModel,
+      callClient: tutoringSessions.callClient,
+      reason: discardedTurns.reason,
+      studentTranscript: discardedTurns.studentTranscript,
+      agentResponse: discardedTurns.agentResponse,
+      sttLatencyMs: discardedTurns.sttLatencyMs,
+      ragLatencyMs: discardedTurns.ragLatencyMs,
+      llmTtftMs: discardedTurns.llmTtftMs,
+      llmTotalLatencyMs: discardedTurns.llmTotalLatencyMs,
+      ttsLatencyMs: discardedTurns.ttsLatencyMs,
+      createdAt: discardedTurns.createdAt,
+    })
+    .from(discardedTurns)
+    .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
+    .orderBy(asc(discardedTurns.createdAt))
+
+  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }))
+}
+
+export const DISCARDED_TURN_EXPORT_COLUMNS = [
+  'discardedTurnId',
+  'sessionId',
+  'ragEnabled',
+  'avatarEnabled',
+  'llmModel',
+  'callClient',
+  'reason',
+  'studentTranscript',
+  'agentResponse',
+  'sttLatencyMs',
+  'ragLatencyMs',
+  'llmTtftMs',
+  'llmTotalLatencyMs',
+  'ttsLatencyMs',
   'createdAt',
 ] as const

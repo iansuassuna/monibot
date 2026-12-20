@@ -291,6 +291,34 @@ await check('telemetry enforces ragLatencyMs = 0 when RAG is disabled (422)', as
   return status
 })
 
+const discardedTurn = {
+  reason: 'end_of_speech_unknown',
+  studentTranscript: 'E o while?',
+  agentResponse: null,
+  sttLatencyMs: 300,
+  ragLatencyMs: 40,
+  llmTtftMs: 410,
+  llmTotalLatencyMs: 900,
+  ttsLatencyMs: null,
+}
+
+await check(
+  'discarded turns need the agent secret, a known reason and an existing session',
+  async () => {
+    const post = (body: object, secret = agentSecret) =>
+      call('/api/telemetry/discarded-turns', { headers: { 'x-agent-secret': secret }, body })
+    const wrongSecret = await post({ ...discardedTurn, sessionId: ragSessionId }, 'wrong-secret')
+    assert(wrongSecret.status === 401, `wrong secret: ${wrongSecret.status}`)
+    const unknownReason = await post({ ...discardedTurn, sessionId: ragSessionId, reason: 'other' })
+    assert(unknownReason.status === 400, `unknown reason: ${unknownReason.status}`)
+    const unknownSession = await post({ ...discardedTurn, sessionId: crypto.randomUUID() })
+    assert(unknownSession.status === 404, `unknown session: ${unknownSession.status}`)
+    const { status, text } = await post({ ...discardedTurn, sessionId: ragSessionId })
+    assert(status === 201, `status ${status}: ${text}`)
+    return status
+  }
+)
+
 await check('student submits SUS/TAM evaluation and gets the official SUS score', async () => {
   const { status, json, text } = await call('/api/evaluations', {
     cookie: student,
@@ -348,6 +376,7 @@ await check('analytics returns all four design cells with aggregates', async () 
       ragEnabled: boolean
       avatarEnabled: boolean
       turnCount: number
+      discardedTurnCount: number
       latency: Record<string, { mean: number; p50: number; p95: number; stdDev: number }> | null
       susScore: { mean: number } | null
     }[]
@@ -357,6 +386,8 @@ await check('analytics returns all four design cells with aggregates', async () 
   const audioCell = conditions.find((c) => !c.ragEnabled && !c.avatarEnabled)
   assert(ragCell?.latency && ragCell.turnCount >= 2, 'RAG cell has turns')
   assert(typeof ragCell.latency.ragLatencyMs?.p95 === 'number', 'p95 is numeric')
+  assert(ragCell.discardedTurnCount >= 1, 'RAG cell counts its discarded turn')
+  assert(audioCell?.discardedTurnCount === 0, 'audio-only cell has no discarded turn')
   assert(ragCell.susScore !== null, 'RAG cell has SUS aggregate')
   assert(audioCell?.latency?.ragLatencyMs?.mean === 0, 'audio-only cell has 0 RAG latency')
   return status
@@ -368,6 +399,28 @@ await check('student cannot read analytics (403)', async () => {
   expectEnvelopeError(json, 'FORBIDDEN')
   return status
 })
+
+await check(
+  'discarded turns are exported apart from the valid ones, unmeasured as null',
+  async () => {
+    const read = async (dataset: string) => {
+      const response = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+        cookie: researcher,
+      })
+      assert(response.status === 200, `${dataset}: ${response.status}`)
+      return dataOf<
+        { sessionId: string; studentTranscript: string; ttsLatencyMs: number | null }[]
+      >(response.json).filter((row) => row.sessionId === ragSessionId)
+    }
+    const [discarded, valid] = [await read('discarded-turns'), await read('interactions')]
+    assert(discarded.length === 1 && discarded[0]?.ttsLatencyMs === null, 'one row, null TTS')
+    assert(
+      valid.every((row) => row.studentTranscript !== discardedTurn.studentTranscript),
+      'mixed'
+    )
+    return 200
+  }
+)
 
 await check('export returns CSV evaluations and JSON interactions', async () => {
   const csv = await call('/api/evaluations/export?dataset=evaluations&format=csv', {

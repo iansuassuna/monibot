@@ -42,7 +42,11 @@ env_value() {
 # shellcheck source=hosted-llm.sh
 . "$ROOT/docker/hosted-llm.sh"
 
-compose() { "$RUNTIME" compose -f "$ROOT/docker/docker-compose.yml" --env-file "$ROOT/.env" "$@"; }
+COMPOSE_FILES=(-f "$ROOT/docker/docker-compose.yml")
+if [ "$(env_value SPEACHES_GPU 0)" = 1 ]; then
+  COMPOSE_FILES+=(-f "$ROOT/docker/docker-compose.gpu.yml")
+fi
+compose() { "$RUNTIME" compose "${COMPOSE_FILES[@]}" --env-file "$ROOT/.env" "$@"; }
 
 wait_for() {
   local seconds="$1" description="$2"; shift 2
@@ -70,6 +74,10 @@ preflight() {
   # Compose talks to Podman through its user socket, which is not enabled by default.
   if [ "$RUNTIME" = podman ]; then
     systemctl --user start podman.socket || fail "could not start podman.socket"
+  fi
+  if [ "$(env_value SPEACHES_GPU 0)" = 1 ] \
+    && ! grep -qs nvidia.com/gpu /etc/cdi/*.yaml /etc/cdi/*.json /var/run/cdi/*.yaml /var/run/cdi/*.json; then
+    fail "SPEACHES_GPU=1, but containers cannot see the GPU: install nvidia-container-toolkit (README, Speech on the GPU)"
   fi
   echo "  ok  LiveKit: $(env_value LIVEKIT_URL '')"
   if ! uses_hosted_llm && [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then

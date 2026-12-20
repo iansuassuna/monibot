@@ -1,5 +1,10 @@
-import { getDb, interactionLogs } from '@monibot/db'
-import type { InteractionLog, InteractionLogCreate } from '@monibot/types'
+import { discardedTurns, getDb, interactionLogs } from '@monibot/db'
+import type {
+  DiscardedTurn,
+  DiscardedTurnCreate,
+  InteractionLog,
+  InteractionLogCreate,
+} from '@monibot/types'
 import { HttpError } from '../lib/http-error'
 import { getSessionRow } from './sessions.service'
 
@@ -16,5 +21,13 @@ export async function recordInteraction(input: InteractionLogCreate): Promise<In
 
   const [row] = await getDb().insert(interactionLogs).values(input).returning()
   if (!row) throw new Error('Insert into interaction_logs returned no row')
+  return { ...row, createdAt: row.createdAt.toISOString() }
+}
+
+/** Persists a voice turn that could not be measured, apart from the valid ones. */
+export async function recordDiscardedTurn(input: DiscardedTurnCreate): Promise<DiscardedTurn> {
+  await getSessionRow(input.sessionId)
+  const [row] = await getDb().insert(discardedTurns).values(input).returning()
+  if (!row) throw new Error('Insert into discarded_turns returned no row')
   return { ...row, createdAt: row.createdAt.toISOString() }
 }

@@ -6,7 +6,9 @@ import { validate } from '../lib/validate'
 import { requireResearcher, requireSession } from '../middlewares/auth.middleware'
 import {
   createEvaluation,
+  DISCARDED_TURN_EXPORT_COLUMNS,
   EVALUATION_EXPORT_COLUMNS,
+  exportDiscardedTurnRows,
   exportEvaluationRows,
   exportInteractionRows,
   INTERACTION_EXPORT_COLUMNS,
@@ -24,6 +26,15 @@ export const evaluationsRoutes = new Hono()
       const rows = await exportInteractionRows()
       if (format === 'json') return c.json(success(rows), 200)
       return c.body(toCsv(rows, INTERACTION_EXPORT_COLUMNS), 200, {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="${filename}.csv"`,
+      })
+    }
+
+    if (dataset === 'discarded-turns') {
+      const rows = await exportDiscardedTurnRows()
+      if (format === 'json') return c.json(success(rows), 200)
+      return c.body(toCsv(rows, DISCARDED_TURN_EXPORT_COLUMNS), 200, {
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': `attachment; filename="${filename}.csv"`,
       })

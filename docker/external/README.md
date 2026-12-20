@@ -82,6 +82,36 @@ bash docker/external/external.sh start
 
 Enquanto o site estiver no ar, qualquer pessoa na VPN pode se cadastrar, e qualquer conta logada acessa qualquer sessão. Troque as senhas de demonstração antes. O cadastro no Synapse de teste é fechado: as contas dos alunos vêm do MoniBot.
 
+## Ver o log do MoniBot
+
+O `external.sh start` grava tudo o que mostra em `docker/data/external.log`, recriado a cada início. As falas aparecem como `[redacted]`. Para ver turnos perdidos e erros:
+
+```bash
+grep -E 'Turn discarded|Telemetry|Agent session error|unresponsive' docker/data/external.log
+```
+
+## Ver o que acontece no Synapse
+
+**Log ao vivo**, no servidor: salas criadas, entradas, saídas, logins e avisos enviados ao MoniBot.
+
+```bash
+cd ~/monibot-external && sudo docker compose logs -f --tail 50 synapse | grep -E --line-buffered 'call\.member|/join|createRoom|/leave|/kick|/login|transactions'
+```
+
+**Painel web**, na sua máquina: usuários, salas, membros e dispositivos. Crie antes uma conta de administrador, uma vez, no servidor. O comando pede uma senha; use uma forte, porque o login do Synapse é acessível pela VPN:
+
+```bash
+cd ~/monibot-external && sudo docker compose exec synapse register_new_matrix_user -c /config/homeserver.yaml -a -u admin http://127.0.0.1:8018
+```
+
+Depois, na sua máquina, com a VPN ligada:
+
+```bash
+bun run panel
+```
+
+Abra http://localhost:8095 e escolha `http://localhost:8018`. A administração do Synapse continua fechada para a VPN: o painel a alcança pelo túnel SSH.
+
 ## Desfazer (no servidor)
 
 Acrescente `-v` para apagar também as contas, as salas e o certificado:

@@ -182,8 +182,17 @@ Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não 
 
 - [x] `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` trocam o modelo das sessões novas e do playground. O modelo gravado na sessão decide o destino; sem as variáveis, tudo continua no Ollama. Testado com um serviço simulado.
 - [x] Testado com o serviço real, com e sem RAG, por texto e por voz pela VPN. Em 4 turnos, o MoniBot começou a falar em 3,6 a 5,9 s, contra 8 a 31 s nos testes com o modelo local. São poucos turnos, com perguntas diferentes: não comparam as condições.
-- [ ] Rodar o Whisper na placa de vídeo: no processador, ele toma de 56% a 73% dessa espera e erra palavras.
+- [x] Whisper e Piper na placa de vídeo, como opção (`SPEACHES_GPU=1`), porque no processador o Whisper tomava de 56% a 73% da espera. Na GTX 1650, a transcrição caiu de 3,8 s (`small`, no processador) para 1,4 s (`large-v3-turbo`), com menos erros. Medido com fala sintética.
+- [ ] Conferir o ganho numa conversa real e escolher a configuração antes da coleta.
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
+
+Migração do site, da API, do banco e dos embeddings para o servidor, em estudo. Testados em contêineres em 2026-12-20, com limites de memória e banco temporário:
+
+- [x] Imagens construídas e `test:e2e` com 43 de 43. Memória em uso: Ollama 1,2 GB (morre com limite de 1,15 GB e funciona com 1,3 GB), API 61 MB, site 45 MB, Postgres 12 MB.
+- [x] O `.dockerignore` deixava entrar nas imagens os arquivos gerados para o servidor, que têm segredos.
+- [ ] API e site na rede do host: em rede própria, não alcançam os serviços que só escutam em `127.0.0.1`.
+- [ ] A API escuta em todas as interfaces. No servidor, precisa escutar só em `127.0.0.1`.
+- [ ] Backup diário do banco, com teste de restauração.
 
 ### Etapa 4 — Scripts (de 52 para 34 comandos)
 
@@ -236,7 +245,8 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [ ] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único em `interaction_logs`; reenvio não cria outra linha (D1, T4).
 - [ ] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2).
 - [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
-- [ ] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4).
+- [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
+- [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
 - [ ] Separar `callClient` no painel e nas agregações (D5).
 - [ ] Verificar duplicatas existentes e criar a restrição única `(session_id, user_id)` em avaliações (D6).
 - [ ] Exigir a nota do avatar quando `avatarEnabled`, no formulário e na API (D7).
@@ -328,3 +338,5 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-19 | Teste externo com Synapse novo em domínio próprio, no servidor do laboratório, via túnel da Cloudflare | Aprovado; o Synapse existente do laboratório não é alterado |
 | 2026-12-19 | Teste externo só pela VPN, com HTTPS no servidor e Synapse em `matrix.` | Aprovado; substitui o túnel da Cloudflare |
 | 2026-12-20 | Modelo de linguagem na nuvem (OpenRouter) durante os testes | Aprovado; o Ollama continua como padrão e faz os embeddings |
+| 2026-12-20 | Whisper e Piper na placa de vídeo, como opção | Aprovado; sem placa, tudo continua no processador |
+| 2026-12-20 | Turnos descartados gravados no banco, com o motivo (D4) | Aprovado; `interaction_logs` não muda |

@@ -1,32 +1,48 @@
-import type { InteractionLogCreate, RetrievedChunkRef } from '@monibot/types'
-
-export type TurnResult = { ok: true; log: InteractionLogCreate } | { ok: false; reason: string }
+import type {
+  DiscardedTurnCreate,
+  InteractionLogCreate,
+  RetrievedChunkRef,
+  TurnDiscardReason,
+} from '@monibot/types'
 
 interface TurnTrackerOptions {
   sessionId: string
   ragEnabled: boolean
+  onValid: (log: InteractionLogCreate) => void
+  onDiscarded: (turn: DiscardedTurnCreate) => void
+}
+
+/** Measurements of one generated answer, identified by the SDK's speech id. */
+interface AnswerLatency {
+  llmTtftMs?: number
+  llmTotalMs?: number
+  ttsTtfbMs?: number
 }
 
 interface TurnState {
   transcript: string
   sttMs: number
-  ragMs: number
+  ragMs?: number
   chunks: RetrievedChunkRef[]
   lastSpeakingTimeMs?: number
-  llmTtftMs?: number
-  llmTotalMs?: number
-  ttsTtfbMs?: number
+  answer: AnswerLatency
   agentSpeakingAt?: number
 }
 
 /**
  * Assembles the per-turn latency telemetry from AgentSession events, which arrive in this order:
  * STT metrics → user turn completed (+ retrieval) → EOU → LLM → TTS → agent speaking → response.
- * Only the first LLM/TTS measurement of a turn counts, so later sentences never overwrite it.
+ * Only the first LLM/TTS measurement of an answer counts, so later sentences never overwrite it.
+ *
+ * When the student talks over an answer, the next turn starts before the interrupted answer is
+ * reported, so both turns stay open until then.
  */
 export class TurnTracker {
   private pendingSttMs = 0
   private turn: TurnState | null = null
+  /** The turn whose answer was playing when the current one started. */
+  private interrupted: TurnState | null = null
+  private readonly answers = new Map<string, AnswerLatency>()
 
   constructor(private readonly options: TurnTrackerOptions) {}
 
@@ -38,14 +54,12 @@ export class TurnTracker {
     this.pendingSttMs += durationMs
   }
 
-  /** Starts a turn; returns the discard result of an unfinished previous turn, if any. */
-  onUserTurnCompleted({ transcript }: { transcript: string }): TurnResult | null {
-    const superseded = this.turn
-      ? { ok: false as const, reason: 'superseded by a new user turn before the agent answered' }
-      : null
-    this.turn = { transcript, sttMs: this.pendingSttMs, ragMs: 0, chunks: [] }
+  onUserTurnCompleted({ transcript }: { transcript: string }): void {
+    this.discardInterrupted()
+    if (this.turn?.agentSpeakingAt !== undefined) this.interrupted = this.turn
+    else if (this.turn) this.discard(this.turn, 'superseded', null)
+    this.turn = { transcript, sttMs: this.pendingSttMs, chunks: [], answer: {} }
     this.pendingSttMs = 0
-    return superseded
   }
 
   onRetrieval({
@@ -60,9 +74,20 @@ export class TurnTracker {
     this.turn.chunks = chunks
   }
 
-  onEou({ lastSpeakingTimeMs }: { lastSpeakingTimeMs: number }): void {
-    if (this.turn && this.turn.lastSpeakingTimeMs === undefined)
-      this.turn.lastSpeakingTimeMs = lastSpeakingTimeMs
+  /** The current turn gets no answer; an interrupted one may still be reported. */
+  onRetrievalFailed(): void {
+    if (this.turn) this.discard(this.turn, 'retrieval_failed', null)
+    this.turn = null
+  }
+
+  /** `speechId` is the answer to this turn, possibly one already generated preemptively. */
+  onEou({ lastSpeakingTimeMs, speechId }: { lastSpeakingTimeMs: number; speechId?: string }): void {
+    if (!this.turn || this.turn.lastSpeakingTimeMs !== undefined) return
+    this.turn.lastSpeakingTimeMs = lastSpeakingTimeMs
+    if (speechId === undefined) return
+    this.turn.answer = this.answers.get(speechId) ?? {}
+    this.answers.clear()
+    this.answers.set(speechId, this.turn.answer)
   }
 
   /** Cancelled requests (e.g. preemptive generation) report a negative TTFT and are ignored. */
@@ -70,60 +95,111 @@ export class TurnTracker {
     ttftMs,
     durationMs,
     cancelled,
+    speechId,
   }: {
     ttftMs: number
     durationMs: number
     cancelled: boolean
+    speechId?: string
   }): void {
     if (cancelled || ttftMs < 0) return
-    if (this.turn && this.turn.llmTtftMs === undefined) {
-      this.turn.llmTtftMs = ttftMs
-      this.turn.llmTotalMs = durationMs
-    }
+    const answer = this.answerOf(speechId)
+    if (!answer || answer.llmTtftMs !== undefined) return
+    answer.llmTtftMs = ttftMs
+    answer.llmTotalMs = durationMs
   }
 
-  onTtsMetrics({ ttfbMs }: { ttfbMs: number }): void {
-    if (this.turn && this.turn.ttsTtfbMs === undefined) this.turn.ttsTtfbMs = ttfbMs
+  onTtsMetrics({ ttfbMs, speechId }: { ttfbMs: number; speechId?: string }): void {
+    const answer = this.answerOf(speechId)
+    if (answer) answer.ttsTtfbMs ??= ttfbMs
   }
 
   /** Wall-clock ms when the first agent audio frame was played out to LiveKit. */
   onAgentSpeaking(atMs: number): void {
-    if (this.turn && this.turn.agentSpeakingAt === undefined) this.turn.agentSpeakingAt = atMs
+    // The next answer is playing: an interrupted one not reported by now never will be.
+    this.discardInterrupted()
+    if (this.turn) this.turn.agentSpeakingAt ??= atMs
   }
 
-  /** Closes the turn. `null` means the response was not an answer to a user turn (e.g. the greeting). */
-  onAgentResponse(agentResponse: string): TurnResult | null {
-    const turn = this.turn
-    if (!turn) return null
-    this.turn = null
-
-    const missing = [
-      turn.llmTtftMs === undefined && 'llmTtftMs',
-      turn.ttsTtfbMs === undefined && 'ttsLatencyMs',
-      turn.agentSpeakingAt === undefined && 'agent speaking time',
-    ].filter(Boolean)
-    if (missing.length > 0)
-      return { ok: false, reason: `incomplete turn, missing ${missing.join(', ')}` }
-    if (!turn.lastSpeakingTimeMs)
-      return { ok: false, reason: 'end of speech was not detected by VAD' }
-
-    const e2e = (turn.agentSpeakingAt ?? 0) - turn.lastSpeakingTimeMs
-    if (e2e < 0) return { ok: false, reason: `negative end-to-end latency (${e2e} ms)` }
-
-    return {
-      ok: true,
-      log: {
-        sessionId: this.options.sessionId,
-        studentTranscript: turn.transcript,
-        agentResponse,
-        retrievedChunks: this.options.ragEnabled ? turn.chunks : [],
-        sttLatencyMs: Math.round(turn.sttMs),
-        ragLatencyMs: this.options.ragEnabled ? Math.round(turn.ragMs) : 0,
-        llmTtftMs: Math.round(turn.llmTtftMs ?? 0),
-        llmTotalLatencyMs: Math.round(turn.llmTotalMs ?? 0),
-        ttsLatencyMs: Math.round(turn.ttsTtfbMs ?? 0),
-        totalE2eLatencyMs: Math.round(e2e),
-      },
+  /** Closes the turn it answers, if any: the greeting answers none. */
+  onAgentResponse(text: string, { interrupted }: { interrupted: boolean }): void {
+    if (interrupted && this.interrupted) {
+      this.close(this.interrupted, text)
+      this.interrupted = null
+      return
     }
+    if (this.turn) this.close(this.turn, text)
+    this.turn = null
+  }
+
+  onSessionEnd(): void {
+    for (const turn of [this.interrupted, this.turn])
+      if (turn) this.discard(turn, 'session_ended', null)
+    this.interrupted = null
+    this.turn = null
+  }
+
+  /** Without an id, a measurement belongs to the current turn. */
+  private answerOf(speechId: string | undefined): AnswerLatency | undefined {
+    if (speechId === undefined) return this.turn?.answer
+    const answer = this.answers.get(speechId) ?? {}
+    this.answers.set(speechId, answer)
+    return answer
+  }
+
+  private discardInterrupted(): void {
+    if (this.interrupted) this.discard(this.interrupted, 'superseded', null)
+    this.interrupted = null
+  }
+
+  private close(turn: TurnState, agentResponse: string): void {
+    const { agentSpeakingAt, lastSpeakingTimeMs } = turn
+    const { llmTtftMs, llmTotalMs, ttsTtfbMs } = turn.answer
+    if (
+      llmTtftMs === undefined ||
+      llmTotalMs === undefined ||
+      ttsTtfbMs === undefined ||
+      agentSpeakingAt === undefined
+    ) {
+      this.discard(turn, 'incomplete_measurements', agentResponse)
+      return
+    }
+    if (!lastSpeakingTimeMs) {
+      this.discard(turn, 'end_of_speech_unknown', agentResponse)
+      return
+    }
+    const e2e = agentSpeakingAt - lastSpeakingTimeMs
+    if (e2e < 0) {
+      this.discard(turn, 'negative_latency', agentResponse)
+      return
+    }
+
+    this.options.onValid({
+      sessionId: this.options.sessionId,
+      studentTranscript: turn.transcript,
+      agentResponse,
+      retrievedChunks: this.options.ragEnabled ? turn.chunks : [],
+      sttLatencyMs: Math.round(turn.sttMs),
+      ragLatencyMs: this.options.ragEnabled ? Math.round(turn.ragMs ?? 0) : 0,
+      llmTtftMs: Math.round(llmTtftMs),
+      llmTotalLatencyMs: Math.round(llmTotalMs),
+      ttsLatencyMs: Math.round(ttsTtfbMs),
+      totalE2eLatencyMs: Math.round(e2e),
+    })
+  }
+
+  private discard(turn: TurnState, reason: TurnDiscardReason, agentResponse: string | null): void {
+    const measured = (ms: number | undefined) => (ms === undefined ? null : Math.round(ms))
+    this.options.onDiscarded({
+      sessionId: this.options.sessionId,
+      reason,
+      studentTranscript: turn.transcript,
+      agentResponse,
+      sttLatencyMs: measured(turn.sttMs),
+      ragLatencyMs: this.options.ragEnabled ? measured(turn.ragMs) : 0,
+      llmTtftMs: measured(turn.answer.llmTtftMs),
+      llmTotalLatencyMs: measured(turn.answer.llmTotalMs),
+      ttsLatencyMs: measured(turn.answer.ttsTtfbMs),
+    })
   }
 }

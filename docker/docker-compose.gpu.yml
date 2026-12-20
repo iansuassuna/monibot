@@ -1,0 +1,11 @@
+# Added by monibot.sh when SPEACHES_GPU=1: speech recognition and synthesis on an NVIDIA GPU.
+# Needs the NVIDIA driver and `nvidia-container-toolkit`, which describes the GPU to containers (CDI).
+services:
+  speaches:
+    # The `latest-cuda` build of the same release as the CPU one in docker-compose.yml.
+    image: ghcr.io/speaches-ai/speaches@sha256:6ec12ebf890a17e0d4b242a8ba9e0eb1fb836e60e8a3c857aea9838d541579ac
+    devices: ["nvidia.com/gpu=all"]
+    environment:
+      # On a GTX 1650, Whisper small runs 2.6 times as fast as in its own 16-bit floats, with the
+      # same errors.
+      WHISPER__COMPUTE_TYPE: int8_float32

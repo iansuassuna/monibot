@@ -2,6 +2,7 @@ import {
   CALL_CLIENTS,
   DEFAULT_LLM_MODEL,
   type RetrievedChunkRef,
+  TURN_DISCARD_REASONS,
   TUTORING_SESSION_STATUSES,
 } from '@monibot/types'
 import {
@@ -22,6 +23,8 @@ export const tutoringSessionStatusEnum = pgEnum(
 )
 
 export const callClientEnum = pgEnum('call_client', CALL_CLIENTS)
+
+export const turnDiscardReasonEnum = pgEnum('turn_discard_reason', TURN_DISCARD_REASONS)
 
 export const tutoringSessions = pgTable(
   'tutoring_sessions',
@@ -75,7 +78,32 @@ export const interactionLogs = pgTable(
   (table) => [index('interaction_logs_session_id_idx').on(table.sessionId, table.createdAt)]
 )
 
+/**
+ * Voice turns that could not be measured, with the reason. Apart from `interaction_logs`, whose
+ * latencies are never null: here `null` means "not measured".
+ */
+export const discardedTurns = pgTable(
+  'discarded_turns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    reason: turnDiscardReasonEnum('reason').notNull(),
+    studentTranscript: text('student_transcript').notNull(),
+    agentResponse: text('agent_response'),
+    sttLatencyMs: integer('stt_latency_ms'),
+    ragLatencyMs: integer('rag_latency_ms'),
+    llmTtftMs: integer('llm_ttft_ms'),
+    llmTotalLatencyMs: integer('llm_total_latency_ms'),
+    ttsLatencyMs: integer('tts_latency_ms'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('discarded_turns_session_id_idx').on(table.sessionId, table.createdAt)]
+)
+
 export type TutoringSessionRow = typeof tutoringSessions.$inferSelect
 export type NewTutoringSessionRow = typeof tutoringSessions.$inferInsert
 export type InteractionLogRow = typeof interactionLogs.$inferSelect
 export type NewInteractionLogRow = typeof interactionLogs.$inferInsert
+export type DiscardedTurnRow = typeof discardedTurns.$inferSelect

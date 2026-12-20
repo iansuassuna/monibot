@@ -20,9 +20,12 @@ const noDelay = [0, 0] as const
 describe('TelemetryReporter', () => {
   test('sends turns in order', async () => {
     const sent: string[] = []
-    const reporter = new TelemetryReporter(async (l) => void sent.push(l.studentTranscript), {
-      retryDelaysMs: noDelay,
-    })
+    const reporter = new TelemetryReporter(
+      async (l: InteractionLogCreate) => void sent.push(l.studentTranscript),
+      {
+        retryDelaysMs: noDelay,
+      }
+    )
     reporter.report(log(1))
     reporter.report(log(2))
     await reporter.flush()
@@ -34,7 +37,7 @@ describe('TelemetryReporter', () => {
     const sent: string[] = []
     const dropped: string[] = []
     const reporter = new TelemetryReporter(
-      async (l) => {
+      async (l: InteractionLogCreate) => {
         if (l.studentTranscript === 'pergunta 1') throw new TelemetryRejectedError(400, 'invalid')
         sent.push(l.studentTranscript)
       },
@@ -52,7 +55,7 @@ describe('TelemetryReporter', () => {
     let up = false
     const sent: string[] = []
     const reporter = new TelemetryReporter(
-      async (l) => {
+      async (l: InteractionLogCreate) => {
         if (!up) throw new Error('ECONNREFUSED')
         sent.push(l.studentTranscript)
       },
@@ -70,7 +73,7 @@ describe('TelemetryReporter', () => {
   test('concurrent flushes never send the same turn twice', async () => {
     const sent: string[] = []
     const reporter = new TelemetryReporter(
-      async (l) => {
+      async (l: InteractionLogCreate) => {
         await new Promise((r) => setTimeout(r, 5))
         sent.push(l.studentTranscript)
       },
