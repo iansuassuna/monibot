@@ -9,20 +9,22 @@ uses_hosted_llm() { [ -n "$(llm_setting LLM_BASE_URL)$(llm_setting LLM_API_KEY)$
 
 # One-token question: proves the address, the key, its credit and the model name.
 check_hosted_llm() {
-  local url key model status
+  local url key model effort status
   url="$(llm_setting LLM_BASE_URL)"; key="$(llm_setting LLM_API_KEY)"; model="$(llm_setting LLM_MODEL)"
+  effort="$(llm_setting LLM_REASONING_EFFORT)"
   [ -n "$url" ] && [ -n "$key" ] && [ -n "$model" ] \
     || fail "set LLM_BASE_URL, LLM_API_KEY and LLM_MODEL together in .env, or none of them"
   # The key goes through stdin: command arguments are visible to other users.
   status="$(printf 'header = "Authorization: Bearer %s"\n' "$key" \
     | curl -sS -m 60 -K - -o /dev/null -w '%{http_code}' "${url%/}/chat/completions" \
       -H 'content-type: application/json' \
-      -d "{\"model\":\"$model\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}")" \
+      -d "{\"model\":\"$model\",\"max_tokens\":1,${effort:+\"reasoning_effort\":\"$effort\",}\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}]}")" \
     || fail "cannot reach the hosted LLM at $url"
   case "$status" in
     200) echo "  ok  hosted LLM $model" ;;
     401) fail "the hosted LLM refused the key (401): check LLM_API_KEY" ;;
     402) fail "the hosted LLM has no credit left for this key (402)" ;;
+    429) fail "the hosted LLM is over its request limit (429): free models have a daily one" ;;
     *) fail "the hosted LLM answered $status: check LLM_BASE_URL and LLM_MODEL ($model)" ;;
   esac
 }

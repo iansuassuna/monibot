@@ -31,6 +31,15 @@ describe('hosted LLM settings', () => {
     ])
   })
 
+  test('leave the reasoning effort out when it is empty and refuse an unknown one', () => {
+    expect(
+      hostedLlmEnvSchema.parse({ ...complete, LLM_REASONING_EFFORT: '' })?.reasoningEffort
+    ).toBeUndefined()
+    expect(hostedLlmEnvSchema.safeParse({ ...complete, LLM_REASONING_EFFORT: 'off' }).success).toBe(
+      false
+    )
+  })
+
   test('drop the trailing slash, so paths can be appended', () => {
     expect(hostedLlmEnvSchema.parse(complete)?.baseUrl).toBe('https://llm.example/api/v1')
   })

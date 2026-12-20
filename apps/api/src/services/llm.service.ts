@@ -20,7 +20,12 @@ async function hostedChat(hosted: HostedLlm, messages: readonly ChatMessage[]): 
     response = await fetch(`${hosted.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${hosted.apiKey}` },
-      body: JSON.stringify({ model: hosted.model, messages, temperature: TUTOR_TEMPERATURE }),
+      body: JSON.stringify({
+        model: hosted.model,
+        messages,
+        temperature: TUTOR_TEMPERATURE,
+        reasoning_effort: hosted.reasoningEffort,
+      }),
       signal: AbortSignal.timeout(HOSTED_TIMEOUT_MS),
     })
     body = await response.json().catch(() => undefined)
