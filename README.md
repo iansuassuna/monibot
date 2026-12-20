@@ -1,8 +1,12 @@
 # MoniBot
 
-Intelligent virtual teaching assistant for synchronous tutoring in **Fundamentos de Programação**. MoniBot joins a LiveKit (or MatrixRTC / Element Call) room as a voice participant, answers students' questions with a local speech → RAG → LLM → speech pipeline, and records per-turn latency and SUS/TAM questionnaires for a 2 × 2 experiment: **RAG on/off × avatar on/off**.
+Intelligent virtual teaching assistant for synchronous tutoring in **Fundamentos de Programação**. MoniBot joins an Element Call (MatrixRTC) call as a voice participant, answers students' questions with a speech → RAG → LLM → speech pipeline, and records per-turn latency and SUS/TAM questionnaires for a 2 × 2 experiment: **RAG on/off × avatar on/off**.
 
-Everything runs locally: PostgreSQL + pgvector, Ollama, faster-whisper and Piper (via [speaches](https://github.com/speaches-ai/speaches)), LiveKit, and optionally Synapse + Element Call.
+By default everything runs on one machine: PostgreSQL + pgvector, Ollama, faster-whisper and Piper (via [speaches](https://github.com/speaches-ai/speaches)), LiveKit, Synapse and Element Call. Three parts can change through `.env`:
+
+- **The LLM** can be a hosted service, for machines that cannot run it (*Hosted LLM* below).
+- **Speech recognition and synthesis** can run on an NVIDIA GPU (*Speech on the GPU* below).
+- **Calls from other computers** go through a test server on a VPN and LiveKit Cloud (*Tests from other computers* below).
 
 ## Architecture
 
@@ -12,17 +16,18 @@ apps/web           Next.js — knowledge studio + RAG playground, sessions, the 
 apps/api           Bun + Hono — typed RPC (AppType), RAG ingestion/retrieval, LiveKit agent dispatch,
                    Matrix application service (session call rooms, students' Matrix accounts and call credentials,
                    MoniBot's MatrixRTC presence), live agent events over SSE, telemetry, analytics, CSV/JSON export
-apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → Ollama → Piper, shared-key E2EE,
+apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → LLM (Ollama or hosted) → Piper, shared-key E2EE,
                    avatar video track, agent state (sent through the API), telemetry
 packages/db        Drizzle schema (auth, knowledge, sessions, evaluations), pgvector HNSW, migrations
 packages/types     Zod contracts shared by every app, plus the pedagogical prompts
 packages/auth      Better Auth (email + password, student/researcher roles)
 packages/logger    Structured logger
-docker/            docker-compose.yml (every container), monibot.sh (`bun run up` / `down`), Dockerfile, synapse/
-                   (homeserver + appservice), element-call/, external/ (tests from other networks)
+docker/            docker-compose.yml (every container) and its GPU variant, monibot.sh (`bun run up` / `down`),
+                   synapse-panel.sh (`bun run panel`), Dockerfile, synapse/ (homeserver + appservice),
+                   element-call/, external/ (tests from other computers)
 ```
 
-### How a tutoring call works (Matrix session)
+### How a tutoring call works
 
 1. The researcher creates a session: the API creates its Matrix room as `@monibot` and a call password.
 2. The student opens the room in the web app and clicks *Entrar na monitoria*: the API gives the page the student's own Matrix account (`@aluno-…`, created on first use), a login on the session's fixed device and the call password.
@@ -53,6 +58,7 @@ bun run up                      # everything, ready to use; the first run downlo
 | `bun run up` | Starts the containers, applies migrations, warms the models, runs web, API and agent worker, checks that the whole chain answers, and follows the log (`docker/data/apps.log`). Ctrl+C stops the apps only |
 | `bun run dev` | Web, API and agent worker with logs in the terminal, for coding; the containers must be running |
 | `bun run down` | Stops and removes the containers; the data stays in their volumes |
+| `bun run panel` | Opens a web panel to browse Synapse (*Synapse panel* below) |
 
 Open http://localhost:3000 and sign up. Accounts start as **students**; promote a researcher with:
 
@@ -82,6 +88,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 | synapse-tls | 8448 | Synapse's federation API over TLS, with a local CA |
 | lk-jwt-service | 8080 | LiveKit tokens for Element Call |
 | element-call | 8090 | MatrixRTC client |
+| panel | 8095 | only with `bun run panel` |
 
 ## Running a session
 
@@ -89,7 +96,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 2. **Researcher** → *Sessões*: create a session and choose the condition (RAG on/off, avatar on/off). The API creates the session's own Matrix call room (invite-only, encrypted with a generated call password).
 3. **Student**: open the session from the home page, click *Entrar na monitoria*, join the call and talk. The page embeds **Element Call** as a widget: the student gets their own Matrix account and the call starts audio-only; MoniBot appears as a call member (its avatar, in the avatar condition, is its video tile). The agent greets, listens, searches the material (RAG condition), thinks, and answers; the side panel shows the transcript and the sources.
 4. **Student** → after leaving the room: the SUS/TAM questionnaire.
-5. **Researcher** → *Métricas*: latency per pipeline stage (mean, p50, p95), SUS and TAM per condition; export CSV/JSON.
+5. **Researcher** → *Métricas*: latency per pipeline stage (mean, p50, p95), SUS and TAM per condition, with the number of valid and discarded turns; export evaluations, interactions and discarded turns as CSV (interactions also as JSON).
 
 ### Through Matrix / Element Call
 
@@ -100,6 +107,16 @@ Each session gets its own room, created by the API as `@monibot` (room v11, invi
 Once the student joins, Synapse forwards their `call.member` event (MSC4143) to the API, which finds the LiveKit room they are connected to and dispatches the agent there as `@monibot:localhost:MONIBOT`. The API then publishes MoniBot's own MatrixRTC membership, which is what makes Element Call show it; if the worker dies, Synapse withdraws it about 30 s later (MSC4140 delayed leave).
 
 Every session records its call client (`call_client`: `element_call` or `livekit_web`) for the methodology — see the footer.
+
+### Tests from other computers
+
+Browsers only allow the microphone on a secure page, so other people cannot join through this machine's address. [`docker/external/README.md`](docker/external/README.md) (in Portuguese) sets up a test Synapse, Element Call and HTTPS on a server reachable through a VPN. The site, the API, the worker, the database and the models stay on this machine, behind an SSH tunnel, and audio and video go through LiveKit Cloud. With that in place:
+
+```bash
+bash docker/external/external.sh start
+```
+
+It applies pending migrations and writes its log to `docker/data/external.log`. Open the address it prints: `localhost` does not work in this mode. **Do not use it with real student data yet**: anyone on the VPN can sign up, and any signed-in account can open any session.
 
 ### Presenting
 
@@ -114,7 +131,8 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 ## Experimental design notes
 
 - The two conditions differ **only** by one system message: the retrieved course material, placed right before the student's question (`packages/types/src/prompts.ts`). The playground uses the same structure.
-- Telemetry per turn (ms): `sttLatencyMs`, `ragLatencyMs` (0 without RAG), `llmTtftMs`, `llmTotalLatencyMs`, `ttsLatencyMs`, `totalE2eLatencyMs` (student stops speaking → first agent audio). Incomplete turns are discarded with a logged reason, never stored with invented values.
+- Telemetry per turn (ms): `sttLatencyMs`, `ragLatencyMs` (0 without RAG), `llmTtftMs`, `llmTotalLatencyMs`, `ttsLatencyMs`, `totalE2eLatencyMs` (student stops speaking → first agent audio). Incomplete turns never count as valid or get invented values: they go to `discarded_turns` with the reason and whatever was measured.
+- **Interruptions**: when the student talks over an answer, that turn still counts, with the part of the answer that was played. Before 2026-12-20 each interruption lost two turns, so earlier data under-represents them.
 - **Keep models resident** (`OLLAMA_KEEP_ALIVE=-1`, `WHISPER__TTL=-1`): a cold model load adds seconds to the first turn and would confound the comparison. Consider a warm-up turn before each session.
 - Embeddings use `nomic-embed-text-v2-moe` (multilingual, 768-d): the English-centric v1 misranked Portuguese questions in testing. Changing the embedding model requires re-indexing every document.
 - `RETRIEVAL_DEFAULT_MIN_SCORE` is 0.35, calibrated on a small sample. Re-tune it on the real course material.
@@ -148,6 +166,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `MATRIX_PUBLIC_URL` / `ELEMENT_CALL_URL` | `MATRIX_HOMESERVER_URL` / `http://127.0.0.1:8090` | Synapse and Element Call as reached by students' browsers (the call credentials carry them) |
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
+| `LLM_REASONING_EFFORT` | — | `none` turns off the reasoning step of hosted models that have one |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
 | `SPEACHES_GPU` | — | `1` runs speech recognition and synthesis on an NVIDIA GPU: see *Speech on the GPU* below |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
@@ -205,31 +224,31 @@ Measured on 2026-12-20 on a GTX 1650 (4 GB), with six questions read by MoniBot'
 | GPU | `small` | 0.8 s | 7 |
 | GPU | `large-v3-turbo` | 1.4 s | 4 |
 
-Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models together use about 1.4 GB of the GPU. Synthetic speech is cleaner than a student's microphone, so expect more errors in calls. Without a GPU keep `small`. **This changes the measured latencies**: choose one setup before a data collection and record it in the methodology.
+Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models together use about 1.4 GB of the GPU. Synthetic speech is cleaner than a student's microphone, so expect more errors in calls. In real calls with `large-v3-turbo` on the GPU and a hosted LLM, recognition took about 1.0–1.1 s and the whole response 2.7–3.6 s. Without a GPU keep `small`. **This changes the measured latencies**: choose one setup before a data collection and record it in the methodology.
 
 ## Known limitations
 
 - **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from `lk-jwt-service`. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
 
-- **Element Call** is verified locally (Element Call v0.28.0, Synapse 1.163.0, the pinned `lk-jwt-service` build, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS instead of the local Caddy CA.
+- **Element Call** is verified locally (Element Call v0.28.0, Synapse 1.163.0, the pinned `lk-jwt-service` build, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS instead of the local Caddy CA, as `docker/external` does for tests.
 - **E2EE**: only Element Call's shared-key mode is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) would need MoniBot to run a full Matrix crypto device. A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
 - **Sessions from before Matrix became mandatory** (`livekit_web`, or linked to a call started elsewhere) keep their data and can still be evaluated and ended, but no longer joined.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
-- **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A smaller model, a shorter history or capped answers would help (not applied yet).
+- **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A hosted LLM avoids this (*Hosted LLM* above); a smaller model, a shorter history or capped answers would also help (not applied).
 - **Element Call widget host**: encrypted to-device messages are not supported (Element Call logs an error; unused with a shared key) and sticky events (MSC4354) are refused, as Synapse 1.163 does not have them.
-- **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is `interaction_logs`.
+- **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is in `interaction_logs` and `discarded_turns`.
 - **Coqui TTS** is not wired in; Piper (through speaches) is the TTS engine.
 - On rootless Podman, `localhost` can resolve to `::1` where published ports may not answer; use `127.0.0.1` in scripts if a request hangs.
 
 ## Credentials
 
-  Account   │           Email            │  Password  │
+Demo accounts of the development database. A new database does not have them: sign up and promote the researcher (*Quick start* above). Change these passwords before opening the site to other people.
 
-│ Researcher│ pesquisador@monibot.local  │ monibot123 │
-
-│ Student   │ aluno@monibot.local        │ monibot123 │
-
-│ Student 2 │ aluno2@monibot.com            │ monibot123 │
+| Account | Email | Password |
+|---|---|---|
+| Researcher | pesquisador@monibot.local | monibot123 |
+| Student | aluno@monibot.local | monibot123 |
+| Student 2 | aluno2@monibot.com | monibot123 |
 
 ---
 
