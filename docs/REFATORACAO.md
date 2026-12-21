@@ -1,6 +1,6 @@
 # Refatoração do MoniBot
 
-> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa`
+> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-20
 >
 > Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
 
@@ -66,6 +66,8 @@ A variante com sala LiveKit direta, sem Matrix, saiu na etapa 5.
 
 Um turno por chamada, em banco separado e nesta máquina: fim da fala até o primeiro áudio entre 8 e 18 s, com o LLM como maior parcela. Serve para detectar quebras, não como medida do estudo.
 
+**Em 2026-12-20:** 134 testes unitários (types 9, API 79, worker 41, web 5) e `test:e2e` com 43 de 43. Em conversas reais pela VPN, com o LLM na nuvem e o Whisper `large-v3-turbo` na placa de vídeo, a transcrição levou de 1,0 a 1,1 s e a resposta completa de 2,7 a 3,6 s.
+
 ## 3. O que preservar
 
 - As duas condições RAG diferem **apenas** pela mensagem de sistema com o material recuperado.
@@ -123,7 +125,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | ID | Pri. | Problema | Onde |
 |---|---|---|---|
 | T1 | P1 | **Resolvido.** Não havia CI; as verificações dependiam de execução manual | [`ci.yml`](../.github/workflows/ci.yml) |
-| T2 | P1 | Ollama e speaches usam a tag `latest`, o que prejudica a reprodutibilidade das latências | [`docker-compose.yml:46`](../docker/docker-compose.yml) |
+| T2 | P1 | **Resolvido na etapa 4.** Ollama e speaches usavam a tag `latest`, o que prejudicava a reprodutibilidade das latências | [`docker-compose.yml:46`](../docker/docker-compose.yml) |
 | T3 | P2 | `POST /sessions/matrix-webhook` só é usado pela suíte e2e; o Synapse usa `/api/matrix` | [`sessions.routes.ts:57`](../apps/api/src/routes/sessions.routes.ts) |
 | T4 | P2 | Sem uso: `condition` e `participantName` em `room-store`; `agentDispatched` é sempre `true`; `turnId` nunca é enviado | [`room-store.ts`](../apps/web/src/stores/room-store.ts), [`telemetry.ts`](../packages/types/src/telemetry.ts) |
 | T5 | P2 | **Resolvido.** Arquivos indevidos no Git: `Websrc.zip` (cópia do `src` do primeiro commit) e `voice-report.json` (relatório antigo da suíte HTTP) | `apps/web`, `apps/api` |
@@ -183,7 +185,8 @@ Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não 
 - [x] `LLM_BASE_URL`, `LLM_API_KEY` e `LLM_MODEL` trocam o modelo das sessões novas e do playground. O modelo gravado na sessão decide o destino; sem as variáveis, tudo continua no Ollama. Testado com um serviço simulado.
 - [x] Testado com o serviço real, com e sem RAG, por texto e por voz pela VPN. Em 4 turnos, o MoniBot começou a falar em 3,6 a 5,9 s, contra 8 a 31 s nos testes com o modelo local. São poucos turnos, com perguntas diferentes: não comparam as condições.
 - [x] Whisper e Piper na placa de vídeo, como opção (`SPEACHES_GPU=1`), porque no processador o Whisper tomava de 56% a 73% da espera. Na GTX 1650, a transcrição caiu de 3,8 s (`small`, no processador) para 1,4 s (`large-v3-turbo`), com menos erros. Medido com fala sintética.
-- [ ] Conferir o ganho numa conversa real e escolher a configuração antes da coleta.
+- [x] Conferir o ganho numa conversa real: transcrição de 1,0 a 1,1 s e resposta completa de 2,7 a 3,6 s, com o LLM na nuvem.
+- [ ] Escolher a configuração do Whisper antes da coleta.
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
 Migração do site, da API, do banco e dos embeddings para o servidor, em estudo. Testados em contêineres em 2026-12-20, com limites de memória e banco temporário:
@@ -202,7 +205,7 @@ Migração do site, da API, do banco e dos embeddings para o servidor, em estudo
 - [x] O Synapse usa a rede do host: trocar de rede não interrompe mais os avisos à API.
 - [x] O certificado local é reemitido a cada início; vencido, ele fazia as chamadas falharem com 401.
 - [x] Versões de Ollama e speaches fixadas (T2).
-- [ ] A variante com os apps em contêineres (`--profile apps`) não foi testada.
+- [ ] A variante com os apps em contêineres (`--profile apps`) foi testada só em parte, em 2026-12-20: site e API passam no `test:e2e` com a rede do host, mas não em rede própria. O worker em contêiner não foi testado.
 
 ### Etapa 5 — Fluxo único com Matrix
 
@@ -234,7 +237,7 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 #### Fase 0 — Rede de segurança (P)
 
 - [x] Criar o CI com typecheck, Biome, testes, checagem de migração pendente, build e `test:e2e` com Postgres (T1). O teste de voz continua local.
-- [ ] Mudar `LOG_LEVEL` para `info` no `.env.example` (S3).
+- [x] Mudar `LOG_LEVEL` para `info` no `.env.example` (S3).
 - [x] Remover `Websrc.zip` e `voice-report.json` do Git e ignorar relatórios (T5).
 - [x] Fixar as versões de Ollama e speaches (T2).
 
@@ -317,7 +320,15 @@ Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidi
 | Criptografia | Chaves por participante no modo embutido | Senha compartilhada, porque o agente não troca chaves por Olm |
 | Agente | Não previsto | Próprio: a API recebe o `call.member`, chama o agente e publica a presença dele |
 
-Funciona enquanto as versões ficarem fixadas. Atualizar o Synapse (1.167 em diante) ou o `lk-jwt-service` (depois da 0.10) exige migrar para o fluxo novo. A senha compartilhada e a presença do agente continuam nossas em qualquer versão.
+Funciona enquanto as versões ficarem fixadas. A senha compartilhada e a presença do agente continuam nossas em qualquer versão.
+
+Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.167.1, Element Call 0.30.2, `lk-jwt-service` 0.11.0):
+
+- **O que obriga a migrar:** o `lk-jwt-service` 0.11 só roda como application service e removeu o `LIVEKIT_FULL_ACCESS_HOMESERVERS`. O Synapse sozinho não obriga: o 1.167 serve os endpoints novos só quando nenhum application service os atende, e o `/sfu/get` direto continua com o `lk-jwt-service` 0.10. A nossa imagem fixada é de 2026-10-13, data da 0.9.0. A 0.10.1 corrige uma falha de segurança (RUSTSEC-2026-0650), e a 0.10 passa a negar por padrão que o participante altere os próprios metadados.
+- **O que quebra no nosso código:** a API reconhece a entrada do aluno pelo foco `type: 'livekit'` ([`sessions.ts`](../packages/types/src/sessions.ts), [`matrix.service.ts`](../apps/api/src/services/matrix.service.ts)) e publica a presença do agente nesse formato ([`matrix-rtc.ts`](../apps/api/src/lib/matrix-rtc.ts)). O Synapse 1.165 tornou `livekit` obsoleto em favor de `m.livekit`, e o Element Call aceita `m.livekit` desde a 0.29. Se a presença passar para sticky events, a API deixa de receber a entrada como evento de estado. O `widget-driver` recusa sticky events de propósito.
+- **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
+- **Risco no teste externo:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. O LiveKit Cloud está na internet e o servidor só é acessível pela VPN, então o webhook pode não chegar. Precisa ser confirmado antes.
+- **Recomendação:** não migrar agora. Nada obriga enquanto as versões ficarem fixadas, a migração mexe nas mesmas peças da etapa 7 e da ida para o servidor, e trocar o cliente de chamada no meio dos testes mistura dois fluxos nos dados. Fazer junto com a etapa 7, depois da decisão sobre o servidor, e antes da coleta, para que toda a coleta use um só fluxo. Até lá, só atualizar o `lk-jwt-service` para a 0.10.1, que corrige a falha de segurança e mantém o fluxo atual, depois de repetir os testes.
 
 - [ ] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
 - [ ] Planejar a migração com a etapa 7 e com a ida para o servidor: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele e sticky events.
