@@ -12,6 +12,8 @@ export interface CreateAuthOptions {
   secret: string
   baseURL: string
   trustedOrigins: string[]
+  /** See `AUTH_CLIENT_IP_HEADER` in `authEnvSchema`. */
+  clientIpHeader?: string
 }
 
 /**
@@ -19,7 +21,13 @@ export interface CreateAuthOptions {
  * `apps/web` server code. Both must use the same secret and database so sessions are valid
  * across the two processes.
  */
-export function createAuth({ db, secret, baseURL, trustedOrigins }: CreateAuthOptions) {
+export function createAuth({
+  db,
+  secret,
+  baseURL,
+  trustedOrigins,
+  clientIpHeader,
+}: CreateAuthOptions) {
   return betterAuth({
     secret,
     baseURL,
@@ -56,6 +64,7 @@ export function createAuth({ db, secret, baseURL, trustedOrigins }: CreateAuthOp
     },
     advanced: {
       database: { generateId: () => crypto.randomUUID() },
+      ...(clientIpHeader && { ipAddress: { ipAddressHeaders: [clientIpHeader] } }),
     },
     logger: {
       log: (level, message, ...args) => {
@@ -75,7 +84,10 @@ export type AuthUser = AuthSession['user']
 
 let defaultAuth: Auth | undefined
 
-/** Process-wide auth instance configured from `BETTER_AUTH_*`, `WEB_ORIGIN`, and `DATABASE_URL`. */
+/**
+ * Process-wide auth instance configured from `BETTER_AUTH_*`, `WEB_ORIGIN`, `AUTH_CLIENT_IP_HEADER`,
+ * and `DATABASE_URL`.
+ */
 export function getAuth(): Auth {
   if (!defaultAuth) {
     const env: AuthEnv = authEnvSchema.parse(process.env)
@@ -84,6 +96,7 @@ export function getAuth(): Auth {
       secret: env.BETTER_AUTH_SECRET,
       baseURL: env.BETTER_AUTH_URL,
       trustedOrigins: [env.WEB_ORIGIN],
+      clientIpHeader: env.AUTH_CLIENT_IP_HEADER,
     })
   }
   return defaultAuth
