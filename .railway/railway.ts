@@ -91,6 +91,9 @@ export default defineRailway(() => {
       MONIBOT_API_URL: `${privateUrl('api', 3001)}/api/matrix`,
       MATRIX_AS_TOKEN: from('api', 'MATRIX_AS_TOKEN'),
       MATRIX_WEBHOOK_SECRET: from('api', 'MATRIX_WEBHOOK_SECRET'),
+      LK_JWT_URL: privateUrl('lk-jwt-service', 8080),
+      LIVEKIT_AS_TOKEN: from('lk-jwt-service', 'LIVEKIT_AS_TOKEN'),
+      LIVEKIT_HS_TOKEN: from('lk-jwt-service', 'LIVEKIT_HS_TOKEN'),
     },
     volumeMounts: { '/data': synapseData },
   })
@@ -107,7 +110,11 @@ export default defineRailway(() => {
       LIVEKIT_URL: livekit.LIVEKIT_URL,
       LIVEKIT_KEY: livekit.LIVEKIT_API_KEY,
       LIVEKIT_SECRET: livekit.LIVEKIT_API_SECRET,
+      // An application service of this homeserver only, so it checks that each caller is in the room.
       LIVEKIT_FULL_ACCESS_HOMESERVERS: publicDomain('synapse'),
+      LIVEKIT_HS_SERVER_NAME: publicDomain('synapse'),
+      LIVEKIT_AS_TOKEN: generated,
+      LIVEKIT_HS_TOKEN: generated,
       // No LiveKit webhook reports who left; without this check, a closed tab would stay in the
       // call for up to an hour.
       LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS: '30',

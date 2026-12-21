@@ -122,6 +122,10 @@ services:
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?set MATRIX_AS_TOKEN in .env}
       MATRIX_WEBHOOK_SECRET: ${MATRIX_WEBHOOK_SECRET}
       MONIBOT_API_URL: http://127.0.0.1:3001/api/matrix
+      MATRIX_SERVER_NAME: localhost
+      LK_JWT_URL: http://127.0.0.1:8080
+      LIVEKIT_AS_TOKEN: ${LIVEKIT_AS_TOKEN:?set LIVEKIT_AS_TOKEN in .env}
+      LIVEKIT_HS_TOKEN: ${LIVEKIT_HS_TOKEN:?set LIVEKIT_HS_TOKEN in .env}
     volumes:
       - ./synapse:/config:ro,z
       - synapse-data:/data
@@ -164,11 +168,16 @@ services:
       LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-${LIVEKIT_URL:-ws://localhost:7880}}
       LIVEKIT_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      # As an application service of this homeserver, and of no other, it checks that each caller is
+      # in the room.
       LIVEKIT_FULL_ACCESS_HOMESERVERS: localhost
+      LIVEKIT_HS_SERVER_NAME: localhost
+      LIVEKIT_AS_TOKEN: ${LIVEKIT_AS_TOKEN}
+      LIVEKIT_HS_TOKEN: ${LIVEKIT_HS_TOKEN}
       # Element Call hands it the student's leave, sent when they drop off LiveKit. No webhook tells
       # it so: without this check, a closed tab would stay in the call for up to an hour.
       LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS: "30"
-      # `localhost` has no .well-known to find Synapse by, and the leave is sent through it.
+      # `localhost` has no .well-known to find Synapse by: membership checks and leaves go there.
       LIVEKIT_CS_API_URL_OVERRIDES: localhost=http://127.0.0.1:8008
       SSL_CERT_FILE: /trust/ca.pem
     volumes: [synapse-tls-trust:/trust:ro]

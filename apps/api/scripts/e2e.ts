@@ -6,10 +6,12 @@
  * Env: API_BASE_URL (default http://localhost:$API_PORT), AGENT_SECRET, MATRIX_WEBHOOK_SECRET,
  * DATABASE_URL, WEB_ORIGIN, E2E_REPORT_PATH (optional JSON report path), MATRIX_BOT_USER_ID
  * (default @monibot:localhost), MATRIX_AS_TOKEN and MATRIX_HOMESERVER_URL (default
- * http://127.0.0.1:8008), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
+ * http://127.0.0.1:8008), LK_JWT_URL (default http://127.0.0.1:8080), and AUTH_SIGN_UP_CODE when the
+ * API requires an invitation code.
  *
- * Ollama and LiveKit may be offline: the endpoints that need them must then fail with
- * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path.
+ * Ollama and LiveKit may be offline: the API endpoints that need them must then fail with
+ * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call token checks do
+ * need LiveKit, where lk-jwt-service creates the room.
  */
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
 import { createDb, tutoringSessions, users } from '@monibot/db'
@@ -700,11 +702,13 @@ await check(
 )
 
 const homeserverUrl = process.env.MATRIX_HOMESERVER_URL ?? 'http://127.0.0.1:8008'
+const lkJwtUrl = process.env.LK_JWT_URL ?? 'http://127.0.0.1:8080'
 const asToken = required('MATRIX_AS_TOKEN')
 let callSessionId = ''
 let callRoomId = ''
 let callKey = ''
 let issuedAccessToken = ''
+let callMember = { userId: '', deviceId: '' }
 
 /** Room state as the appservice bot, to check what the API created. */
 async function botRoomState(roomId: string) {
@@ -781,6 +785,7 @@ await check('a student gets a working Matrix login for the call room, never cach
   const credentials = dataOf<{
     userId: string
     accessToken: string
+    deviceId: string
     roomId: string
     callPassword: string
   }>(json)
@@ -789,8 +794,70 @@ await check('a student gets a working Matrix login for the call room, never cach
   assert(credentials.callPassword === callKey, 'student and agent share the call key')
   assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
   issuedAccessToken = credentials.accessToken
+  callMember = { userId: credentials.userId, deviceId: credentials.deviceId }
   return status
 })
+
+/** The student's own Matrix API call, as Element Call makes it. */
+function asStudent(path: string, body: unknown) {
+  return fetch(new URL(path, homeserverUrl), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${issuedAccessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+/** Asks lk-jwt-service for a LiveKit token directly, with the student's Matrix OpenID token. */
+async function directCallToken(roomId: string) {
+  const openId = await asStudent(
+    `/_matrix/client/v3/user/${encodeURIComponent(callMember.userId)}/openid/request_token`,
+    {}
+  )
+  assert(openId.status === 200, `OpenID token status ${openId.status}`)
+  return fetch(new URL('/sfu/get', lkJwtUrl), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      room: roomId,
+      openid_token: await openId.json(),
+      device_id: callMember.deviceId,
+    }),
+  })
+}
+
+/** Asks for the same token through Synapse, which forwards the request to lk-jwt-service. */
+function homeserverCallToken(roomId: string, livekitUrl: string) {
+  return asStudent('/_matrix/client/unstable/io.element.msc4195/rtc/livekit/get_token', {
+    server_name: botUserId.slice(botUserId.indexOf(':') + 1),
+    url: livekitUrl,
+    room_id: roomId,
+    slot_id: 'm.call#ROOM',
+    member_id: `${callMember.userId}:${callMember.deviceId}`,
+  })
+}
+
+await check(
+  'only members of the call room get a LiveKit token (direct and via Synapse)',
+  async () => {
+    const direct = await directCallToken(callRoomId)
+    assert(direct.status === 200, `member, direct: status ${direct.status}`)
+    const { url } = (await direct.json()) as { url: string }
+    const proxied = await homeserverCallToken(callRoomId, url)
+    assert(proxied.status === 200, `member, via Synapse: status ${proxied.status}`)
+
+    const { json } = await call(`/api/sessions/${audioOnlySessionId}`, { cookie: researcher })
+    const otherRoomId = dataOf<{ matrixRoomId: string }>(json).matrixRoomId
+    assert(otherRoomId && otherRoomId !== callRoomId, 'another session with its own room')
+    const directOutsider = await directCallToken(otherRoomId)
+    assert(directOutsider.status === 403, `outsider, direct: status ${directOutsider.status}`)
+    const proxiedOutsider = await homeserverCallToken(otherRoomId, url)
+    assert(
+      proxiedOutsider.status === 403,
+      `outsider, via Synapse: status ${proxiedOutsider.status}`
+    )
+    return directOutsider.status
+  }
+)
 
 await check('ending a session closes the call room the API created', async () => {
   const { status } = await call(`/api/sessions/${callSessionId}/end`, {
