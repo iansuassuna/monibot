@@ -38,7 +38,7 @@ services:
 
   lk-jwt-service:
     # Issues LiveKit Cloud tokens to this homeserver's users from their Matrix OpenID token.
-    image: ghcr.io/element-hq/lk-jwt-service@sha256:2c985ab98de8da3b101c09fb597404dcb2723bb984b1ee20a430a8bb4f6a51a9
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.1@sha256:52f52d95aa999f225dc38bd69ac521a73cda7379388b9f80acba5961fa6e94c9
     env_file: lk-jwt.env
     # It checks each caller with Synapse over HTTPS; this skips DNS servers that drop private IPs.
     extra_hosts: ["${MATRIX_HOST:?run external.sh render}:host-gateway"]

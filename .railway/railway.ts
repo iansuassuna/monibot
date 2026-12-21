@@ -98,7 +98,7 @@ export default defineRailway(() => {
   const lkJwtService = service('lk-jwt-service', {
     ...placement,
     source: image(
-      'ghcr.io/element-hq/lk-jwt-service@sha256:2c985ab98de8da3b101c09fb597404dcb2723bb984b1ee20a430a8bb4f6a51a9'
+      'ghcr.io/element-hq/lk-jwt-service:0.10.1@sha256:52f52d95aa999f225dc38bd69ac521a73cda7379388b9f80acba5961fa6e94c9'
     ),
     healthcheck: '/healthz',
     env: {
@@ -108,6 +108,9 @@ export default defineRailway(() => {
       LIVEKIT_KEY: livekit.LIVEKIT_API_KEY,
       LIVEKIT_SECRET: livekit.LIVEKIT_API_SECRET,
       LIVEKIT_FULL_ACCESS_HOMESERVERS: publicDomain('synapse'),
+      // No LiveKit webhook reports who left; without this check, a closed tab would stay in the
+      // call for up to an hour.
+      LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS: '30',
     },
   })
 
