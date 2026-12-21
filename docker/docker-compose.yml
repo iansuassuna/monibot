@@ -155,8 +155,7 @@ services:
 
   lk-jwt-service:
     # Issues LiveKit tokens to Element Call users from their Matrix OpenID token (MSC4195).
-    # Rust build tested with Element Call v0.28.0 (newer than the 0.4.4 tag): pinned by digest.
-    image: ghcr.io/element-hq/lk-jwt-service@sha256:2c985ab98de8da3b101c09fb597404dcb2723bb984b1ee20a430a8bb4f6a51a9
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.1@sha256:52f52d95aa999f225dc38bd69ac521a73cda7379388b9f80acba5961fa6e94c9
     depends_on:
       synapse-tls: { condition: service_healthy }
     environment:
@@ -166,6 +165,11 @@ services:
       LIVEKIT_KEY: ${LIVEKIT_API_KEY:-devkey}
       LIVEKIT_SECRET: ${LIVEKIT_API_SECRET:-secret}
       LIVEKIT_FULL_ACCESS_HOMESERVERS: localhost
+      # Element Call hands it the student's leave, sent when they drop off LiveKit. No webhook tells
+      # it so: without this check, a closed tab would stay in the call for up to an hour.
+      LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS: "30"
+      # `localhost` has no .well-known to find Synapse by, and the leave is sent through it.
+      LIVEKIT_CS_API_URL_OVERRIDES: localhost=http://127.0.0.1:8008
       SSL_CERT_FILE: /trust/ca.pem
     volumes: [synapse-tls-trust:/trust:ro]
     network_mode: host

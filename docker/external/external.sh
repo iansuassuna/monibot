@@ -80,6 +80,7 @@ LIVEKIT_URL=$livekit
 LIVEKIT_KEY=$(secret LIVEKIT_API_KEY)
 LIVEKIT_SECRET=$(secret LIVEKIT_API_SECRET)
 LIVEKIT_FULL_ACCESS_HOMESERVERS=$matrix
+LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30
 ENV
   echo "Server files written to docker/external/out/ (they contain secrets: never commit or share them)"
 }
