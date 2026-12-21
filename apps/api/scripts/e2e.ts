@@ -623,7 +623,7 @@ await check(
 )
 
 await check(
-  'matrix webhook dispatches the agent into the call’s LiveKit room (or 503 if LiveKit is down)',
+  'matrix webhook accepts a focus with only the SFU address and does not trust livekit_alias',
   async () => {
     const event = memberEvent(matrixRoomId)
     const { status, json } = await call('/api/sessions/matrix-webhook', {
@@ -632,15 +632,30 @@ await check(
         ...event,
         content: {
           ...event.content,
+          focus_active: undefined,
           foci_preferred: [
-            {
-              type: 'livekit',
-              livekit_service_url: 'https://lk-jwt.monibot.test',
-              livekit_alias: `e2e-call-${crypto.randomUUID().slice(0, 8)}`,
-            },
+            { type: 'livekit', url: 'wss://sfu.monibot.test', livekit_alias: matrixRoomId },
           ],
         },
       },
+    })
+    if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
+    else {
+      const result = dataOf<{ action: string; reason?: string }>(json)
+      assert(result.action === 'ignored', `action ${result.action}`)
+      assert(result.reason === 'Call member is not connected to LiveKit', `reason ${result.reason}`)
+    }
+    return status
+  }
+)
+
+await check(
+  'matrix webhook dispatches the agent for a member without identity (or 503 if LiveKit is down)',
+  async () => {
+    const event = memberEvent(matrixRoomId)
+    const { status, json } = await call('/api/sessions/matrix-webhook', {
+      headers: { authorization: `Bearer ${matrixSecret}` },
+      body: { ...event, content: { ...event.content, device_id: undefined } },
     })
     if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
     else assert(dataOf<{ action: string }>(json).action === 'dispatched', 'action dispatched')

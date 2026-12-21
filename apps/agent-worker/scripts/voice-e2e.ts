@@ -171,7 +171,6 @@ async function joinCall(): Promise<CallJoin> {
         membershipID: `${credentials.userId}:${credentials.deviceId}`,
         expires: 4 * 60 * 60 * 1000,
         created_ts: Date.now(),
-        // No livekit_alias: Element Call v0.28 (multi_sfu) lets lk-jwt-service name the room.
         foci_preferred: [{ type: 'livekit', livekit_service_url: lkJwtUrl }],
         focus_active: { type: 'livekit', focus_selection: 'multi_sfu' },
         'm.call.intent': 'audio',
@@ -185,7 +184,8 @@ async function joinCall(): Promise<CallJoin> {
 
 const call = await joinCall()
 const { samples, rate } = await synthesizeQuestion()
-const frameSize = rate / 100
+// Some Piper voices are 22 050 Hz, where 10 ms is not a whole number of samples.
+const frameSize = Math.floor(rate / 100)
 
 const events: AgentStateEvent[] = []
 function recordEvent(json: string) {

@@ -56,12 +56,23 @@ export const listTutoringSessionsQuerySchema = z.object({
 })
 export type ListTutoringSessionsQuery = z.infer<typeof listTutoringSessionsQuerySchema>
 
-/** MSC4195 LiveKit focus advertised in a MatrixRTC membership. */
-export const livekitFocusSchema = z.looseObject({
-  type: z.literal('livekit'),
-  livekit_service_url: z.string(),
-  livekit_alias: z.string().optional(),
-})
+/** `m.livekit` is the stable name (MSC4195); Element Call still writes `livekit` in state events. */
+export const LIVEKIT_FOCUS_TYPES = ['livekit', 'm.livekit'] as const
+
+/**
+ * LiveKit focus advertised in a MatrixRTC membership (MSC4195). Members who get their token from
+ * lk-jwt-service itself send `livekit_service_url`; those who ask the homeserver send `url`, the
+ * SFU's address.
+ */
+export const livekitFocusSchema = z
+  .looseObject({
+    type: z.enum(LIVEKIT_FOCUS_TYPES),
+    livekit_service_url: z.string().min(1).optional(),
+    url: z.string().min(1).optional(),
+  })
+  .refine((focus) => focus.livekit_service_url !== undefined || focus.url !== undefined, {
+    error: 'A LiveKit focus needs livekit_service_url or url',
+  })
 export type LivekitFocus = z.infer<typeof livekitFocusSchema>
 
 /** One entry of `GET /_matrix/client/v3/rooms/{roomId}/state` (Matrix client-server API). */
@@ -89,7 +100,7 @@ export const matrixCallMemberEventSchema = z.object({
     application: z.string().optional(),
     call_id: z.string().optional(),
     device_id: z.string().optional(),
-    /** LiveKit participant identity the member connects with (Element Call, `multi_sfu`). */
+    /** Id of this membership; the member's LiveKit identity is this value or a hash of it. */
     membershipID: z.string().optional(),
     focus_active: z.looseObject({ type: z.string() }).optional(),
     foci_preferred: z

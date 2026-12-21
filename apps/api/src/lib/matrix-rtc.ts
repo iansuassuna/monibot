@@ -13,9 +13,31 @@ const MEMBERSHIP_EXPIRES_MS = 4 * 60 * 60 * 1000
 
 export const AGENT_CALL_MEMBER_EVENT_TYPE = 'org.matrix.msc3401.call.member'
 
-/** LiveKit identity of the agent in a Matrix call; it is also its MatrixRTC `membershipID`. */
-export function agentLivekitIdentity(botUserId: string): string {
+/** MatrixRTC `membershipID` of the agent, in the format Element Call uses for its own members. */
+export function agentMembershipId(botUserId: string): string {
   return `${botUserId}:${AGENT_MATRIX_DEVICE_ID}`
+}
+
+/**
+ * LiveKit identity (MSC4195) of a member whose token came through the homeserver. Element Call and
+ * lk-jwt-service derive the same value from the membership.
+ */
+export function hashedLivekitIdentity(userId: string, membershipId: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([userId, membershipId]))
+    .digest('base64')
+    .replace(/=+$/, '')
+}
+
+/**
+ * LiveKit identity the agent joins with. Its membership copies `focus`, and Element Call only shows
+ * a participant whose identity follows from that focus: the plain `<user>:<device>` when it has a
+ * `livekit_service_url` (also understood by clients that do not know `url`), the hash otherwise.
+ */
+export function agentLivekitIdentity(botUserId: string, focus: LivekitFocus | undefined): string {
+  const membershipId = agentMembershipId(botUserId)
+  if (!focus || focus.livekit_service_url) return membershipId
+  return hashedLivekitIdentity(botUserId, membershipId)
 }
 
 /** State key of the agent's membership, in the format Element Call uses for its own members. */
@@ -46,7 +68,7 @@ export function agentMembership({ userId, focus, createdTs }: AgentMembershipInp
       call_id: '',
       scope: 'm.room',
       device_id: AGENT_MATRIX_DEVICE_ID,
-      membershipID: agentLivekitIdentity(userId),
+      membershipID: agentMembershipId(userId),
       expires: MEMBERSHIP_EXPIRES_MS,
       created_ts: createdTs,
       foci_preferred: [focus],
@@ -54,6 +76,16 @@ export function agentMembership({ userId, focus, createdTs }: AgentMembershipInp
       'm.call.intent': 'audio',
     },
   }
+}
+
+/** First LiveKit focus of a membership's `foci_preferred`. */
+export function livekitFocusOf(foci: unknown): LivekitFocus | undefined {
+  if (!Array.isArray(foci)) return undefined
+  for (const focus of foci) {
+    const parsed = livekitFocusSchema.safeParse(focus)
+    if (parsed.success) return parsed.data
+  }
+  return undefined
 }
 
 /**
@@ -66,25 +98,22 @@ export function callFocusFromRoomState(
 ): LivekitFocus | undefined {
   for (const event of state) {
     if (!CALL_MEMBER_EVENT_TYPES.has(event.type) || event.sender === botUserId) continue
-    const foci = event.content.foci_preferred
-    if (!Array.isArray(foci)) continue
-    for (const focus of foci) {
-      const parsed = livekitFocusSchema.safeParse(focus)
-      if (parsed.success) return parsed.data
-    }
+    const focus = livekitFocusOf(event.content.foci_preferred)
+    if (focus) return focus
   }
   return undefined
 }
 
 /**
- * LiveKit participant identity a MatrixRTC member connects with: Element Call publishes it as
- * `membershipID`; older memberships imply `<user id>:<device id>`. Null when neither is present.
+ * LiveKit identities a MatrixRTC member may connect with: its membership id (`membershipID`, or
+ * `<user id>:<device id>` in older memberships) when lk-jwt-service gave the token, and the hash of
+ * it when the homeserver did. Empty when the membership names neither.
  */
-export function livekitIdentityOf(event: MatrixCallMemberEvent): string | null {
+export function livekitIdentitiesOf(event: MatrixCallMemberEvent): string[] {
   const { membershipID, device_id: deviceId } = event.content
-  if (membershipID) return membershipID
-  if (deviceId) return `${event.sender}:${deviceId}`
-  return null
+  const membershipId = membershipID || (deviceId ? `${event.sender}:${deviceId}` : undefined)
+  if (!membershipId) return []
+  return [membershipId, hashedLivekitIdentity(event.sender, membershipId)]
 }
 
 /**

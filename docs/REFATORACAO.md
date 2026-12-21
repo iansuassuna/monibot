@@ -363,13 +363,21 @@ Funciona enquanto as versões ficarem fixadas. A senha compartilhada e a presen�
 Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.167.1, Element Call 0.30.2, `lk-jwt-service` 0.11.0):
 
 - **O que obriga a migrar:** o `lk-jwt-service` 0.11 só roda como application service e removeu o `LIVEKIT_FULL_ACCESS_HOMESERVERS`. O Synapse sozinho não obriga: o 1.167 serve os endpoints novos só quando nenhum application service os atende, e o `/sfu/get` direto continua com o `lk-jwt-service` 0.10. Desde 2026-12-21 usamos a 0.10.1 nos três ambientes, com o fluxo atual. Ela corrige uma falha de segurança (RUSTSEC-2026-0650), e a 0.10 passa a negar por padrão que o participante altere os próprios metadados.
-- **O que quebra no nosso código:** a API reconhece a entrada do aluno pelo foco `type: 'livekit'` ([`sessions.ts`](../packages/types/src/sessions.ts), [`matrix.service.ts`](../apps/api/src/services/matrix.service.ts)) e publica a presença do agente nesse formato ([`matrix-rtc.ts`](../apps/api/src/lib/matrix-rtc.ts)). O Synapse 1.165 tornou `livekit` obsoleto em favor de `m.livekit`, e o Element Call aceita `m.livekit` desde a 0.29. Se a presença passar para sticky events, a API deixa de receber a entrada como evento de estado. O `widget-driver` recusa sticky events de propósito.
+- **O que quebrava no nosso código, resolvido em 2026-12-21:** a API aceita os dois fluxos ([`matrix-rtc.ts`](../apps/api/src/lib/matrix-rtc.ts), [`sessions.ts`](../packages/types/src/sessions.ts)). No fluxo novo o foco traz `url` no lugar de `livekit_service_url`, e a identidade no LiveKit passa a ser um hash do `membershipID`: a API procura o aluno pelas duas formas, e o agente entra com a que o foco do aluno pede. O `livekit_alias` deixou de ser usado: desde a 0.28.1 o Element Call o preenche com o ID da sala Matrix, que não é o nome da sala do LiveKit.
+- **Sticky events não são obrigatórios:** o modo `compatibility`, padrão na 0.30.2, mantém o `call.member`. No `matrix_2_0` a identidade do aluno muda a cada entrada, e o agente ficaria surdo na volta. O `widget-driver` continua a recusá-los.
 - **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
 - **Webhook do LiveKit:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. No Railway o `lk-jwt-service` está na internet e o webhook do LiveKit Cloud chega. O risco volta na ida para o laboratório, onde o servidor só é acessível pela VPN.
-- **Recomendação (revista em 2026-12-21):** não migrar agora. Nada obriga enquanto as versões ficarem fixadas, e trocar o cliente de chamada no meio dos testes mistura dois fluxos nos dados. Fazer junto com a etapa 7 e antes da coleta, para que toda a coleta use um só fluxo. Com o Railway, a migração deixa de depender da decisão sobre o servidor do laboratório. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
+- **Situação (2026-12-21):** migração em andamento, em PRs pequenos, com o fluxo atual em uso até a virada. Tudo antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
 
-- [ ] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
-- [ ] Planejar a migração com a etapa 7: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele e sticky events.
+- [x] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
+- [x] Planejar a migração com a etapa 7: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele.
+- [x] `lk-jwt-service` 0.10.1 e consulta periódica ao LiveKit.
+- [x] API aceita os dois fluxos.
+- [ ] Synapse 1.167.1, ainda no fluxo atual.
+- [ ] `lk-jwt-service` 0.11 como application service, `matrix_rtc.transports` e webhook.
+- [ ] Element Call 0.30.2 e `matrix-js-sdk` 45.4.0, ainda no fluxo atual.
+- [ ] Virada: o `widget-driver` pede transporte, token e saída ao Synapse.
+- [ ] Limpeza do fluxo antigo.
 - [ ] Avaliar o *Embedded Package* no lugar do *Full Package*.
 - [ ] Repetir `test:voice-e2e` e o teste externo depois de cada atualização.
 
