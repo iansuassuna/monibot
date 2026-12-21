@@ -67,7 +67,17 @@ export default defineRailway(() => {
     build: dockerfile('docker/railway/speaches/Dockerfile'),
     healthcheck: '/health',
     // The image defaults to debug, and these logs stay with Railway.
-    env: { PORT: '8000', LOG_LEVEL: 'info', WHISPER__TTL: '-1', WHISPER_MODEL, TTS_MODEL },
+    env: {
+      PORT: '8000',
+      LOG_LEVEL: 'info',
+      WHISPER__TTL: '-1',
+      // The model's float16 does not run on these CPUs, and the fallback to float32 is slower.
+      WHISPER__COMPUTE_TYPE: 'int8',
+      // faster-whisper uses 4 threads by default, well below this service's CPU limit.
+      WHISPER__CPU_THREADS: '8',
+      WHISPER_MODEL,
+      TTS_MODEL,
+    },
   })
 
   const synapse = service('synapse', {
