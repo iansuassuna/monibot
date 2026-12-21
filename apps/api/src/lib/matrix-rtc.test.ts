@@ -3,14 +3,17 @@ import type { LivekitFocus, MatrixCallMemberEvent } from '@monibot/types'
 import {
   agentLivekitIdentity,
   agentMembership,
+  agentMembershipId,
   agentMembershipStateKey,
   callFocusFromRoomState,
   callMembershipStateKey,
   callRoomCreation,
+  hashedLivekitIdentity,
   isReplayedMembership,
   isSessionDevice,
   LIVE_MEMBERSHIP_MAX_AGE_MS,
-  livekitIdentityOf,
+  livekitFocusOf,
+  livekitIdentitiesOf,
   membersToRemove,
   pendingMembershipLeaves,
   pollUntil,
@@ -32,30 +35,40 @@ const event = (
   content,
 })
 
-describe('livekitIdentityOf', () => {
-  test('uses the membershipID Element Call publishes (multi_sfu), even if it differs from sender:device', () => {
-    const identity = livekitIdentityOf(
+// Computed with matrix-js-sdk's computeRtcIdentityRaw, not with this code.
+const STUDENT_HASH = 'TaSZ61lARM0mbp4ALEINoCaCrCs5lnZHEeSP0WOLtjU'
+const BOT_HASH = 'Rry1ojzjgj/S5+9QXcMuKUa490PBL2DaaFfBad0noKU'
+
+describe('hashedLivekitIdentity', () => {
+  test('matches Element Call byte for byte, or the student is never found in LiveKit', () => {
+    expect(hashedLivekitIdentity('@aluno:localhost', '@aluno:localhost:DEVICE')).toBe(STUDENT_HASH)
+    expect(hashedLivekitIdentity('@monibot:localhost', '@monibot:localhost:MONIBOT')).toBe(BOT_HASH)
+  })
+})
+
+describe('livekitIdentitiesOf', () => {
+  test('finds a member whichever way they got their token: from lk-jwt-service or the homeserver', () => {
+    expect(
+      livekitIdentitiesOf(event({ device_id: 'DEVICE', membershipID: '@aluno:localhost:DEVICE' }))
+    ).toEqual(['@aluno:localhost:DEVICE', STUDENT_HASH])
+  })
+
+  test('uses the published membershipID, even if it differs from sender:device', () => {
+    const [plain] = livekitIdentitiesOf(
       event({ device_id: 'DEVICE', membershipID: '@aluno:localhost:OTHER' })
     )
-    expect(identity).toBe('@aluno:localhost:OTHER')
+    expect(plain).toBe('@aluno:localhost:OTHER')
   })
 
-  test('falls back to sender:device_id for memberships without membershipID', () => {
-    expect(livekitIdentityOf(event({ device_id: 'ABCDEF' }))).toBe('@aluno:localhost:ABCDEF')
+  test('falls back to sender:device_id without a membershipID, or with an empty one', () => {
+    const expected = ['@aluno:localhost:DEVICE', STUDENT_HASH]
+    expect(livekitIdentitiesOf(event({ device_id: 'DEVICE' }))).toEqual(expected)
+    expect(livekitIdentitiesOf(event({ device_id: 'DEVICE', membershipID: '' }))).toEqual(expected)
   })
 
-  test('treats an empty membershipID as absent', () => {
-    expect(livekitIdentityOf(event({ device_id: 'ABCDEF', membershipID: '' }))).toBe(
-      '@aluno:localhost:ABCDEF'
-    )
-  })
-
-  test('returns null when no identity can be derived, instead of guessing', () => {
-    expect(livekitIdentityOf(event({ application: 'm.call' }))).toBeNull()
-  })
-
-  test('returns null for a leave (empty content)', () => {
-    expect(livekitIdentityOf(event({}))).toBeNull()
+  test('is empty when no identity can be derived, instead of guessing', () => {
+    expect(livekitIdentitiesOf(event({ application: 'm.call' }))).toEqual([])
+    expect(livekitIdentitiesOf(event({}))).toEqual([])
   })
 })
 
@@ -103,12 +116,52 @@ describe('pollUntil', () => {
 
 const BOT = '@monibot:localhost'
 const FOCUS: LivekitFocus = { type: 'livekit', livekit_service_url: 'http://127.0.0.1:8080' }
+const HOMESERVER_FOCUS: LivekitFocus = { type: 'livekit', url: 'ws://127.0.0.1:7880' }
+
+describe('agentLivekitIdentity', () => {
+  test('is the plain id when members advertise lk-jwt-service', () => {
+    expect(agentLivekitIdentity(BOT, FOCUS)).toBe('@monibot:localhost:MONIBOT')
+  })
+
+  test('is the hash when members only advertise the SFU, or Element Call hides the agent', () => {
+    expect(agentLivekitIdentity(BOT, HOMESERVER_FOCUS)).toBe(BOT_HASH)
+  })
+
+  test('stays plain when a focus has both addresses, which every client accepts', () => {
+    expect(agentLivekitIdentity(BOT, { ...FOCUS, ...HOMESERVER_FOCUS })).toBe(
+      '@monibot:localhost:MONIBOT'
+    )
+  })
+
+  test('is plain when the membership has no usable focus', () => {
+    expect(agentLivekitIdentity(BOT, undefined)).toBe('@monibot:localhost:MONIBOT')
+  })
+})
+
+describe('livekitFocusOf', () => {
+  test('accepts the SFU address alone and the stable type name', () => {
+    expect(livekitFocusOf([HOMESERVER_FOCUS])).toEqual(HOMESERVER_FOCUS)
+    expect(livekitFocusOf([{ type: 'm.livekit', url: 'ws://sfu' }])?.url).toBe('ws://sfu')
+  })
+
+  test('rejects a LiveKit focus with no address: the agent could not copy it', () => {
+    expect(livekitFocusOf([{ type: 'livekit' }])).toBeUndefined()
+    expect(livekitFocusOf([{ type: 'livekit', url: '' }])).toBeUndefined()
+  })
+
+  test('survives a malformed foci_preferred from another client', () => {
+    expect(livekitFocusOf('livekit')).toBeUndefined()
+    expect(livekitFocusOf([null, 3, FOCUS])).toEqual(FOCUS)
+  })
+})
 
 describe('agentMembership', () => {
-  test('membershipID is exactly the LiveKit identity, or Element Call hides the agent tile', () => {
-    const { content } = agentMembership({ userId: BOT, focus: FOCUS, createdTs: 1 })
-    expect(content.membershipID).toBe(agentLivekitIdentity(BOT))
-    expect(agentLivekitIdentity(BOT)).toBe('@monibot:localhost:MONIBOT')
+  test('keeps the plain membershipID in both flows: clients derive the hash from it', () => {
+    for (const focus of [FOCUS, HOMESERVER_FOCUS]) {
+      const { content } = agentMembership({ userId: BOT, focus, createdTs: 1 })
+      expect(content.membershipID).toBe('@monibot:localhost:MONIBOT')
+    }
+    expect(agentMembershipId(BOT)).toBe('@monibot:localhost:MONIBOT')
   })
 
   test('uses the state key format Element Call uses for its own members', () => {

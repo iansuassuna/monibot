@@ -3,13 +3,14 @@ import type { MatrixCallCredentials } from '@monibot/types'
 import { env } from '../env'
 import { HttpError } from '../lib/http-error'
 import {
+  agentLivekitIdentity,
+  callFocusFromRoomState,
   roomCreatedBy,
   sessionDeviceId,
   sessionDeviceName,
   studentMatrixLocalpart,
 } from '../lib/matrix-rtc'
 import { ensureAgentDispatched } from './livekit.service'
-import { AGENT_IDENTITY } from './matrix.service'
 import {
   ensureDisplayName,
   getRoomState,
@@ -46,7 +47,8 @@ export async function issueCallCredentials(
     throw new HttpError(409, 'CONFLICT', 'Tutoring session has no Matrix call room')
   }
   const roomId = row.matrixRoomId
-  if (!roomCreatedBy(await getRoomState(roomId), env.MATRIX_BOT_USER_ID)) {
+  const roomState = await getRoomState(roomId)
+  if (!roomCreatedBy(roomState, env.MATRIX_BOT_USER_ID)) {
     throw new HttpError(409, 'CONFLICT', 'The call room was linked, not created by MoniBot')
   }
 
@@ -65,10 +67,12 @@ export async function issueCallCredentials(
   if (!sharedKey) throw new HttpError(409, 'CONFLICT', 'Tutoring session has no call key')
   // A rejoin from the same device republishes an identical membership, which Synapse drops: no
   // event, no dispatch. The student is about to join, so make sure the agent will be there.
-  if (hasAdoptedCallRoom(row)) {
+  // That membership is still in the room state, and tells which identity the agent needs.
+  const focus = callFocusFromRoomState(roomState, env.MATRIX_BOT_USER_ID)
+  if (focus && hasAdoptedCallRoom(row)) {
     await ensureAgentDispatched(row.livekitRoomName, {
       sessionId,
-      participantIdentity: AGENT_IDENTITY,
+      participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID, focus),
     }).catch((error: unknown) =>
       logger.warn('Could not ensure the agent before the student joins', { sessionId, error })
     )
