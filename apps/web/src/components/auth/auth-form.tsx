@@ -1,5 +1,6 @@
 'use client'
 
+import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { type FormEvent, useState } from 'react'
@@ -32,16 +33,24 @@ export function AuthForm({ mode }: AuthFormProps) {
     const password = String(form.get('password') ?? '')
     setPending(true)
     setError(null)
+    const signUpCode = String(form.get('signUpCode') ?? '').trim()
     const result =
       mode === 'sign-up'
-        ? await authClient.signUp.email({ email, password, name: String(form.get('name') ?? '') })
+        ? await authClient.signUp.email({
+            email,
+            password,
+            name: String(form.get('name') ?? ''),
+            fetchOptions: signUpCode ? { headers: { [SIGN_UP_CODE_HEADER]: signUpCode } } : {},
+          })
         : await authClient.signIn.email({ email, password })
     setPending(false)
     if (result.error) {
       setError(
-        mode === 'sign-up'
-          ? 'Não foi possível criar a conta. Verifique os dados ou use outro e-mail.'
-          : 'E-mail ou senha incorretos.'
+        mode === 'sign-in'
+          ? 'E-mail ou senha incorretos.'
+          : result.error.code === SIGN_UP_CODE_INVALID
+            ? 'Código de convite inválido. Peça o código a quem convidou você.'
+            : 'Não foi possível criar a conta. Verifique os dados ou use outro e-mail.'
       )
       return
     }
@@ -79,6 +88,13 @@ export function AuthForm({ mode }: AuthFormProps) {
               autoComplete={isSignUp ? 'new-password' : 'current-password'}
             />
           </div>
+          {isSignUp && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="signUpCode">Código de convite</Label>
+              <Input id="signUpCode" name="signUpCode" autoComplete="off" spellCheck={false} />
+              <p className="text-muted-foreground text-xs">Se você recebeu um.</p>
+            </div>
+          )}
           {error && <Alert variant="destructive">{error}</Alert>}
           <Button type="submit" disabled={pending}>
             {pending ? 'Aguarde…' : isSignUp ? 'Criar conta' : 'Entrar'}

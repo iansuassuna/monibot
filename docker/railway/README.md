@@ -35,6 +35,22 @@ A ordem importa: o Synapse só inicia depois que os endereços existem, porque o
 
 Para atualizar o código, repita só o `deploy`.
 
+## Domínio próprio
+
+Só o `web` pode ter um domínio próprio:
+
+```bash
+railway domain <subdomínio.seu-domínio> --service web --port 3000
+```
+
+O comando mostra um CNAME e um TXT (`_railway-verify.…`). Crie os dois no DNS sem proxy, para o Railway emitir o certificado, e copie o valor do TXT inteiro, começando por `railway-verify=`.
+
+Com um domínio próprio, o Railway passa a usá-lo em `RAILWAY_PUBLIC_DOMAIN`. Por isso, `BETTER_AUTH_URL` e `WEB_ORIGIN` da `api` mudam sozinhos. Depois do próximo `start` ou `deploy`, o login só funciona pelo endereço novo: pelo `*.up.railway.app` do `web`, ele responde 403 (origem inválida).
+
+**Nunca dê um domínio próprio ao `synapse`.** O nome do servidor Matrix vem da mesma variável e mudaria no próximo início, o que quebra todas as contas. O `element-call` e o `lk-jwt-service` também ficam nos endereços do Railway, porque o Synapse e a API se referem a eles pela mesma variável.
+
+O domínio fica só no Railway e no DNS, nunca no repositório.
+
 ## Ligar e desligar
 
 Deixe tudo desligado fora das sessões de teste:
@@ -51,7 +67,8 @@ Um `apply` reinicia o `postgres` e o `lk-jwt-service`, que usam imagens prontas.
 
 ## Depois
 
-- O cadastro do site é aberto: qualquer pessoa com o endereço pode criar uma conta de aluno.
+- O cadastro é só por convite: a tela de cadastro pede o código que está em `AUTH_SIGN_UP_CODE`, nas variáveis da `api` no Railway. O Railway gera o código. Envie-o só a quem vai testar. Para trocá-lo, gere outro valor nas variáveis e rode `deploy`.
 - Não crie as contas de teste do README principal, que têm senha conhecida.
-- Para promover um pesquisador, entre no contêiner do banco com `railway ssh --service postgres`, abra `psql -U monibot` e rode o `update` do README principal.
+- Para promover um pesquisador, rode o `update` do README principal no banco. Há dois caminhos: entrar no contêiner com `railway ssh --service postgres` e abrir `psql -U monibot`, ou abrir um proxy TCP para a porta 5432 do `postgres` e conectar de fora. O proxy deixa o banco aberto na internet, protegido só pela senha: remova-o assim que terminar.
+- `test:e2e` contra o Railway passa pelo site (`API_BASE_URL` e `WEB_ORIGIN` com o endereço do `web`) e precisa do banco pelo proxy TCP (`DATABASE_URL`), além de `AUTH_SIGN_UP_CODE`.
 - A primeira resposta demora mais, porque os modelos são carregados no primeiro uso.

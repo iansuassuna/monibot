@@ -127,6 +127,8 @@ export default defineRailway(() => {
       BETTER_AUTH_URL: publicUrl('web'),
       // Railway's edge sets it; the API has no public address, so clients reach it only that way.
       AUTH_CLIENT_IP_HEADER: 'x-real-ip',
+      // Sign-up is by invitation: share this code, from Railway's variables, with the testers.
+      AUTH_SIGN_UP_CODE: generated,
       WEB_ORIGIN: publicUrl('web'),
       AGENT_SECRET: generated,
       MATRIX_AS_TOKEN: generated,

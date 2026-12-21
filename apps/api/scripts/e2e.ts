@@ -6,11 +6,12 @@
  * Env: API_BASE_URL (default http://localhost:$API_PORT), AGENT_SECRET, MATRIX_WEBHOOK_SECRET,
  * DATABASE_URL, WEB_ORIGIN, E2E_REPORT_PATH (optional JSON report path), MATRIX_BOT_USER_ID
  * (default @monibot:localhost), MATRIX_AS_TOKEN and MATRIX_HOMESERVER_URL (default
- * http://127.0.0.1:8008).
+ * http://127.0.0.1:8008), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
  *
  * Ollama and LiveKit may be offline: the endpoints that need them must then fail with
  * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path.
  */
+import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
 import { createDb, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import { eq } from 'drizzle-orm'
@@ -28,6 +29,7 @@ const agentSecret = required('AGENT_SECRET')
 const matrixSecret = required('MATRIX_WEBHOOK_SECRET')
 const botUserId = process.env.MATRIX_BOT_USER_ID ?? '@monibot:localhost'
 const webOrigin = required('WEB_ORIGIN')
+const signUpCode = process.env.AUTH_SIGN_UP_CODE || undefined
 const db = createDb(required('DATABASE_URL'), { max: 1 })
 
 interface CheckResult {
@@ -105,6 +107,7 @@ async function signUp(role: 'student' | 'researcher') {
   const email = `e2e-${role}-${crypto.randomUUID()}@monibot.test`
   const { response, status, text } = await call('/api/auth/sign-up/email', {
     body: { email, password: 'e2e-password-123', name: `E2E ${role}` },
+    headers: signUpCode ? { [SIGN_UP_CODE_HEADER]: signUpCode } : {},
   })
   assert(status === 200, `sign-up returned ${status}: ${text}`)
   const cookie = response.headers
@@ -145,6 +148,22 @@ await check('protected route without a session returns 401 UNAUTHORIZED', async 
   expectEnvelopeError(json, 'UNAUTHORIZED')
   return status
 })
+
+if (signUpCode) {
+  await check('sign-up without the invitation code is refused (403)', async () => {
+    const { status, json } = await call('/api/auth/sign-up/email', {
+      body: {
+        email: `e2e-uninvited-${crypto.randomUUID()}@monibot.test`,
+        password: 'e2e-password-123',
+        name: 'E2E uninvited',
+      },
+      headers: { [SIGN_UP_CODE_HEADER]: 'not-the-invitation-code' },
+    })
+    assert(status === 403, `status ${status}`)
+    assert((json as { code?: unknown })?.code === SIGN_UP_CODE_INVALID, 'error code')
+    return status
+  })
+}
 
 await check('Better Auth sign-up issues sessions for a student and a researcher', async () => {
   student = await signUp('student')
