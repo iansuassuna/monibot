@@ -1,6 +1,6 @@
 import { createLogger } from '@monibot/logger'
 import type { AgentDispatchMetadata } from '@monibot/types'
-import { AgentDispatchClient, RoomServiceClient } from 'livekit-server-sdk'
+import { AgentDispatchClient, RoomServiceClient, TwirpError } from 'livekit-server-sdk'
 import { env } from '../env'
 import {
   DISPATCH_JOIN_GRACE_MS,
@@ -176,6 +176,16 @@ export async function retireSessionAgent(roomName: string, sessionId: string): P
   }
 }
 
+/** A room listed a moment ago may close before its participants are read: it then has none. */
+async function participantsOfOpenRoom(roomName: string) {
+  try {
+    return await roomClient.listParticipants(roomName)
+  } catch (error) {
+    if (error instanceof TwirpError && error.status === 404) return []
+    throw error
+  }
+}
+
 /**
  * Name of the LiveKit room where a participant with `identity` is connected, if any. Element Call
  * participants join rooms named by lk-jwt-service, so this is how the agent finds their room.
@@ -183,7 +193,7 @@ export async function retireSessionAgent(roomName: string, sessionId: string): P
 export async function findRoomWithParticipant(identity: string): Promise<string | undefined> {
   try {
     for (const room of await roomClient.listRooms()) {
-      const participants = await roomClient.listParticipants(room.name)
+      const participants = await participantsOfOpenRoom(room.name)
       if (participants.some((participant) => participant.identity === identity)) return room.name
     }
     return undefined
