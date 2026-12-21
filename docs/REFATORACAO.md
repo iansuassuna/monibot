@@ -1,6 +1,6 @@
 # Refatoração do MoniBot
 
-> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-20
+> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-20 · teste externo replanejado para o Railway em 2026-12-21
 >
 > Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
 
@@ -13,7 +13,7 @@ O código está em bom estado: camadas respeitadas, contratos Zod únicos, nenhu
 3. **Reduzir a complexidade** concentrada no ciclo de vida da sessão, no `entry` do worker e nas duas salas do frontend.
 4. **Automatizar a verificação** (CI) e enxugar a documentação.
 
-**Fora do escopo:** trocar stack ou framework, separar o monolito em serviços, escalar a API para várias instâncias, implantar em produção. O teste externo da etapa 3 é só um teste, sem dados reais de alunos.
+**Fora do escopo:** trocar stack ou framework, separar o monolito em serviços, escalar a API para várias instâncias, implantar em produção. O teste externo da etapa 3, agora no Railway, é só um teste, sem dados reais de alunos.
 
 ## 2. O sistema hoje
 
@@ -139,7 +139,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo pela VPN: Synapse novo em domínio próprio e LiveKit Cloud | No ar pela VPN; faltam os recursos da chamada e o teste com outra pessoa |
+| 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | Em montagem no Railway; o laboratório fica para depois |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -160,6 +160,36 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 
 ### Etapa 3 — Teste externo
 
+**Replanejada em 2026-12-21: Railway.** O teste passa a rodar todo no Railway, aberto pela internet. A ida para o servidor do laboratório fica para depois ([abaixo](#migração-para-o-laboratório-depois-do-railway)); o teste pela VPN continua registrado.
+
+- Projeto `monibot`, região Virgínia (us-east4), definido em `.railway/railway.ts` e operado por `docker/railway/railway.sh` (`plan`, `apply`, `secrets`, `domains`, `deploy`, `start`, `stop`, `status`).
+- Nove serviços no Railway: `web`, `api`, `agent-worker` (os três com o `docker/Dockerfile`, escolhidos por `APP_TARGET`), `postgres` (pgvector, com volume), `ollama` (só embeddings), `speaches` (Whisper e Piper), ambos no processador e com os modelos dentro da imagem, `synapse` (com volume, atrás de um Caddy que só abre os caminhos do Matrix), `lk-jwt-service` e `element-call`.
+- **O LiveKit não roda no Railway:** a mídia continua no LiveKit Cloud, com `record: false` e E2EE. O modelo de linguagem continua no serviço das variáveis `LLM_*`.
+- Domínio público só para `web`, `synapse`, `lk-jwt-service` e `element-call`, todos gerados pelo Railway (`*.up.railway.app`). API, Postgres, Ollama e speaches ficam só na rede privada.
+- O `server_name` do Synapse é o domínio gerado para ele e não pode mudar depois do primeiro início. A federação sai pela 443 (`serve_server_wellknown`), por onde o `lk-jwt-service` confere os alunos.
+- API e worker com uma réplica cada: a deduplicação dos eventos Matrix e o SSE ficam em memória.
+- Tudo fica desligado fora das sessões de teste (`stop` remove as implantações; volumes, contas e banco ficam). Custo estimado: de US$ 1 a 1,30 por dia ligado, mais a CPU, no plano Hobby.
+
+Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situação em 2026-12-21:
+
+- [x] `.railway/`, `docker/railway/` e o limite de tentativas de login por visitante atrás do proxy (`AUTH_CLIENT_IP_HEADER`, que o Railway preenche com `x-real-ip`) estão no Git, sem domínio, IDs nem segredos.
+- [x] Os nove serviços entraram no ar. Site, saúde da API, Synapse (`/versions` e `.well-known`), `config.json` do Element Call e `/healthz` do `lk-jwt-service` responderam 200. A API de administração do Synapse respondeu 404, e o worker se registrou no LiveKit Cloud. `stop` e `start` funcionaram.
+- [x] Depois de 3 logins errados, as tentativas seguintes recebem 429, mesmo com `X-Real-IP` forjado.
+- [ ] **Implantar a branch `refactor`.** O Railway ainda roda o código de antes do rebase, que parou no PR 10: faltam os turnos descartados, a correção dos turnos interrompidos e a tabela `discarded_turns`. O `start` reinicia essa versão antiga; rodar `start` e depois `deploy` a partir da `refactor` antes da próxima sessão.
+- [ ] Fechar o cadastro do site, ou criar as contas de teste à mão, antes de divulgar o endereço: hoje qualquer pessoa cria uma conta de aluno, e S1 continua pendente.
+- [ ] Confirmar que os quatro segredos são novos, e não os do `.env.example`. Não criar as contas de demonstração do README (S5).
+- [ ] O Whisper roda no processador, com o `small` (aqui levava 3,8 s por fala). Medir lá e decidir o modelo junto com o item "Escolher a configuração do Whisper" abaixo.
+- [ ] Ligar e desligar descarrega os modelos, e a primeira resposta de cada sessão demora mais. Aquecer os modelos no `start` ou descartar esse turno da análise de latência.
+- [ ] O Railway guarda o stdout dos serviços. Conferir nos logs de lá que nenhuma fala aparece. O `docker/data/external.log` não existe no Railway; os motivos de descarte continuam em `discarded_turns`.
+- [ ] Backup do volume do Postgres, com um teste de restauração.
+- [ ] Uma chamada de voz no Railway, `test:e2e` e `test:voice-e2e` contra ele: nenhum foi feito ainda.
+- [ ] Entrar de duas redes diferentes e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
+- Repetir o teste depois da etapa 7.
+
+Não usar dados reais de alunos: a fala e as transcrições passam pelo Railway, pelo LiveKit Cloud e pelo serviço do modelo de linguagem, todos fora do Brasil. Para uma coleta lá, o termo de consentimento e a aprovação ética precisam prever isso (decisão 8 da seção 6). As latências do Railway não são comparáveis com as locais.
+
+#### Teste pela VPN do laboratório (2026-12-19 a 2026-12-20)
+
 Replanejada em 2026-12-19. O Synapse do laboratório tem domínio fixo e depende de um proxy que não alcança o servidor (erro 504), então o teste usa um Synapse novo no mesmo servidor (uso liberado), com um domínio do pesquisador. O existente não é alterado. Só quem está na VPN precisa entrar; o túnel da Cloudflare, tentado antes, foi descartado: a rede bloqueia a saída dele (porta 7844), e o acesso público não é necessário.
 
 - Entrada: HTTPS na porta 443 do servidor, acessível pela VPN. O Caddy emite o certificado pelo DNS da Cloudflare, por onde o tráfego não passa.
@@ -174,11 +204,11 @@ Passo a passo em [`docker/external/README.md`](../docker/external/README.md).
 - [x] Domínio registrado e adicionado à Cloudflare; porta 443 confirmada pela VPN.
 - [x] `docker/external/` adaptado e testado localmente com domínio e certificado fictícios: rotas, cadastro fechado, contas pelo appservice e verificação de identidade do `lk-jwt-service`. O DNS da VPN esconde domínios que apontam para IPs internos: até haver uma exceção, cada testador precisa de uma linha no `/etc/hosts`.
 - [x] Registros DNS, token da Cloudflare e contêineres no servidor, com certificado válido e a identidade de um aluno conferida de ponta a ponta.
-- [ ] Trocar as senhas de demonstração (S5) antes de chamar outras pessoas: o cadastro do site é aberto e S1 continua pendente.
-- [ ] Entrar por outro computador na VPN e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações.
-- Repetir depois da etapa 7.
+- Os itens que faltavam (trocar as senhas de demonstração e testar por outro computador) passaram para o Railway.
 
 O `server_name` não pode ser trocado, e o domínio precisa ser mantido enquanto as contas existirem.
+
+#### Modelos
 
 Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não comporta o Llama junto com o resto:
 
@@ -189,7 +219,9 @@ Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não 
 - [ ] Escolher a configuração do Whisper antes da coleta.
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
-Migração do site, da API, do banco e dos embeddings para o servidor, em estudo. Testados em contêineres em 2026-12-20, com limites de memória e banco temporário:
+#### Migração para o laboratório (depois do Railway)
+
+Site, API, banco e embeddings no servidor do laboratório. Aguarda a resposta do laboratório e vem depois do Railway. Testados em contêineres em 2026-12-20, com limites de memória e banco temporário:
 
 - [x] Imagens construídas e `test:e2e` com 43 de 43. Memória em uso: Ollama 1,2 GB (morre com limite de 1,15 GB e funciona com 1,3 GB), API 61 MB, site 45 MB, Postgres 12 MB.
 - [x] O `.dockerignore` deixava entrar nas imagens os arquivos gerados para o servidor, que têm segredos.
@@ -327,11 +359,11 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - **O que obriga a migrar:** o `lk-jwt-service` 0.11 só roda como application service e removeu o `LIVEKIT_FULL_ACCESS_HOMESERVERS`. O Synapse sozinho não obriga: o 1.167 serve os endpoints novos só quando nenhum application service os atende, e o `/sfu/get` direto continua com o `lk-jwt-service` 0.10. A nossa imagem fixada é de 2026-10-13, data da 0.9.0. A 0.10.1 corrige uma falha de segurança (RUSTSEC-2026-0650), e a 0.10 passa a negar por padrão que o participante altere os próprios metadados.
 - **O que quebra no nosso código:** a API reconhece a entrada do aluno pelo foco `type: 'livekit'` ([`sessions.ts`](../packages/types/src/sessions.ts), [`matrix.service.ts`](../apps/api/src/services/matrix.service.ts)) e publica a presença do agente nesse formato ([`matrix-rtc.ts`](../apps/api/src/lib/matrix-rtc.ts)). O Synapse 1.165 tornou `livekit` obsoleto em favor de `m.livekit`, e o Element Call aceita `m.livekit` desde a 0.29. Se a presença passar para sticky events, a API deixa de receber a entrada como evento de estado. O `widget-driver` recusa sticky events de propósito.
 - **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
-- **Risco no teste externo:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. O LiveKit Cloud está na internet e o servidor só é acessível pela VPN, então o webhook pode não chegar. Precisa ser confirmado antes.
-- **Recomendação:** não migrar agora. Nada obriga enquanto as versões ficarem fixadas, a migração mexe nas mesmas peças da etapa 7 e da ida para o servidor, e trocar o cliente de chamada no meio dos testes mistura dois fluxos nos dados. Fazer junto com a etapa 7, depois da decisão sobre o servidor, e antes da coleta, para que toda a coleta use um só fluxo. Até lá, só atualizar o `lk-jwt-service` para a 0.10.1, que corrige a falha de segurança e mantém o fluxo atual, depois de repetir os testes.
+- **Webhook do LiveKit:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. No Railway o `lk-jwt-service` está na internet e o webhook do LiveKit Cloud chega. O risco volta na ida para o laboratório, onde o servidor só é acessível pela VPN.
+- **Recomendação (revista em 2026-12-21):** não migrar agora. Nada obriga enquanto as versões ficarem fixadas, e trocar o cliente de chamada no meio dos testes mistura dois fluxos nos dados. Fazer junto com a etapa 7 e antes da coleta, para que toda a coleta use um só fluxo. Com o Railway, a migração deixa de depender da decisão sobre o servidor do laboratório. Até lá, subir o `lk-jwt-service` 0.10.1 já no Railway (a imagem fixada ainda é a 0.9.0), que corrige a falha de segurança e mantém o fluxo atual, depois de repetir os testes.
 
 - [ ] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
-- [ ] Planejar a migração com a etapa 7 e com a ida para o servidor: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele e sticky events.
+- [ ] Planejar a migração com a etapa 7: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele e sticky events.
 - [ ] Avaliar o *Embedded Package* no lugar do *Full Package*.
 - [ ] Repetir `test:voice-e2e` e o teste externo depois de cada atualização.
 
@@ -346,6 +378,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 5 | Como o aluno é associado à sessão? | O pesquisador atribui, o que também permite controlar a ordem das condições |
 | 6 | Vincular chamadas externas ainda é necessário? | **Decidido:** sai na etapa 5 |
 | 7 | Reduzir a latência do LLM (modelo menor, histórico ou resposta limitados)? | Decidir antes da coleta e fora da refatoração: muda o que está sendo medido |
+| 8 | Onde roda a coleta: Railway ou laboratório? | Decidir com o comitê de ética, porque o Railway guarda os dados nos EUA. Até lá, o Railway recebe só dados de teste. A coleta inteira usa um só ambiente, porque o processador e a rede mudam as latências |
 
 ## 7. Regras de execução
 
@@ -385,3 +418,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-20 | Modelo de linguagem na nuvem (OpenRouter) durante os testes | Aprovado; o Ollama continua como padrão e faz os embeddings |
 | 2026-12-20 | Whisper e Piper na placa de vídeo, como opção | Aprovado; sem placa, tudo continua no processador |
 | 2026-12-20 | Turnos descartados gravados no banco, com o motivo (D4) | Aprovado; `interaction_logs` não muda |
+| 2026-12-21 | Teste externo no Railway, com todos os serviços na nuvem | Decidido pelo pesquisador; o servidor do laboratório fica para depois |
