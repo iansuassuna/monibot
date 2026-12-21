@@ -61,7 +61,7 @@ bun run up                      # everything, ready to use; the first run downlo
 | `bun run down` | Stops and removes the containers; the data stays in their volumes |
 | `bun run panel` | Opens a web panel to browse Synapse (*Synapse panel* below) |
 
-Open http://localhost:3000 and sign up. Accounts start as **students**; promote a researcher with:
+Open http://localhost:3000 and sign up (leave the invitation code empty unless `AUTH_SIGN_UP_CODE` is set). Accounts start as **students**; promote a researcher with:
 
 ```bash
 podman exec monibot-postgres-1 psql -U monibot -c "update \"user\" set role='researcher' where email='you@example.com'"
