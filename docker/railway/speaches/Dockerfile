@@ -6,3 +6,6 @@ RUN uvicorn --factory speaches.main:create_app & \
     curl -fsS --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8000/health \
     && curl -fsS -X POST "http://127.0.0.1:8000/v1/models/$WHISPER_MODEL" \
     && curl -fsS -X POST "http://127.0.0.1:8000/v1/models/$TTS_MODEL"
+# Executable in Git, so COPY keeps the mode.
+COPY docker/railway/speaches/start.sh /usr/local/bin/monibot-start
+CMD ["monibot-start"]
