@@ -1,0 +1,15 @@
+{
+	admin off
+	auto_https off
+}
+
+:8008 {
+	# Only the Matrix paths: Synapse's admin API (/_synapse) stays unreachable.
+	@matrix path /_matrix/* /.well-known/matrix/*
+	handle @matrix {
+		reverse_proxy 127.0.0.1:8018
+	}
+	handle {
+		respond 404
+	}
+}

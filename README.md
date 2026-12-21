@@ -24,7 +24,8 @@ packages/auth      Better Auth (email + password, student/researcher roles)
 packages/logger    Structured logger
 docker/            docker-compose.yml (every container) and its GPU variant, monibot.sh (`bun run up` / `down`),
                    synapse-panel.sh (`bun run panel`), Dockerfile, synapse/ (homeserver + appservice),
-                   element-call/, external/ (tests from other computers)
+                   element-call/, external/ (tests from other computers),
+                   railway/ (test deployment on Railway; services in .railway/railway.ts)
 ```
 
 ### How a tutoring call works
