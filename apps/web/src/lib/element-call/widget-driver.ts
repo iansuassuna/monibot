@@ -1,6 +1,7 @@
 import {
   EventTimeline,
   type MatrixClient,
+  MatrixError,
   type MatrixEvent,
   type StateEvents,
   type TimelineEvents,
@@ -9,9 +10,14 @@ import {
   type Capability,
   type IOpenIDUpdate,
   type IRoomEvent,
+  type IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData,
+  type IRtcLivekitDelegateDelayedLeaveFromWidgetResponseData,
+  type IRtcLivekitGetTokenFromWidgetRequestData,
+  type IRtcLivekitGetTokenFromWidgetResponseData,
   type IRtcTransportsResult,
   type ISendDelayedEventDetails,
   type ISendEventDetails,
+  type IWidgetApiErrorResponseDataDetails,
   OpenIDRequestState,
   type SimpleObservable,
   WidgetDriver,
@@ -170,12 +176,29 @@ export class ElementCallWidgetDriver extends WidgetDriver {
       .map(rawEvent)
   }
 
-  /**
-   * An empty list (not an error, which Element Call retries forever) makes it use the LiveKit focus
-   * in its own config.json, and with it the direct token request to lk-jwt-service.
-   */
+  /** The homeserver's LiveKit. A transport with `url` makes Element Call ask it for the token too. */
   override async getRtcTransports(): Promise<IRtcTransportsResult> {
-    return { rtc_transports: [] }
+    return { rtc_transports: await this.client.getRTCTransports() }
+  }
+
+  override async getRtcLivekitToken(
+    data: IRtcLivekitGetTokenFromWidgetRequestData
+  ): Promise<IRtcLivekitGetTokenFromWidgetResponseData> {
+    return { ...(await this.client.getLivekitToken(data)) }
+  }
+
+  /** The server sends the leave once the student is off LiveKit, even if the tab closed. */
+  override async delegateRtcLivekitDelayedLeave(
+    data: IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData
+  ): Promise<IRtcLivekitDelegateDelayedLeaveFromWidgetResponseData> {
+    return { ...(await this.client.delegateDelayedLeave(data)) }
+  }
+
+  /** Relays the homeserver's error code, which Element Call reads to tell what went wrong. */
+  override processError(error: unknown): IWidgetApiErrorResponseDataDetails | undefined {
+    return error instanceof MatrixError
+      ? { matrix_api_error: error.asWidgetApiErrorData() }
+      : undefined
   }
 
   /** Sticky events (MSC4354) are unused in Element Call's compatibility mode. */
