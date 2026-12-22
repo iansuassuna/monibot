@@ -30,7 +30,7 @@ services:
     restart: unless-stopped
 
   element-call:
-    image: ghcr.io/element-hq/element-call:v0.28.0
+    image: ghcr.io/element-hq/element-call:v0.30.2
     volumes: [./element-call.json:/app/config.json:ro]
     ports: ["127.0.0.1:8090:8080"]
     restart: unless-stopped
