@@ -1,6 +1,6 @@
 # Refatoração do MoniBot
 
-> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-20 · teste externo replanejado para o Railway em 2026-12-21
+> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-22 · teste externo replanejado para o Railway em 2026-12-21
 >
 > Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
 
@@ -139,7 +139,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | Em montagem no Railway; o laboratório fica para depois |
+| 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | No ar no Railway; faltam o backup e o teste em duas redes. O laboratório fica para depois |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -181,15 +181,16 @@ Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situaç�
 - [x] Cadastro só por convite (2026-12-21): com `AUTH_SIGN_UP_CODE` definido, o cadastro exige o código no cabeçalho `x-sign-up-code` e responde 403 `SIGN_UP_CODE_INVALID` sem ele. No Railway o código é gerado, e o pesquisador o envia só a quem vai testar. Sem a variável, o cadastro continua aberto (local e CI). S1 continua pendente: quem tem conta ainda lê qualquer sessão.
 - [x] Os quatro segredos da `api` no Railway são novos: 48 caracteres, diferentes do `.env.example` e entre si (comparados sem exibir, 2026-12-21). Pelo banco, no mesmo dia: 5 migrações aplicadas, `discarded_turns` presente e nenhuma conta, nem as de demonstração do README (S5), que não devem ser criadas.
 - [x] O Whisper roda no processador, com o `small` (aqui levava 3,8 s por fala). Medido no Railway em 2026-12-21, numa chamada com RAG e avatar: a transcrição levou de 8,7 a 9,9 s por turno depois do primeiro, e 21,4 s no primeiro. A espera total ficou em 11,8 s no segundo turno e 23,8 s no primeiro. Assim não dá para conversar. O speaches avisa que o modelo pede `float16`, que o processador não tem, e cai num tipo mais lento. Com `WHISPER__COMPUTE_TYPE=int8` no speaches do Railway, o aviso sumiu. Nos logs do speaches, 2,6 s de áudio levaram 4,3 s para transcrever (4,1 s de áudio levaram 7,9 s, com o modelo ainda carregando). Na telemetria, a transcrição do segundo turno caiu para 4,9 s e a espera total para 9,1 s (18,1 s no primeiro). Melhorou, mas ainda transcrevia mais devagar que a fala. As métricas do Railway mostraram que o limite não era o processador: o speaches tem limite de 80 núcleos e usou menos de 1 por minuto, em média. O faster-whisper usa 4 threads por padrão. Com `WHISPER__CPU_THREADS=8`, cada fala passou a levar de 0,8 a 1,7 vez a própria duração (antes, de 1,7 a 1,9). Uma fala curta ainda custa cerca de 3 s. A espera total ficou entre 3,4 e 7,4 s depois do primeiro turno (15,2 s no primeiro), na faixa do teste pela VPN com o modelo na nuvem (3,6 a 5,9 s). Fica `int8` com 8 threads. O modelo `base` só entra se a qualidade da transcrição permitir. Decidir junto com o item "Escolher a configuração do Whisper" abaixo. O worker também registra falta de processador ("process not scheduled").
+- [x] O tempo de transcrição no Railway não é estável. Em 2026-12-22, com a mesma configuração, cada fala levou de 2,9 a 7,3 vezes a própria duração em duas chamadas (até 33 s) e, depois de um novo `deploy`, de 0,5 a 1,0 vez na maioria (de 1,7 a 4,6 s). A primeira fala depois de um tempo parado ainda levou de 7 a 10 s. Na fala mais lenta, o speaches usou em média 0,6 núcleo, o que sugere falta de processador na máquina compartilhada; a causa não foi confirmada. Serve para testar a chamada, não para medir latência.
 - [x] Ligar e desligar descarrega os modelos, e a primeira resposta de cada sessão demorava mais: no Railway, 23,8 s contra 11,8 s no turno seguinte, com o speaches recém-iniciado. Desde 2026-12-21, o speaches do Railway aquece o Whisper e o Piper ao iniciar (`docker/railway/speaches/start.sh`, que registra `warm-up done`), como o `bun run up` faz localmente. No `test:voice-e2e` logo depois, o primeiro turno levou 6,3 s. O Ollama ainda não era aquecido: naquele teste, a primeira busca levou de 0,35 a 1,7 s. Desde 2026-12-22, o Ollama do Railway também carrega o modelo de embeddings ao iniciar (`docker/railway/ollama/start.sh`): a carga levou 17,5 s, mais que os 10 s que o worker espera, e a primeira pergunta depois do `deploy` foi descartada.
 - [x] O Railway guarda o stdout dos serviços. Nos logs da chamada de 2026-12-21 (worker, API, speaches, Ollama, site e Synapse), nenhuma fala apareceu: o SDK registra `[redacted]` nos campos `lk.pii.*`, e o speaches, só as requisições. O `docker/data/external.log` não existe no Railway; os motivos de descarte continuam em `discarded_turns`.
-- [ ] Backup do volume do Postgres, com um teste de restauração. Fica para depois da troca do fluxo do Element Call (decisão de 2026-12-21).
+- [ ] Backup do volume do Postgres, com um teste de restauração. O Railway faz os dois no painel (*Backups*): a opção *Restore into new service* cria uma cópia sem tocar no original. Apagar a cópia antes do próximo `plan` ou `apply`, que não a conhecem.
 - [x] Uma chamada de voz no Railway, `test:e2e` e `test:voice-e2e` contra ele. Feitos em 2026-12-21:
   - `test:e2e` com 44 de 44, pelo site e com o banco pelo proxy TCP.
   - Chamada de voz com 4 turnos: 2 válidos, 1 descartado por medições incompletas e 1 por fim de fala desconhecido.
   - A chamada só funcionou depois de duas correções. A imagem do worker não tinha os certificados raiz, e o `rtc-node` não abria o `wss://` do LiveKit Cloud. A busca da sala do aluno também desistia quando uma sala fechava no meio da consulta.
   - `test:voice-e2e` com 9 de 9 (RAG e avatar), com a pergunta sintetizada por um speaches local. Transcrição 4,0 s, RAG 0,9 s, primeiro token 0,4 s, voz 0,2 s e espera total 6,3 s.
-- [ ] Entrar de duas redes diferentes e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações. Fica para depois da troca do fluxo do Element Call (decisão de 2026-12-21).
+- [ ] Entrar de duas redes diferentes e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações. A troca do fluxo, que vinha antes, terminou em 2026-12-22.
 - Repetir o teste depois da etapa 7.
 
 Não usar dados reais de alunos: a fala e as transcrições passam pelo Railway, pelo LiveKit Cloud e pelo serviço do modelo de linguagem, todos fora do Brasil. Para uma coleta lá, o termo de consentimento e a aprovação ética precisam prever isso (decisão 8 da seção 6). As latências do Railway não são comparáveis com as locais.
@@ -288,11 +289,13 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
 - [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
-- [ ] Separar `callClient` no painel e nas agregações (D5).
+- [ ] Separar `callClient` no painel e nas agregações (D5). Só isso não separa as sessões de antes e de depois da virada do MatrixRTC (2026-12-22): as duas ficam como `element_call`.
+- [ ] Decidir como registrar a resposta que termina depois de o aluno sair: hoje o MoniBot fala até o fim e o turno conta como ouvido por inteiro.
 - [ ] Verificar duplicatas existentes e criar a restrição única `(session_id, user_id)` em avaliações (D6).
 - [ ] Exigir a nota do avatar quando `avatarEnabled`, no formulário e na API (D7).
 - [ ] Gravar na sessão a configuração de inferência usada (D8).
 - [ ] Documentar a definição exata de cada latência (D9).
+- [ ] Medir a geração antecipada de respostas, ligada por padrão no LiveKit Agents: com RAG ela é sempre descartada, e sem RAG pode ser aproveitada, o que daria à condição sem RAG uma vantagem de latência que não vem do RAG.
 
 **Pronto quando:** reenviar o mesmo turno mantém uma única linha; as exportações trazem os campos novos; os dados antigos continuam iguais.
 
@@ -338,7 +341,8 @@ Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidi
 **Quem o MoniBot ouve.** O LiveKit Agents (1.9.3) liga a sessão de voz a um único participante: o primeiro que está na sala ou entra nela, sem contar o agente. Depois fica preso a essa identidade; se ela sair, ele espera que volte e não ouve mais ninguém. Com um aluno por sessão isso funciona, mas outra pessoa que entre antes faz o MoniBot ouvir a pessoa errada, e uma sessão com vários alunos não é atendida.
 
 - [ ] Fixar a identidade do aluno da sessão (`participantIdentity` nas opções de entrada), em vez de depender da ordem de chegada.
-- [ ] Decidir se haverá sessões com vários alunos (decisão 4 da seção 6) e, se sim, como ouvir cada um e registrar quem falou em cada turno (D3).
+- [x] Decidir se haverá sessões com vários alunos: sim, depois da refatoração (decisão 4 da seção 6).
+- [ ] Definir como ouvir cada aluno e registrar quem falou em cada turno (D3).
 
 **Transcrição só depois da fala.** Cada trecho cortado pelo VAD vai inteiro para o Whisper, em `/v1/audio/transcriptions`, quando o aluno para de falar. O modo em tempo real do plugin está desligado porque não funcionou com o speaches, embora a versão usada exponha `/v1/realtime`. Toda a transcrição entra no tempo de resposta.
 
@@ -367,13 +371,13 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - **Sticky events não são obrigatórios:** o modo `compatibility`, padrão na 0.30.2, mantém o `call.member`. No `matrix_2_0` a identidade do aluno muda a cada entrada, e o agente ficaria surdo na volta. O `widget-driver` continua a recusá-los.
 - **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
 - **Webhook do LiveKit:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. No Railway o `lk-jwt-service` está na internet e o webhook do LiveKit Cloud chega. O risco volta na ida para o laboratório, onde o servidor só é acessível pela VPN.
-- **Situação (2026-12-21):** migração em andamento, em PRs pequenos, com o fluxo atual em uso até a virada. Tudo antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
+- **Situação (2026-12-22):** migração concluída, em sete PRs pequenos (20 a 26), antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
 - **Por que o application service vem antes do Synapse novo:** a partir do 1.164, o Synapse só aceita renovar ou enviar uma saída agendada de quem a criou ou de um application service que age por ele. Testado em 2026-12-21: sem autenticação, o 1.163.0 responde 200 e o 1.167.1, 401. Com o `lk-jwt-service` avulso, subir o Synapse deixaria na chamada quem fecha a aba.
-- **Application service (2026-12-21):** o `lk-jwt-service` só dá token do LiveKit a quem está na sala Matrix, pelo pedido direto e pelo Synapse; antes, bastava ter conta no servidor. Ele só pode agir em nome das contas `@aluno-…`. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 27 s. Falta aplicar no Railway (`apply` e depois `deploy`).
-- **Synapse 1.167.1 e `lk-jwt-service` 0.11.0 (2026-12-21):** o Synapse já anuncia o LiveKit em `matrix_rtc.transports`, mas as chamadas seguem no fluxo atual: a 0.11 ainda atende o `/sfu/get`. O webhook do LiveKit passa a avisar as saídas, e a consulta de 30 s fica de reserva. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 20 s, avisada pelo webhook. Voltar ao 1.163.0 funciona: ele iniciou com uma cópia do banco já atualizado e respondeu com as salas. No Railway falta aplicar e cadastrar o webhook no LiveKit Cloud.
+- **Application service (2026-12-21):** o `lk-jwt-service` só dá token do LiveKit a quem está na sala Matrix, pelo pedido direto e pelo Synapse; antes, bastava ter conta no servidor. Ele só pode agir em nome das contas `@aluno-…`. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 27 s. Aplicado no Railway em 2026-12-22.
+- **Synapse 1.167.1 e `lk-jwt-service` 0.11.0 (2026-12-21):** o Synapse já anuncia o LiveKit em `matrix_rtc.transports`, mas as chamadas seguem no fluxo atual: a 0.11 ainda atende o `/sfu/get`. O webhook do LiveKit passa a avisar as saídas, e a consulta de 30 s fica de reserva. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 20 s, avisada pelo webhook. Voltar ao 1.163.0 funciona: ele iniciou com uma cópia do banco já atualizado e respondeu com as salas. Aplicado no Railway em 2026-12-22, com o webhook cadastrado no LiveKit Cloud.
 - **Element Call 0.30.2 e `matrix-js-sdk` 45.4.0 (2026-12-22):** corrigem falhas críticas da biblioteca de criptografia (GHSA-f7mj-mq4w-h54w e outras). O Element Call já prefere os endpoints do Synapse, mas só quando recebe um transporte com `url`: enquanto o `widget-driver` responder com a lista vazia, ele segue no fluxo atual. Testado no Chrome, pelo site: entrada, MoniBot visível, aba fechada, volta e desligar. Os avisos no console são os mesmos da 0.28.0 (sticky events e mensagens cifradas entre dispositivos, que o widget recusa). Aplicado no Railway em 2026-12-22 com os dois passos anteriores e conferido em uma chamada: as saídas chegaram pelo webhook.
 - **Virada (2026-12-22):** o `widget-driver` pede ao Synapse o endereço do LiveKit, o token e a entrega da saída agendada. O navegador não fala mais com o `lk-jwt-service`, e o foco publicado traz só `url`. Teste local no Chrome: entrada, aba fechada (saída em 1 s), volta e desligar, sem nenhum `/sfu/get`; `test:e2e` com 45 de 45 e `test:voice-e2e`, já no fluxo novo, com RAG e avatar e sem os dois. As sessões do fluxo anterior ficam separadas na análise. No Railway, em 2026-12-22, uma chamada com três entradas passou inteira pelo Synapse, com três perguntas respondidas.
-- **Limpeza (2026-12-22):** saíram o `livekit_service_url`, o `rtc_foci`, o `synapse-tls`, o pedido de token OpenID, o endereço `rtc.` do ambiente externo e, na API, o formato antigo de foco e de identidade. Se o Synapse não informar o endereço do LiveKit, o Element Call mostra um erro (`MISSING_MATRIX_RTC_TRANSPORT`) em vez de usar outro caminho. Mesmos testes locais da virada, mais essa falha simulada. No Railway, `deploy` antes do `apply`: as imagens anteriores não iniciam sem o `RTC_DOMAIN`, que o `apply` remove.
+- **Limpeza (2026-12-22):** saíram o `livekit_service_url`, o `rtc_foci`, o `synapse-tls`, o pedido de token OpenID, o endereço `rtc.` do ambiente externo e, na API, o formato antigo de foco e de identidade. Se o Synapse não informar o endereço do LiveKit, o Element Call mostra um erro (`MISSING_MATRIX_RTC_TRANSPORT`) em vez de usar outro caminho. Mesmos testes locais da virada, mais essa falha simulada. No Railway, `deploy` antes do `apply`: as imagens anteriores não iniciam sem o `RTC_DOMAIN`, que o `apply` remove. Aplicada no Railway no mesmo dia e conferida em uma chamada: entrar, fechar a aba, voltar e desligar, com quatro perguntas respondidas e nenhum pedido pelo caminho antigo.
 
 - [x] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
 - [x] Planejar a migração com a etapa 7: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele.
@@ -387,6 +391,30 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - [ ] Avaliar o *Embedded Package* no lugar do *Full Package*.
 - [ ] Repetir `test:voice-e2e` e o teste externo depois de cada atualização.
 
+## 5.3 Próximos passos até a coleta
+
+> Ordem proposta em 2026-12-22. As etapas 6, 7 e 8 só começam quando o pesquisador disser.
+
+| # | Passo | Depende de |
+|---|---|---|
+| 1 | Railway: backup do Postgres, com teste de restauração | Serviços ligados |
+| 2 | Teste em duas redes, que fecha a etapa 3 | Outra pessoa, em outra rede |
+| 3 | Levar a `refactor` para a `main` | Passo 2 |
+| 4 | Dados, um PR por tema: turno único (D1); resposta que termina depois da saída; questionário (D2, D6, D7); configuração por sessão e tipo de chamada (D5, D8 a D10) | Só a máquina local; a resposta após a saída pede uma decisão |
+| 5 | Acesso: quem participou (D3), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisão 5 |
+| 6 | Medir a geração antecipada e escolher os modelos da coleta | Passo 4 |
+| 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
+| 8 | Congelar o que afeta resposta ou latência e começar a coleta | Decisões 1, 2, 7 e 8 |
+
+As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
+
+### Funcionalidades, depois da refatoração
+
+Decididas em 2026-12-22 e só iniciadas depois da etapa 8. Falta definir se vêm antes ou depois da coleta: as duas podem mudar o que é medido.
+
+- **Vários alunos na mesma sessão.** A sala do MoniBot passa a comportar mais de um aluno. Hoje ele ouve só o primeiro que entra ([seção 5.2](#52-pontos-de-interesse-para-a-refatoração)): será preciso ouvir cada um e registrar quem falou em cada turno. Por isso, o registro de participantes (D3) e o acesso (S1) já devem aceitar vários alunos por sessão.
+- **Página de montagem do pipeline.** Editar o pipeline e os protocolos, ver onde cada parte roda e as métricas associadas. Depende das portas da etapa 8.
+
 ## 6. Decisões em aberto
 
 | # | Decisão | Recomendação |
@@ -394,7 +422,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 1 | Quando começa a próxima coleta? | Concluir o mínimo acima antes; durante a coleta, congelar tudo que afete resposta ou latência |
 | 2 | O que fazer com os dados `livekit_web`? | Tratá-los como piloto, analisados à parte |
 | 3 | O modo LiveKit direto continua? | **Decidido:** sai na etapa 5 |
-| 4 | Cada sessão tem um ou vários alunos? | Um por sessão, o que torna a atribuição dos turnos direta |
+| 4 | Cada sessão tem um ou vários alunos? | **Decidido:** vários, como funcionalidade depois da refatoração ([seção 5.3](#53-próximos-passos-até-a-coleta)). Até lá, um por sessão |
 | 5 | Como o aluno é associado à sessão? | O pesquisador atribui, o que também permite controlar a ordem das condições |
 | 6 | Vincular chamadas externas ainda é necessário? | **Decidido:** sai na etapa 5 |
 | 7 | Reduzir a latência do LLM (modelo menor, histórico ou resposta limitados)? | Decidir antes da coleta e fora da refatoração: muda o que está sendo medido |
@@ -439,3 +467,8 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-20 | Whisper e Piper na placa de vídeo, como opção | Aprovado; sem placa, tudo continua no processador |
 | 2026-12-20 | Turnos descartados gravados no banco, com o motivo (D4) | Aprovado; `interaction_logs` não muda |
 | 2026-12-21 | Teste externo no Railway, com todos os serviços na nuvem | Decidido pelo pesquisador; o servidor do laboratório fica para depois |
+| 2026-12-21 | Domínio próprio só no site e cadastro por convite no Railway | Aprovado |
+| 2026-12-21 | Whisper do Railway com `int8` e 8 threads | Aprovado; vale só para os testes |
+| 2026-12-21 | Migrar para o fluxo atual do MatrixRTC antes da coleta | Aprovado; concluído em 2026-12-22 (PRs 20 a 26). As sessões de antes ficam separadas na análise |
+| 2026-12-21 | Backup do Postgres e teste em duas redes depois dessa migração | Decidido pelo pesquisador |
+| 2026-12-22 | Vários alunos na mesma sessão e página de montagem do pipeline | Decidido pelo pesquisador; funcionalidades para depois da refatoração |
