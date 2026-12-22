@@ -3,15 +3,14 @@
  * through the real API, speaks a question synthesized by the deployment's own Piper voice, and
  * the run asserts the agent's state transitions, the avatar condition and the persisted telemetry.
  *
- * The student joins like Element Call does: call credentials from the API, a Matrix OpenID token
- * exchanged at lk-jwt-service for a LiveKit token, the shared E2EE key, and a published
- * `call.member` that makes the API dispatch the agent.
+ * The student joins like Element Call does: call credentials from the API, the LiveKit address and
+ * token from the homeserver, the shared E2EE key, and a published `call.member` that makes the API
+ * dispatch the agent.
  *
  * Usage: bun --env-file=../../.env scripts/voice-e2e.ts <sessionId>
  * Env: WEB_ORIGIN (API reached through the web proxy), SPEACHES_BASE_URL, TTS_MODEL,
  * E2E_STUDENT_EMAIL/E2E_STUDENT_PASSWORD, E2E_RESEARCHER_EMAIL/E2E_RESEARCHER_PASSWORD,
- * LK_JWT_URL (default http://127.0.0.1:8080), E2E_QUESTION (optional), E2E_REPORT_PATH (optional
- * JSON report). Needs everything `bun run up` starts.
+ * E2E_QUESTION (optional), E2E_REPORT_PATH (optional JSON report). Needs everything `bun run up` starts.
  */
 import {
   AudioFrame,
@@ -46,7 +45,6 @@ const sessionId = process.argv[2] ?? required('E2E_SESSION_ID')
 const origin = process.env.WEB_ORIGIN ?? 'http://localhost:3000'
 const speaches = process.env.SPEACHES_BASE_URL ?? 'http://localhost:8000'
 const ttsModel = process.env.TTS_MODEL ?? 'speaches-ai/piper-pt_BR-faber-medium'
-const lkJwtUrl = process.env.LK_JWT_URL ?? 'http://127.0.0.1:8080'
 const question = process.env.E2E_QUESTION ?? 'Professor, por que o meu laço while nunca termina?'
 const TURN_TIMEOUT_MS = 120_000
 /** An agent already in the room (student rejoining) does not greet again. */
@@ -127,38 +125,35 @@ async function joinCall(): Promise<CallJoin> {
       method: 'POST',
     }
   )) as MatrixCallCredentials
-  const matrix = async (method: string, path: string, body: unknown) => {
+  const matrix = async (method: string, path: string, body?: unknown) => {
     const response = await fetch(new URL(path, credentials.homeserverUrl), {
       method,
       headers: {
         authorization: `Bearer ${credentials.accessToken}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     })
     if (!response.ok) throw new Error(`Matrix ${method} ${path} failed: ${response.status}`)
     return response.json() as Promise<unknown>
   }
-  const openIdToken = await matrix(
-    'POST',
-    `/_matrix/client/v3/user/${encodeURIComponent(credentials.userId)}/openid/request_token`,
-    {}
-  )
-  const sfu = await fetch(`${lkJwtUrl}/sfu/get`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      room: credentials.roomId,
-      openid_token: openIdToken,
-      device_id: credentials.deviceId,
-    }),
-  })
-  if (!sfu.ok) throw new Error(`lk-jwt-service /sfu/get failed: ${sfu.status}`)
-  const { url, jwt } = (await sfu.json()) as { url: string; jwt: string }
+  const membershipId = `${credentials.userId}:${credentials.deviceId}`
+  const { transports } = (await matrix('GET', '/_matrix/client/v1/rtc/transports')) as {
+    transports: { type: string; url?: string }[]
+  }
+  const livekitUrl = transports.find((transport) => transport.type === 'm.livekit')?.url
+  if (!livekitUrl) throw new Error('The homeserver advertises no m.livekit transport')
+  const { jwt } = (await matrix('POST', '/_matrix/client/v1/rtc/livekit/get_token', {
+    server_name: credentials.userId.slice(credentials.userId.indexOf(':') + 1),
+    url: livekitUrl,
+    room_id: credentials.roomId,
+    slot_id: 'm.call#ROOM',
+    member_id: membershipId,
+  })) as { jwt: string }
   const stateKey = `_${credentials.userId}_${credentials.deviceId}_m.call`
   const membershipPath = `/_matrix/client/v3/rooms/${encodeURIComponent(credentials.roomId)}/state/org.matrix.msc3401.call.member/${encodeURIComponent(stateKey)}`
   return {
-    serverUrl: url,
+    serverUrl: livekitUrl,
     token: jwt,
     e2ee: sharedKeyE2eeOptions(credentials.callPassword),
     // Shaped like Element Call's own membership (compatibility mode, state events).
@@ -168,10 +163,10 @@ async function joinCall(): Promise<CallJoin> {
         call_id: '',
         scope: 'm.room',
         device_id: credentials.deviceId,
-        membershipID: `${credentials.userId}:${credentials.deviceId}`,
+        membershipID: membershipId,
         expires: 4 * 60 * 60 * 1000,
         created_ts: Date.now(),
-        foci_preferred: [{ type: 'livekit', livekit_service_url: lkJwtUrl }],
+        foci_preferred: [{ type: 'livekit', url: livekitUrl }],
         focus_active: { type: 'livekit', focus_selection: 'multi_sfu' },
         'm.call.intent': 'audio',
       })
