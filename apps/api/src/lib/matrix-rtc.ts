@@ -19,8 +19,8 @@ export function agentMembershipId(botUserId: string): string {
 }
 
 /**
- * LiveKit identity (MSC4195) of a member whose token came through the homeserver. Element Call and
- * lk-jwt-service derive the same value from the membership.
+ * LiveKit identity (MSC4195) of a call member. Element Call and lk-jwt-service derive the same value
+ * from the membership.
  */
 export function hashedLivekitIdentity(userId: string, membershipId: string): string {
   return createHash('sha256')
@@ -29,15 +29,9 @@ export function hashedLivekitIdentity(userId: string, membershipId: string): str
     .replace(/=+$/, '')
 }
 
-/**
- * LiveKit identity the agent joins with. Its membership copies `focus`, and Element Call only shows
- * a participant whose identity follows from that focus: the plain `<user>:<device>` when it has a
- * `livekit_service_url` (also understood by clients that do not know `url`), the hash otherwise.
- */
-export function agentLivekitIdentity(botUserId: string, focus: LivekitFocus | undefined): string {
-  const membershipId = agentMembershipId(botUserId)
-  if (!focus || focus.livekit_service_url) return membershipId
-  return hashedLivekitIdentity(botUserId, membershipId)
+/** LiveKit identity the agent joins with: Element Call hides a participant with any other. */
+export function agentLivekitIdentity(botUserId: string): string {
+  return hashedLivekitIdentity(botUserId, agentMembershipId(botUserId))
 }
 
 /** State key of the agent's membership, in the format Element Call uses for its own members. */
@@ -105,15 +99,13 @@ export function callFocusFromRoomState(
 }
 
 /**
- * LiveKit identities a MatrixRTC member may connect with: its membership id (`membershipID`, or
- * `<user id>:<device id>` in older memberships) when lk-jwt-service gave the token, and the hash of
- * it when the homeserver did. Empty when the membership names neither.
+ * LiveKit identity a MatrixRTC member connects with, from its `membershipID` (or `<user id>:<device
+ * id>` in memberships without one). Undefined when the membership names neither.
  */
-export function livekitIdentitiesOf(event: MatrixCallMemberEvent): string[] {
+export function livekitIdentityOf(event: MatrixCallMemberEvent): string | undefined {
   const { membershipID, device_id: deviceId } = event.content
   const membershipId = membershipID || (deviceId ? `${event.sender}:${deviceId}` : undefined)
-  if (!membershipId) return []
-  return [membershipId, hashedLivekitIdentity(event.sender, membershipId)]
+  return membershipId && hashedLivekitIdentity(event.sender, membershipId)
 }
 
 /**

@@ -32,7 +32,7 @@ docker/            docker-compose.yml (every container) and its GPU variant, mon
 
 1. The researcher creates a session: the API creates its Matrix room as `@monibot` and a call password.
 2. The student opens the room in the web app and clicks *Entrar na monitoria*: the API gives the page the student's own Matrix account (`@aluno-…`, created on first use), a login on the session's fixed device and the call password.
-3. The page hosts **Element Call as a widget**; Element Call publishes the student's MatrixRTC membership and joins LiveKit through `lk-jwt-service`.
+3. The page hosts **Element Call as a widget**; Element Call publishes the student's MatrixRTC membership and joins LiveKit with a token requested from Synapse, which forwards the request to `lk-jwt-service`.
 4. Synapse forwards the membership to the API (application service); the API dispatches the agent into that LiveKit room (and checks it arrived, re-dispatching if LiveKit dropped the job).
 5. The worker joins with the call key, publishes MoniBot's voice (and its face as video in the avatar condition); the API publishes MoniBot's MatrixRTC membership so Element Call shows it.
 6. The worker relays every agent state to the API, which streams it to the page (SSE): status, transcript and sources beside the call.
@@ -86,8 +86,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 | speaches | 8000 | `speaches-init` downloads Whisper and Piper |
 | livekit | 7880/7881/7882udp | host networking; dev keys `devkey` / `secret` |
 | synapse | 8008 | local homeserver `localhost`, open registration, MoniBot and lk-jwt-service appservices; host networking |
-| synapse-tls | 8448 | Synapse's federation API over TLS, with a local CA |
-| lk-jwt-service | 8080 | LiveKit tokens for Element Call, only for members of the call's Matrix room |
+| lk-jwt-service | 8080 | LiveKit tokens for call members, requested through Synapse |
 | element-call | 8090 | MatrixRTC client |
 | panel | 8095 | only with `bun run panel` |
 
@@ -124,7 +123,6 @@ It applies pending migrations and writes its log to `docker/data/external.log`. 
 `bun run up` takes about 25 s from a cold machine and 10 s with the containers up. Each step exists for a reason:
 
 - **Warm-up** with the agent's own options, so the first answer does not pay ~20 s of model loading. It warns when `OLLAMA_EMBED_NUM_GPU` is not 0 and runs with `LOG_LEVEL=info`.
-- **`synapse-tls`**: `lk-jwt-service` validates the caller's Matrix OpenID token over the federation API, which for `server_name: localhost` means HTTPS on port 8448. Caddy provides it with its own local CA, which `lk-jwt-service` trusts on top of the public ones, so TLS verification stays on.
 - **Synapse's delivery queue**: call memberships it could not deliver while the API was down wait in a backoff of up to 8.5 min; `up` forces a retry.
 
 Before presenting, do not run the API e2e suite or index documents: on a small GPU the embedding model evicts the LLM and the next answer times out while it reloads (`OLLAMA_EMBED_NUM_GPU=0` keeps the embedder on the CPU).
@@ -230,9 +228,9 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 
 ## Known limitations
 
-- **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from `lk-jwt-service`. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
+- **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from Synapse. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
 
-- **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS instead of the local Caddy CA, as `docker/external` does for tests.
+- **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS, as `docker/external` does for tests.
 - **E2EE**: only Element Call's shared-key mode is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) would need MoniBot to run a full Matrix crypto device. A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
 - **Sessions from before Matrix became mandatory** (`livekit_web`, or linked to a call started elsewhere) keep their data and can still be evaluated and ended, but no longer joined.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).

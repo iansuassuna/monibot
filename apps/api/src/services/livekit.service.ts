@@ -186,16 +186,15 @@ async function participantsOfOpenRoom(roomName: string) {
 }
 
 /**
- * Name of the LiveKit room where a participant with any of `identities` is connected, if any.
+ * Name of the LiveKit room where the participant `identity` is connected, if any.
  * Element Call participants join rooms named by lk-jwt-service, so this is how the agent finds
  * their room.
  */
-export async function findRoomWithParticipant(identities: string[]): Promise<string | undefined> {
+export async function findRoomWithParticipant(identity: string): Promise<string | undefined> {
   try {
     for (const room of await roomClient.listRooms()) {
       const participants = await participantsOfOpenRoom(room.name)
-      if (participants.some((participant) => identities.includes(participant.identity)))
-        return room.name
+      if (participants.some((participant) => participant.identity === identity)) return room.name
     }
     return undefined
   } catch (error) {

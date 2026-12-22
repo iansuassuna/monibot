@@ -4,10 +4,10 @@ Permite que outras pessoas na VPN entrem nas sessões. Usa um Synapse só para t
 
 | Serviço | Onde roda | Endereço |
 |---|---|---|
-| Caddy (HTTPS) | Servidor, porta 443 | Recebe os quatro endereços |
+| Caddy (HTTPS) | Servidor, porta 443 | Recebe os três endereços |
 | Synapse de teste | Servidor, `127.0.0.1:8018` | `https://matrix.seu-dominio` |
 | Element Call | Servidor, `127.0.0.1:8090` | `https://call.seu-dominio` |
-| `lk-jwt-service` | Servidor, `127.0.0.1:8080` | `https://rtc.seu-dominio` |
+| `lk-jwt-service` | Servidor, `127.0.0.1:8080` | — (só o Synapse fala com ele) |
 | Site, API, worker e modelos | Sua máquina, por um túnel SSH | `https://monibot.seu-dominio` |
 | Áudio e vídeo | LiveKit Cloud | — |
 
@@ -22,7 +22,7 @@ Sem a VPN, os endereços não abrem: o DNS aponta para o IP interno do servidor.
 
 ## 1. Cloudflare
 
-**DNS:** crie quatro registros do tipo A, `matrix`, `call`, `rtc` e `monibot`, com o IP interno do servidor, em modo **DNS only** (nuvem cinza). O IP interno fica visível no DNS público.
+**DNS:** crie três registros do tipo A, `matrix`, `call` e `monibot`, com o IP interno do servidor, em modo **DNS only** (nuvem cinza). O IP interno fica visível no DNS público.
 
 **Token:** em *My Profile → API Tokens*, use o modelo *Edit zone DNS*, limitado a esse domínio. O Caddy o usa para emitir e renovar o certificado. Coloque-o no `.env` da raiz, nunca no chat nem no Git:
 
@@ -55,8 +55,7 @@ cd ~/monibot-external && sudo docker compose logs -f caddy
 ## 4. Conferir (na sua máquina, com a VPN)
 
 ```bash
-curl -s https://matrix.seu-dominio/.well-known/matrix/server              # {"m.server":"matrix.seu-dominio:443"}
-curl -s -o /dev/null -w '%{http_code}\n' https://rtc.seu-dominio/healthz  # 200
+curl -s https://matrix.seu-dominio/.well-known/matrix/client              # endereço do Synapse, que o lk-jwt-service usa
 curl -s https://call.seu-dominio/config.json                              # endereços do Element Call
 curl -s -o /dev/null -w '%{http_code}\n' https://monibot.seu-dominio      # 502 com o site desligado
 ```
@@ -64,7 +63,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://monibot.seu-dominio      # 502 
 Se o nome não resolver, o DNS da VPN pode estar escondendo domínios públicos que apontam para IPs internos. Compare com `dig +short matrix.seu-dominio @1.1.1.1`. A solução para todos é pedir à equipe de rede uma exceção para o domínio. Até lá, cada computador precisa desta linha no `/etc/hosts`:
 
 ```
-IP-DO-SERVIDOR matrix.seu-dominio call.seu-dominio rtc.seu-dominio monibot.seu-dominio
+IP-DO-SERVIDOR matrix.seu-dominio call.seu-dominio monibot.seu-dominio
 ```
 
 ## 5. Testar

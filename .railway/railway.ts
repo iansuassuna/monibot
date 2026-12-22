@@ -87,7 +87,6 @@ export default defineRailway(() => {
     env: {
       PORT: '8008',
       MATRIX_SERVER_NAME: publicDomain('synapse'),
-      RTC_DOMAIN: publicDomain('lk-jwt-service'),
       MONIBOT_API_URL: `${privateUrl('api', 3001)}/api/matrix`,
       MATRIX_AS_TOKEN: from('api', 'MATRIX_AS_TOKEN'),
       MATRIX_WEBHOOK_SECRET: from('api', 'MATRIX_WEBHOOK_SECRET'),
@@ -127,7 +126,6 @@ export default defineRailway(() => {
     env: {
       PORT: '8080',
       MATRIX_SERVER_NAME: publicDomain('synapse'),
-      RTC_DOMAIN: publicDomain('lk-jwt-service'),
     },
   })
 

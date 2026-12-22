@@ -10,7 +10,7 @@ listeners:
     x_forwarded: true
     bind_addresses: ["0.0.0.0"]
     resources:
-      - names: [client, federation, openid]
+      - names: [client]
         compress: false
 database:
   name: sqlite3
@@ -53,10 +53,3 @@ rc_message:
 rc_delayed_event_mgmt:
   per_second: 1
   burst_count: 20
-
-# Advertise lk-jwt-service's own address to clients of the earlier MatrixRTC flow.
-serve_server_wellknown: true
-extra_well_known_client_content:
-  org.matrix.msc4143.rtc_foci:
-    - type: livekit
-      livekit_service_url: "http://localhost:8080"

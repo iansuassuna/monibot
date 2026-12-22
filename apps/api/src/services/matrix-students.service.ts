@@ -67,12 +67,12 @@ export async function issueCallCredentials(
   if (!sharedKey) throw new HttpError(409, 'CONFLICT', 'Tutoring session has no call key')
   // A rejoin from the same device republishes an identical membership, which Synapse drops: no
   // event, no dispatch. The student is about to join, so make sure the agent will be there.
-  // That membership is still in the room state, and tells which identity the agent needs.
-  const focus = callFocusFromRoomState(roomState, env.MATRIX_BOT_USER_ID)
-  if (focus && hasAdoptedCallRoom(row)) {
+  // That membership is still in the room state.
+  const wasInCall = callFocusFromRoomState(roomState, env.MATRIX_BOT_USER_ID) !== undefined
+  if (wasInCall && hasAdoptedCallRoom(row)) {
     await ensureAgentDispatched(row.livekitRoomName, {
       sessionId,
-      participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID, focus),
+      participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
     }).catch((error: unknown) =>
       logger.warn('Could not ensure the agent before the student joins', { sessionId, error })
     )
