@@ -346,7 +346,7 @@ Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidi
 - [ ] Comparar STTs com transcrição em tempo real em português, locais primeiro; na nuvem, só com o termo de consentimento e a aprovação ética.
 - [ ] Muda o `sttLatencyMs` e o tempo total: decidir antes da coleta e registrar na metodologia.
 
-**Element Call na geração anterior.** As versões fixadas (Element Call v0.28.0, Synapse 1.163 no local e 1.165 no servidor, `lk-jwt-service` anterior à 0.10) seguem o fluxo antigo do MatrixRTC. A documentação atual, lida em 2026-12-20 na branch `main` dos dois projetos, descreve outro:
+**Element Call na geração anterior.** As versões fixadas (em 2026-12-20: Element Call v0.28.0, Synapse 1.163 no local e 1.165 no servidor, `lk-jwt-service` anterior à 0.10) seguem o fluxo antigo do MatrixRTC. A documentação atual, lida em 2026-12-20 na branch `main` dos dois projetos, descreve outro:
 
 | Ponto | Documentação atual | MoniBot |
 |---|---|---|
@@ -354,7 +354,7 @@ Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidi
 | Descoberta do LiveKit | `GET /_matrix/client/v1/rtc/transports` (`matrix_rtc.transports` no Synapse) | `.well-known` com `rtc_foci` e `livekit_service_url` no `config.json`, que a documentação reserva para desenvolvimento |
 | Token do LiveKit | Pedido ao Synapse (`/rtc/livekit/get_token`), com o `lk-jwt-service` como application service que confere a participação na sala | `/sfu/get` direto, com um token OpenID conferido pela federação (por isso o `synapse-tls` na 8448) e `LIVEKIT_FULL_ACCESS_HOMESERVERS`, hoje descontinuado. Desde 2026-12-21 o `lk-jwt-service` já é application service e confere a participação na sala |
 | Saída da chamada | Saída agendada delegada ao `lk-jwt-service`, acionada pelo webhook do LiveKit | O Element Call agenda e renova pelo widget |
-| Presença | `call.member`, migrando para sticky events (MSC4354) | `call.member` em `compatibility`; sticky events recusados, ausentes no Synapse 1.163 |
+| Presença | `call.member`, migrando para sticky events (MSC4354) | `call.member` em `compatibility`; sticky events recusados |
 | Criptografia | Chaves por participante no modo embutido | Senha compartilhada, porque o agente não troca chaves por Olm |
 | Agente | Não previsto | Próprio: a API recebe o `call.member`, chama o agente e publica a presença dele |
 
@@ -370,13 +370,14 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - **Situação (2026-12-21):** migração em andamento, em PRs pequenos, com o fluxo atual em uso até a virada. Tudo antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
 - **Por que o application service vem antes do Synapse novo:** a partir do 1.164, o Synapse só aceita renovar ou enviar uma saída agendada de quem a criou ou de um application service que age por ele. Testado em 2026-12-21: sem autenticação, o 1.163.0 responde 200 e o 1.167.1, 401. Com o `lk-jwt-service` avulso, subir o Synapse deixaria na chamada quem fecha a aba.
 - **Application service (2026-12-21):** o `lk-jwt-service` só dá token do LiveKit a quem está na sala Matrix, pelo pedido direto e pelo Synapse; antes, bastava ter conta no servidor. Ele só pode agir em nome das contas `@aluno-…`. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 27 s. Falta aplicar no Railway (`apply` e depois `deploy`).
+- **Synapse 1.167.1 e `lk-jwt-service` 0.11.0 (2026-12-21):** o Synapse já anuncia o LiveKit em `matrix_rtc.transports`, mas as chamadas seguem no fluxo atual: a 0.11 ainda atende o `/sfu/get`. O webhook do LiveKit passa a avisar as saídas, e a consulta de 30 s fica de reserva. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 20 s, avisada pelo webhook. Voltar ao 1.163.0 funciona: ele iniciou com uma cópia do banco já atualizado e respondeu com as salas. No Railway falta aplicar e cadastrar o webhook no LiveKit Cloud.
 
 - [x] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
 - [x] Planejar a migração com a etapa 7: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele.
 - [x] `lk-jwt-service` 0.10.1 e consulta periódica ao LiveKit.
 - [x] API aceita os dois fluxos.
 - [x] `lk-jwt-service` 0.10.1 como application service, ainda no Synapse 1.163.0 e no fluxo atual.
-- [ ] Synapse 1.167.1 e, em seguida, `lk-jwt-service` 0.11, com `matrix_rtc.transports` e webhook. Antes, cópia do volume do Synapse: a migração do banco dele não tem volta.
+- [x] Synapse 1.167.1 e `lk-jwt-service` 0.11.0, com `matrix_rtc.transports` e webhook, ainda no fluxo atual.
 - [ ] Element Call 0.30.2 e `matrix-js-sdk` 45.4.0, ainda no fluxo atual.
 - [ ] Virada: o `widget-driver` pede transporte, token e saída ao Synapse.
 - [ ] Limpeza do fluxo antigo.

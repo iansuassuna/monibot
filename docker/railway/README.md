@@ -35,6 +35,15 @@ A ordem importa: o Synapse só inicia depois que os endereços existem, porque o
 
 Para atualizar o código, repita só o `deploy`. Se o `.railway/railway.ts` também mudou, rode `apply` antes. Entre um e outro as chamadas podem falhar: faça os dois fora de uma sessão.
 
+## Webhook do LiveKit
+
+O LiveKit Cloud avisa o `lk-jwt-service` quando alguém sai da chamada. Cadastre uma vez, no painel do LiveKit Cloud, em *Settings → Webhooks*:
+
+- **URL:** `https://<endereço do lk-jwt-service>/sfu_webhook`
+- **Signing API key:** a mesma chave de `LIVEKIT_API_KEY`. Com outra, o serviço recusa os avisos.
+
+Sem o webhook, a saída de quem fecha a aba depende da consulta periódica, a cada 30 s.
+
 ## Domínio próprio
 
 Só o `web` pode ter um domínio próprio:
