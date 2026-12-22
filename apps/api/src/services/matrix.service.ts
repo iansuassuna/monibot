@@ -19,7 +19,7 @@ import {
   callFocusFromRoomState,
   isReplayedMembership,
   livekitFocusOf,
-  livekitIdentitiesOf,
+  livekitIdentityOf,
   pendingMembershipLeaves,
   pollUntil,
 } from '../lib/matrix-rtc'
@@ -57,11 +57,12 @@ const PARTICIPANT_ROOM_POLL_MS = 250
  * MSC4143: a membership whose content advertises a LiveKit focus (MSC4195) means the sender
  * joined the call; empty content means they left.
  */
-function readMembership({ content }: MatrixCallMemberEvent) {
-  const focus = livekitFocusOf(content.foci_preferred)
+function hasJoinedCall({ content }: MatrixCallMemberEvent): boolean {
   const activeType = content.focus_active?.type
-  const joined = focus !== undefined || LIVEKIT_FOCUS_TYPES.some((type) => type === activeType)
-  return { joined, focus }
+  return (
+    livekitFocusOf(content.foci_preferred) !== undefined ||
+    LIVEKIT_FOCUS_TYPES.some((type) => type === activeType)
+  )
 }
 
 type CallRoom =
@@ -76,10 +77,10 @@ type CallRoom =
  * has long since connected, or has left.
  */
 async function resolveCallRoom(event: MatrixCallMemberEvent): Promise<CallRoom> {
-  const identities = livekitIdentitiesOf(event)
-  if (identities.length === 0) return { kind: 'unknown' }
+  const identity = livekitIdentityOf(event)
+  if (!identity) return { kind: 'unknown' }
   const replayed = isReplayedMembership(event.origin_server_ts, Date.now())
-  const roomName = await pollUntil(() => findRoomWithParticipant(identities), {
+  const roomName = await pollUntil(() => findRoomWithParticipant(identity), {
     timeoutMs: replayed ? 0 : PARTICIPANT_ROOM_TIMEOUT_MS,
     intervalMs: PARTICIPANT_ROOM_POLL_MS,
   })
@@ -99,14 +100,13 @@ export async function handleCallMemberEvent(
   if (event.sender === env.MATRIX_BOT_USER_ID) {
     return { action: 'ignored', sessionId: null, reason: 'Own MatrixRTC membership' }
   }
-  const { joined, focus } = readMembership(event)
   const sessions = await findSessionsByMatrixRoom(event.room_id)
   const session = sessions.find((row) => row.status !== 'ended')
 
   if (!session) {
     return { action: 'ignored', sessionId: null, reason: 'No open tutoring session for this room' }
   }
-  if (!joined) return { action: 'member_left', sessionId: session.id }
+  if (!hasJoinedCall(event)) return { action: 'member_left', sessionId: session.id }
 
   // The agent must join the participants' room, not the one minted at session creation. A member
   // without a LiveKit identity (older clients) falls back to the session's own room; one with an
@@ -132,7 +132,7 @@ export async function handleCallMemberEvent(
   const active = await markSessionActive(target)
   await ensureAgentDispatched(active.livekitRoomName, {
     sessionId: active.id,
-    participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID, focus),
+    participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
   })
   logger.info('Agent dispatched from MatrixRTC membership', {
     sessionId: active.id,

@@ -1,5 +1,6 @@
 # Test homeserver for the external test: its own server_name, next to (never inside) any other Synapse.
 server_name: "matrix.__DOMAIN__"
+# Also served in /.well-known/matrix/client, where lk-jwt-service finds this server.
 public_baseurl: "https://matrix.__DOMAIN__/"
 pid_file: /data/homeserver.pid
 listeners:
@@ -10,7 +11,7 @@ listeners:
     x_forwarded: true
     bind_addresses: ["127.0.0.1"]
     resources:
-      - names: [client, openid]
+      - names: [client]
         compress: false
 database:
   name: sqlite3
@@ -24,8 +25,7 @@ report_stats: false
 suppress_key_server_warning: true
 
 # Students' accounts come from MoniBot's appservice, so nobody needs to register, and no other
-# homeserver needs to talk to this one. Of the federation API, lk-jwt-service only uses the OpenID
-# endpoint.
+# homeserver needs to talk to this one.
 enable_registration: false
 # The exception is an administrator, created on the server itself with `register_new_matrix_user`,
 # which needs this secret. Synapse creates the file on its first start.
@@ -56,11 +56,3 @@ rc_message:
 rc_delayed_event_mgmt:
   per_second: 1
   burst_count: 20
-
-# lk-jwt-service finds this server through these (port 443, as 8448 is closed), and clients
-# of the earlier MatrixRTC flow find lk-jwt-service.
-serve_server_wellknown: true
-extra_well_known_client_content:
-  org.matrix.msc4143.rtc_foci:
-    - type: livekit
-      livekit_service_url: "https://rtc.__DOMAIN__"

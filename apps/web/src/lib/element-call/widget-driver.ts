@@ -8,7 +8,6 @@ import {
 } from 'matrix-js-sdk'
 import {
   type Capability,
-  type IOpenIDUpdate,
   type IRoomEvent,
   type IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData,
   type IRtcLivekitDelegateDelayedLeaveFromWidgetResponseData,
@@ -18,8 +17,6 @@ import {
   type ISendDelayedEventDetails,
   type ISendEventDetails,
   type IWidgetApiErrorResponseDataDetails,
-  OpenIDRequestState,
-  type SimpleObservable,
   WidgetDriver,
 } from 'matrix-widget-api'
 
@@ -214,13 +211,5 @@ export class ElementCallWidgetDriver extends WidgetDriver {
 
   override async sendDelayedStickyEvent(): Promise<ISendDelayedEventDetails> {
     throw new Error('Sticky events (MSC4354) are not supported by this widget host')
-  }
-
-  /** The OpenID token lets lk-jwt-service issue Element Call's LiveKit token. */
-  override askOpenID(observer: SimpleObservable<IOpenIDUpdate>): void {
-    this.client.getOpenIdToken().then(
-      (token) => observer.update({ state: OpenIDRequestState.Allowed, token }),
-      () => observer.update({ state: OpenIDRequestState.Blocked })
-    )
   }
 }

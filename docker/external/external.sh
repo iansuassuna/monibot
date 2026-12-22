@@ -74,7 +74,6 @@ render() {
   "default_server_config": {
     "m.homeserver": { "base_url": "https://$matrix", "server_name": "$matrix" }
   },
-  "livekit": { "livekit_service_url": "https://rtc.$domain" },
   "matrix_rtc_mode": "compatibility"
 }
 JSON
