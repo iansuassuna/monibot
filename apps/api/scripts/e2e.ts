@@ -825,9 +825,23 @@ async function directCallToken(roomId: string) {
   })
 }
 
+/** The SFU address Synapse advertises, which token requests through it must repeat. */
+async function advertisedLivekitUrl() {
+  const response = await fetch(new URL('/_matrix/client/v1/rtc/transports', homeserverUrl), {
+    headers: { authorization: `Bearer ${issuedAccessToken}` },
+  })
+  assert(response.status === 200, `transports status ${response.status}`)
+  const { transports } = (await response.json()) as {
+    transports: { type: string; url?: string }[]
+  }
+  const url = transports.find((transport) => transport.type === 'm.livekit')?.url
+  assert(url, 'Synapse advertises an m.livekit transport')
+  return url
+}
+
 /** Asks for the same token through Synapse, which forwards the request to lk-jwt-service. */
 function homeserverCallToken(roomId: string, livekitUrl: string) {
-  return asStudent('/_matrix/client/unstable/io.element.msc4195/rtc/livekit/get_token', {
+  return asStudent('/_matrix/client/v1/rtc/livekit/get_token', {
     server_name: botUserId.slice(botUserId.indexOf(':') + 1),
     url: livekitUrl,
     room_id: roomId,
@@ -841,7 +855,7 @@ await check(
   async () => {
     const direct = await directCallToken(callRoomId)
     assert(direct.status === 200, `member, direct: status ${direct.status}`)
-    const { url } = (await direct.json()) as { url: string }
+    const url = await advertisedLivekitUrl()
     const proxied = await homeserverCallToken(callRoomId, url)
     assert(proxied.status === 200, `member, via Synapse: status ${proxied.status}`)
 

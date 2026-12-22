@@ -9,6 +9,7 @@ mkdir -p /data/media_store
 MATRIX_BOT_USER_ID="@monibot:$MATRIX_SERVER_NAME" sh /config/render-appservice.sh > /config/monibot-appservice.yaml
 sh /config/render-lk-jwt-appservice.sh > /config/lk-jwt-appservice.yaml
 sed -e "s|matrix\.__DOMAIN__|$MATRIX_SERVER_NAME|g" -e "s|rtc\.__DOMAIN__|$RTC_DOMAIN|g" \
+  -e "s|__LIVEKIT_URL__|${LIVEKIT_URL:?}|" \
   /config/synapse-homeserver.template.yaml > /config/homeserver.yaml
 { [ -f /data/signing.key ] && [ -f /data/registration_shared_secret ]; } \
   || python -m synapse.app.homeserver -c /config/homeserver.yaml --generate-keys

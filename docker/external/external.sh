@@ -60,7 +60,8 @@ render() {
   MATRIX_SERVER_NAME="$matrix" LK_JWT_URL=http://127.0.0.1:8080 \
     LIVEKIT_AS_TOKEN="$as_token" LIVEKIT_HS_TOKEN="$hs_token" \
     sh "$ROOT/docker/synapse/render-lk-jwt-appservice.sh" > "$OUT/synapse/lk-jwt-appservice.yaml"
-  sed "s|__DOMAIN__|$domain|g" "$HERE/synapse-homeserver.template.yaml" > "$OUT/synapse/homeserver.yaml"
+  sed -e "s|__DOMAIN__|$domain|g" -e "s|__LIVEKIT_URL__|$livekit|" "$HERE/synapse-homeserver.template.yaml" \
+    > "$OUT/synapse/homeserver.yaml"
   cp "$ROOT/docker/synapse/log.config" "$OUT/synapse/"
 
   cp "$HERE/caddy/Dockerfile" "$HERE/caddy/Caddyfile" "$OUT/caddy/"
@@ -84,7 +85,6 @@ LIVEKIT_JWT_BIND=:8080
 LIVEKIT_URL=$livekit
 LIVEKIT_KEY=$(secret LIVEKIT_API_KEY)
 LIVEKIT_SECRET=$(secret LIVEKIT_API_SECRET)
-LIVEKIT_FULL_ACCESS_HOMESERVERS=$matrix
 LIVEKIT_HS_SERVER_NAME=$matrix
 LIVEKIT_AS_TOKEN=$as_token
 LIVEKIT_HS_TOKEN=$hs_token

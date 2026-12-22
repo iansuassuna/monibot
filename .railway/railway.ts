@@ -92,6 +92,7 @@ export default defineRailway(() => {
       MATRIX_AS_TOKEN: from('api', 'MATRIX_AS_TOKEN'),
       MATRIX_WEBHOOK_SECRET: from('api', 'MATRIX_WEBHOOK_SECRET'),
       LK_JWT_URL: privateUrl('lk-jwt-service', 8080),
+      LIVEKIT_URL: livekit.LIVEKIT_URL,
       LIVEKIT_AS_TOKEN: from('lk-jwt-service', 'LIVEKIT_AS_TOKEN'),
       LIVEKIT_HS_TOKEN: from('lk-jwt-service', 'LIVEKIT_HS_TOKEN'),
     },
@@ -101,7 +102,7 @@ export default defineRailway(() => {
   const lkJwtService = service('lk-jwt-service', {
     ...placement,
     source: image(
-      'ghcr.io/element-hq/lk-jwt-service:0.10.1@sha256:52f52d95aa999f225dc38bd69ac521a73cda7379388b9f80acba5961fa6e94c9'
+      'ghcr.io/element-hq/lk-jwt-service:0.11.0@sha256:72fe4465669c0cd5ebd2ade5466f6d03737543b370fc9978c80088009765f037'
     ),
     healthcheck: '/healthz',
     env: {
@@ -110,13 +111,11 @@ export default defineRailway(() => {
       LIVEKIT_URL: livekit.LIVEKIT_URL,
       LIVEKIT_KEY: livekit.LIVEKIT_API_KEY,
       LIVEKIT_SECRET: livekit.LIVEKIT_API_SECRET,
-      // An application service of this homeserver only, so it checks that each caller is in the room.
-      LIVEKIT_FULL_ACCESS_HOMESERVERS: publicDomain('synapse'),
       LIVEKIT_HS_SERVER_NAME: publicDomain('synapse'),
       LIVEKIT_AS_TOKEN: generated,
       LIVEKIT_HS_TOKEN: generated,
-      // No LiveKit webhook reports who left; without this check, a closed tab would stay in the
-      // call for up to an hour.
+      // LiveKit Cloud's webhook reports who left (README). This check covers a lost one: without
+      // either, a closed tab would stay in the call for up to an hour.
       LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS: '30',
     },
   })
