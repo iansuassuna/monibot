@@ -171,8 +171,8 @@ export class ElementCallWidgetDriver extends WidgetDriver {
   }
 
   /**
-   * Element Call 0.28 does not know the `m.livekit` transports Synapse advertises. An empty list
-   * (not an error, which it retries forever) makes it use the LiveKit focus in its own config.json.
+   * An empty list (not an error, which Element Call retries forever) makes it use the LiveKit focus
+   * in its own config.json, and with it the direct token request to lk-jwt-service.
    */
   override async getRtcTransports(): Promise<IRtcTransportsResult> {
     return { rtc_transports: [] }
@@ -183,8 +183,8 @@ export class ElementCallWidgetDriver extends WidgetDriver {
     return []
   }
 
-  // Unused in compatibility mode, so not implemented. The base class throws synchronously, so Element Call
-  // would get no answer at all; a rejected promise becomes an error reply it can handle.
+  // Unused in compatibility mode, so not implemented. The base class throws synchronously, so
+  // Element Call would get no answer at all; a rejected promise becomes an error reply.
   override async sendStickyEvent(): Promise<ISendEventDetails> {
     throw new Error('Sticky events (MSC4354) are not supported by this widget host')
   }

@@ -371,6 +371,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - **Por que o application service vem antes do Synapse novo:** a partir do 1.164, o Synapse só aceita renovar ou enviar uma saída agendada de quem a criou ou de um application service que age por ele. Testado em 2026-12-21: sem autenticação, o 1.163.0 responde 200 e o 1.167.1, 401. Com o `lk-jwt-service` avulso, subir o Synapse deixaria na chamada quem fecha a aba.
 - **Application service (2026-12-21):** o `lk-jwt-service` só dá token do LiveKit a quem está na sala Matrix, pelo pedido direto e pelo Synapse; antes, bastava ter conta no servidor. Ele só pode agir em nome das contas `@aluno-…`. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 27 s. Falta aplicar no Railway (`apply` e depois `deploy`).
 - **Synapse 1.167.1 e `lk-jwt-service` 0.11.0 (2026-12-21):** o Synapse já anuncia o LiveKit em `matrix_rtc.transports`, mas as chamadas seguem no fluxo atual: a 0.11 ainda atende o `/sfu/get`. O webhook do LiveKit passa a avisar as saídas, e a consulta de 30 s fica de reserva. Teste local: `test:e2e` com 45 de 45, `test:voice-e2e` completo com RAG e avatar, e a saída de quem fechou a aba em 20 s, avisada pelo webhook. Voltar ao 1.163.0 funciona: ele iniciou com uma cópia do banco já atualizado e respondeu com as salas. No Railway falta aplicar e cadastrar o webhook no LiveKit Cloud.
+- **Element Call 0.30.2 e `matrix-js-sdk` 45.4.0 (2026-12-22):** corrigem falhas críticas da biblioteca de criptografia (GHSA-f7mj-mq4w-h54w e outras). O Element Call já prefere os endpoints do Synapse, mas só quando recebe um transporte com `url`: enquanto o `widget-driver` responder com a lista vazia, ele segue no fluxo atual. Testado no Chrome, pelo site: entrada, MoniBot visível, aba fechada, volta e desligar. Os avisos no console são os mesmos da 0.28.0 (sticky events e mensagens cifradas entre dispositivos, que o widget recusa).
 
 - [x] Ler a documentação da versão para a qual atualizar: a `main` pode estar à frente da última versão publicada.
 - [x] Planejar a migração com a etapa 7: `matrix_rtc.transports`, `lk-jwt-service` como application service (MSC4502 e MSC4512), webhook do LiveKit para ele.
@@ -378,7 +379,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - [x] API aceita os dois fluxos.
 - [x] `lk-jwt-service` 0.10.1 como application service, ainda no Synapse 1.163.0 e no fluxo atual.
 - [x] Synapse 1.167.1 e `lk-jwt-service` 0.11.0, com `matrix_rtc.transports` e webhook, ainda no fluxo atual.
-- [ ] Element Call 0.30.2 e `matrix-js-sdk` 45.4.0, ainda no fluxo atual.
+- [x] Element Call 0.30.2 e `matrix-js-sdk` 45.4.0, ainda no fluxo atual.
 - [ ] Virada: o `widget-driver` pede transporte, token e saída ao Synapse.
 - [ ] Limpeza do fluxo antigo.
 - [ ] Avaliar o *Embedded Package* no lugar do *Full Package*.

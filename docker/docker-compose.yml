@@ -186,7 +186,7 @@ services:
     network_mode: host
 
   element-call:
-    image: ghcr.io/element-hq/element-call:v0.28.0
+    image: ghcr.io/element-hq/element-call:v0.30.2
     volumes: ["./element-call/config.json:/app/config.json:ro,z"]
     ports: ["8090:8080"]
 
