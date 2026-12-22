@@ -80,4 +80,4 @@ Um `apply` reinicia o `postgres` e o `lk-jwt-service`, que usam imagens prontas.
 - Não crie as contas de teste do README principal, que têm senha conhecida.
 - Para promover um pesquisador, rode o `update` do README principal no banco. Há dois caminhos: entrar no contêiner com `railway ssh --service postgres` e abrir `psql -U monibot`, ou abrir um proxy TCP para a porta 5432 do `postgres` e conectar de fora. O proxy deixa o banco aberto na internet, protegido só pela senha: remova-o assim que terminar.
 - `test:e2e` contra o Railway passa pelo site (`API_BASE_URL` e `WEB_ORIGIN` com o endereço do `web`) e precisa do banco pelo proxy TCP (`DATABASE_URL`), além de `AUTH_SIGN_UP_CODE`.
-- O speaches carrega o Whisper e o Piper ao iniciar (`start.sh`) e registra `warm-up done` no log: espere essa linha antes de chamar alguém. O Ollama carrega o modelo de embeddings na primeira busca.
+- O speaches carrega o Whisper e o Piper ao iniciar (`start.sh`) e registra `warm-up done` no log: espere essa linha antes de chamar alguém. O Ollama faz o mesmo com o modelo de embeddings, com a mesma linha no log.
