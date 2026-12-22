@@ -23,7 +23,7 @@ packages/types     Zod contracts shared by every app, plus the pedagogical promp
 packages/auth      Better Auth (email + password, student/researcher roles)
 packages/logger    Structured logger
 docker/            docker-compose.yml (every container) and its GPU variant, monibot.sh (`bun run up` / `down`),
-                   synapse-panel.sh (`bun run panel`), Dockerfile, synapse/ (homeserver + appservice),
+                   synapse-panel.sh (`bun run panel`), Dockerfile, synapse/ (homeserver + appservices),
                    element-call/, external/ (tests from other computers),
                    railway/ (test deployment on Railway; services in .railway/railway.ts)
 ```
@@ -72,7 +72,7 @@ podman exec monibot-postgres-1 psql -U monibot -c "update \"user\" set role='res
 `bun run up` runs the apps on the host. To run them in containers as well:
 
 ```bash
-cp .env.example .env    # fill the secrets, including MATRIX_AS_TOKEN
+cp .env.example .env    # fill the secrets, including the MATRIX_ and LIVEKIT_ AS/HS tokens
 docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d --build
 ```
 
@@ -85,9 +85,9 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 | ollama | 11434 | `ollama-init` pulls the embedding and LLM models |
 | speaches | 8000 | `speaches-init` downloads Whisper and Piper |
 | livekit | 7880/7881/7882udp | host networking; dev keys `devkey` / `secret` |
-| synapse | 8008 | local homeserver `localhost`, open registration, MoniBot appservice; host networking |
+| synapse | 8008 | local homeserver `localhost`, open registration, MoniBot and lk-jwt-service appservices; host networking |
 | synapse-tls | 8448 | Synapse's federation API over TLS, with a local CA |
-| lk-jwt-service | 8080 | LiveKit tokens for Element Call |
+| lk-jwt-service | 8080 | LiveKit tokens for Element Call, only for members of the call's Matrix room |
 | element-call | 8090 | MatrixRTC client |
 | panel | 8095 | only with `bun run panel` |
 
@@ -143,7 +143,7 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 44 HTTP checks (needs api + Postgres + Synapse; LiveKit/Ollama optional)
+bun run --cwd apps/api test:e2e                # 45 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
   bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```
@@ -162,8 +162,9 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `API_INTERNAL_URL` | `http://localhost:3001` | where the web server reaches the API — **baked in at `next build`** |
 | `AGENT_SECRET` | — | worker ↔ API authentication (`x-agent-secret`) |
 | `MATRIX_WEBHOOK_SECRET` / `MATRIX_AS_TOKEN` | — | appservice `hs_token` / `as_token`; without `MATRIX_AS_TOKEN` the API cannot publish MoniBot's call membership, so Element Call does not show it |
+| `LIVEKIT_AS_TOKEN` / `LIVEKIT_HS_TOKEN` | — | `lk-jwt-service`'s own appservice tokens, used by it and Synapse: random and different from the two above. Required by the containers |
 | `MATRIX_HOMESERVER_URL` | `http://127.0.0.1:8008` | Synapse client-server API, used as the appservice bot |
-| `MATRIX_BOT_USER_ID` | `@monibot:localhost` | the appservice's `sender_localpart` user; its server part is the homeserver's `server_name`. For a homeserver other than the local one, generate its registration file with `docker/synapse/render-appservice.sh` |
+| `MATRIX_BOT_USER_ID` | `@monibot:localhost` | the appservice's `sender_localpart` user; its server part is the homeserver's `server_name`. For a homeserver other than the local one, generate its registration file with `docker/synapse/render-appservice.sh`, and `lk-jwt-service`'s with `render-lk-jwt-appservice.sh` |
 | `MATRIX_PUBLIC_URL` / `ELEMENT_CALL_URL` | `MATRIX_HOMESERVER_URL` / `http://127.0.0.1:8090` | Synapse and Element Call as reached by students' browsers (the call credentials carry them) |
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |

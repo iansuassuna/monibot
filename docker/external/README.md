@@ -18,7 +18,7 @@ Sem a VPN, os endereços não abrem: o DNS aponta para o IP interno do servidor.
 - Um domínio na sua conta da Cloudflare. Ela só cuida do DNS; o tráfego não passa por ela.
 - A porta 443 do servidor livre e acessível pela VPN. Uma porta sem serviço pode parecer bloqueada: teste com algo escutando nela.
 - `sudo` no servidor, para o Docker.
-- No `.env`, a URL `wss://…`, a chave e o segredo do projeto no LiveKit Cloud, com a observabilidade desligada.
+- No `.env`, a URL `wss://…`, a chave e o segredo do projeto no LiveKit Cloud, com a observabilidade desligada. Também o `LIVEKIT_AS_TOKEN` e o `LIVEKIT_HS_TOKEN`, aleatórios e diferentes entre si.
 
 ## 1. Cloudflare
 

@@ -41,11 +41,13 @@ livekit_cloud_url() {
 }
 
 render() {
-  local domain matrix livekit dns_token
+  local domain matrix livekit dns_token as_token hs_token
   domain="$(external DOMAIN)"
   matrix="matrix.$domain"
   livekit="$(livekit_cloud_url)"
   dns_token="$(secret CLOUDFLARE_DNS_TOKEN)"
+  as_token="$(secret LIVEKIT_AS_TOKEN)"
+  hs_token="$(secret LIVEKIT_HS_TOKEN)"
   # The files hold secrets.
   umask 077
   rm -rf "$OUT"
@@ -55,6 +57,9 @@ render() {
   MATRIX_BOT_USER_ID="@monibot:$matrix" MONIBOT_API_URL=http://127.0.0.1:3101/api/matrix \
     MATRIX_AS_TOKEN="$(secret MATRIX_AS_TOKEN)" MATRIX_WEBHOOK_SECRET="$(secret MATRIX_WEBHOOK_SECRET)" \
     sh "$ROOT/docker/synapse/render-appservice.sh" > "$OUT/synapse/monibot-appservice.yaml"
+  MATRIX_SERVER_NAME="$matrix" LK_JWT_URL=http://127.0.0.1:8080 \
+    LIVEKIT_AS_TOKEN="$as_token" LIVEKIT_HS_TOKEN="$hs_token" \
+    sh "$ROOT/docker/synapse/render-lk-jwt-appservice.sh" > "$OUT/synapse/lk-jwt-appservice.yaml"
   sed "s|__DOMAIN__|$domain|g" "$HERE/synapse-homeserver.template.yaml" > "$OUT/synapse/homeserver.yaml"
   cp "$ROOT/docker/synapse/log.config" "$OUT/synapse/"
 
@@ -80,6 +85,9 @@ LIVEKIT_URL=$livekit
 LIVEKIT_KEY=$(secret LIVEKIT_API_KEY)
 LIVEKIT_SECRET=$(secret LIVEKIT_API_SECRET)
 LIVEKIT_FULL_ACCESS_HOMESERVERS=$matrix
+LIVEKIT_HS_SERVER_NAME=$matrix
+LIVEKIT_AS_TOKEN=$as_token
+LIVEKIT_HS_TOKEN=$hs_token
 LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30
 ENV
   echo "Server files written to docker/external/out/ (they contain secrets: never commit or share them)"
