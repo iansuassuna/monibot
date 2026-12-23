@@ -65,6 +65,7 @@ export class TutorAgent extends voice.Agent {
     const { session, publisher, tracker, onSources } = this.options
     const transcript = newMessage.textContent?.trim() ?? ''
     const turnId = tracker.onUserTurnCompleted({ transcript })
+    this.stopIfStudentLeft(turnId)
 
     if (!session.ragEnabled) {
       onSources([])
@@ -109,6 +110,15 @@ export class TutorAgent extends voice.Agent {
       publisher.publish({ state: 'idle' })
       throw new voice.StopResponse()
     }
+    this.stopIfStudentLeft(turnId)
     publisher.publish({ state: 'thinking' })
+  }
+
+  /** Interrupting the session only reaches an answer that already exists, not one about to. */
+  private stopIfStudentLeft(turnId: string): void {
+    const { publisher, tracker } = this.options
+    if (tracker.isOpen(turnId)) return
+    publisher.publish({ state: 'idle' })
+    throw new voice.StopResponse()
   }
 }

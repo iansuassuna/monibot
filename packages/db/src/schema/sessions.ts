@@ -1,4 +1,5 @@
 import {
+  ANSWER_ENDINGS,
   CALL_CLIENTS,
   DEFAULT_LLM_MODEL,
   type RetrievedChunkRef,
@@ -24,6 +25,8 @@ export const tutoringSessionStatusEnum = pgEnum(
 )
 
 export const callClientEnum = pgEnum('call_client', CALL_CLIENTS)
+
+export const answerEndingEnum = pgEnum('answer_ending', ANSWER_ENDINGS)
 
 export const turnDiscardReasonEnum = pgEnum('turn_discard_reason', TURN_DISCARD_REASONS)
 
@@ -70,6 +73,8 @@ export const interactionLogs = pgTable(
     studentTranscript: text('student_transcript').notNull(),
     retrievedChunks: jsonb('retrieved_chunks').$type<RetrievedChunkRef[]>().notNull().default([]),
     agentResponse: text('agent_response').notNull(),
+    /** Null only for turns recorded before endings were: how they ended is unknown. */
+    answerEnding: answerEndingEnum('answer_ending'),
     sttLatencyMs: integer('stt_latency_ms').notNull(),
     ragLatencyMs: integer('rag_latency_ms').notNull(),
     llmTtftMs: integer('llm_ttft_ms').notNull(),

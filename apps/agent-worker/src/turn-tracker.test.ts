@@ -66,6 +66,7 @@ describe('TurnTracker', () => {
         llmTotalLatencyMs: 1800,
         ttsLatencyMs: 151,
         totalE2eLatencyMs: 980,
+        answerEnding: 'complete',
       },
     ])
   })
@@ -89,6 +90,49 @@ describe('TurnTracker', () => {
   test('the greeting belongs to no turn', () => {
     const { tracker } = createTracker({ ragEnabled: true })
     expect(tracker.onAgentResponse('Olá!', COMPLETE)).toBeUndefined()
+  })
+
+  test('tells an answer talked over from one the student left', () => {
+    const { tracker, valid } = createTracker({ ragEnabled: false })
+    speakAnswer(tracker, 'A', 10_000)
+    tracker.onAgentResponse('começo da resposta A', { interrupted: true })
+    speakAnswer(tracker, 'B', 20_000)
+    tracker.onStudentLeft()
+    tracker.onAgentResponse('começo da resposta B', { interrupted: true })
+    expect(valid.map((log) => [log.agentResponse, log.answerEnding])).toEqual([
+      ['começo da resposta A', 'interrupted'],
+      ['começo da resposta B', 'student_left'],
+    ])
+  })
+
+  test('an answer that finished as the student left was heard in full', () => {
+    const { tracker, valid } = createTracker({ ragEnabled: false })
+    speakAnswer(tracker, 'A', 10_000)
+    tracker.onStudentLeft()
+    tracker.onAgentResponse('resposta A', COMPLETE)
+    expect(valid.map((log) => log.answerEnding)).toEqual(['complete'])
+  })
+
+  test('discards a turn whose student left before any audio, and the answer must not start', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
+    const turnId = tracker.onUserTurnCompleted({ transcript: 'pergunta' })
+    expect(tracker.isOpen(turnId)).toBe(true)
+    tracker.onStudentLeft()
+    tracker.onStudentReturned()
+    expect(tracker.isOpen(turnId)).toBe(false)
+    tracker.onSessionEnd()
+    expect(valid).toEqual([])
+    expect(discarded.map((turn) => [turn.turnId, turn.reason])).toEqual([[turnId, 'student_left']])
+  })
+
+  test('a question transcribed after its student left gets no answer until they return', () => {
+    const { tracker, discarded } = createTracker({ ragEnabled: true })
+    tracker.onStudentLeft()
+    const late = tracker.onUserTurnCompleted({ transcript: 'pergunta tardia' })
+    expect(tracker.isOpen(late)).toBe(false)
+    expect(discarded.map((turn) => turn.reason)).toEqual(['student_left'])
+    tracker.onStudentReturned()
+    expect(tracker.isOpen(tracker.onUserTurnCompleted({ transcript: 'de volta' }))).toBe(true)
   })
 
   test('forces ragLatencyMs = 0 and no chunks when RAG is disabled, even if retrieval is reported', () => {

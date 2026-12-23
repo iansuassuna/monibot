@@ -268,6 +268,7 @@ const turn = (sessionId: string, ragLatencyMs: number) => ({
   sessionId,
   studentTranscript: 'Como funciona um laço for?',
   agentResponse: 'O que você acha que acontece a cada repetição?',
+  answerEnding: 'complete',
   retrievedChunks: [],
   sttLatencyMs: 310,
   ragLatencyMs,

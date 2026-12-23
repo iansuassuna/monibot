@@ -42,6 +42,15 @@ export const AGENT_MATRIX_MEMBERSHIP_OUTCOMES = [
   'not_applicable',
 ] as const
 
+/** How the answer of a turn ended, i.e. whether the student heard all of it. */
+export const ANSWER_ENDINGS = [
+  'complete',
+  /** The student talked over it. */
+  'interrupted',
+  /** The student left the call while it was playing. */
+  'student_left',
+] as const
+
 /** Why a voice turn is missing from `interaction_logs`. */
 export const TURN_DISCARD_REASONS = [
   /** The SDK did not report when the student stopped speaking, so there is no total latency. */
@@ -54,6 +63,8 @@ export const TURN_DISCARD_REASONS = [
   'superseded',
   /** Retrieval failed, so the agent did not answer (RAG condition). */
   'retrieval_failed',
+  /** The student left before hearing any of the answer. */
+  'student_left',
   /** The call ended before the agent answered. */
   'session_ended',
 ] as const

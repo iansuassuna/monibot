@@ -70,7 +70,7 @@ bash docker/railway/railway.sh status   # tudo deve estar Online antes de chamar
 bash docker/railway/railway.sh stop     # depois da sessão
 ```
 
-O `stop` remove as implantações, e o uso para de contar. As contas, as salas e o banco ficam nos volumes. O `start` reinicia a última versão que funcionou, sem compilar de novo. Para mudar o código, rode `start` antes do `deploy`: o `deploy` não liga o `postgres`.
+O `stop` remove as implantações, e o uso para de contar. As contas, as salas e o banco ficam nos volumes. O `start` reinicia a última versão que funcionou, sem compilar de novo. Para mudar o código, basta o `deploy`: ele também liga o `postgres` e o `lk-jwt-service` se estiverem desligados.
 
 Um `apply` reinicia o `postgres` e o `lk-jwt-service`, que usam imagens prontas. Rode `stop` depois dele se não for testar.
 

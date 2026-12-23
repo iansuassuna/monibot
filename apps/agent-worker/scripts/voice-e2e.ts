@@ -28,6 +28,7 @@ import {
 import { createLogger } from '@monibot/logger'
 import {
   type AgentStateEvent,
+  type AnswerEnding,
   agentStateEventSchema,
   type MatrixCallCredentials,
 } from '@monibot/types'
@@ -49,6 +50,7 @@ const question = process.env.E2E_QUESTION ?? 'Professor, por que o meu laço whi
 const TURN_TIMEOUT_MS = 120_000
 /** An agent already in the room (student rejoining) does not greet again. */
 const GREETING_GRACE_MS = 8_000
+const HEARD_BEFORE_LEAVING_MS = 2_500
 
 async function signIn(email: string, password: string): Promise<string> {
   const response = await fetch(`${origin}/api/auth/sign-in/email`, {
@@ -254,6 +256,21 @@ const silence = new Int16Array(frameSize)
 let agentSeenAt: number | undefined
 let spoke = false
 let responsesBeforeQuestion = 0
+
+async function ask(): Promise<void> {
+  logger.info('speaking the question')
+  for (let i = 0; i + frameSize <= samples.length; i += frameSize) {
+    await source.captureFrame(new AudioFrame(samples.slice(i, i + frameSize), rate, 1, frameSize))
+  }
+}
+
+/** Keeps the microphone open, silent, until the condition holds or the time is over. */
+async function listenUntil(done: () => boolean, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!done() && Date.now() < deadline)
+    await source.captureFrame(new AudioFrame(silence, rate, 1, frameSize))
+}
+
 // Real-time pacing: captureFrame resolves as the source consumes each 10 ms frame, and the
 // trailing silence lets the VAD detect the end of speech.
 while (
@@ -271,30 +288,44 @@ while (
     (greeted || graceOver)
   ) {
     responsesBeforeQuestion = responses().length
-    logger.info('speaking the question')
-    for (let i = 0; i + frameSize <= samples.length; i += frameSize) {
-      await source.captureFrame(new AudioFrame(samples.slice(i, i + frameSize), rate, 1, frameSize))
-    }
+    await ask()
     spoke = true
   } else {
     await source.captureFrame(new AudioFrame(silence, rate, 1, frameSize))
   }
 }
+const answer = responses()[responsesBeforeQuestion]
+
+// The same question again, leaving while the answer plays.
+const eventsBeforeLeaving = events.length
+const responsesBeforeLeaving = responses().length
+await ask()
+await listenUntil(
+  () => events.slice(eventsBeforeLeaving).some((event) => event.state === 'speaking'),
+  TURN_TIMEOUT_MS
+)
+await listenUntil(() => false, HEARD_BEFORE_LEAVING_MS)
+const answerPlayingAtLeave = events.at(-1)?.state === 'speaking'
+const leftAt = Date.now()
 await call.leave()
 await room.disconnect()
+while (responses().length === responsesBeforeLeaving && Date.now() - leftAt < 30_000)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+const stoppedAfterMs = Date.now() - leftAt
+const cutAnswer = responses()[responsesBeforeLeaving]
 eventStream.abort()
 
 const states = events.map((event) => event.state)
 const studentEvent = events.find((event) => event.studentTranscript)
-const answer = responses()[responsesBeforeQuestion]
-await new Promise((resolve) => setTimeout(resolve, 3_000))
+await new Promise((resolve) => setTimeout(resolve, 1_000))
 const interactions = (await apiJson(
   '/api/evaluations/export?dataset=interactions&format=json',
   researcherCookie
 )) as {
   sessionId: string
   turnId: string | null
-  createdAt: string
+  agentResponse: string
+  answerEnding: AnswerEnding | null
   ragLatencyMs: number
   retrievedChunkCount: number
   sttLatencyMs: number
@@ -303,9 +334,12 @@ const interactions = (await apiJson(
   ttsLatencyMs: number
   totalE2eLatencyMs: number
 }[]
-const row = interactions
-  .filter((item) => item.sessionId === sessionId && Date.parse(item.createdAt) >= startedAt)
-  .at(-1)
+const rowOf = (event: AgentStateEvent | undefined) =>
+  interactions.find(
+    (item) => item.sessionId === sessionId && event?.turnId && item.turnId === event.turnId
+  )
+const row = rowOf(studentEvent)
+const cutRow = rowOf(cutAnswer)
 
 const checks = [
   { name: 'agent was present in the room', ok: agentSeenAt !== undefined },
@@ -326,8 +360,8 @@ const checks = [
   { name: 'no agent data readable on the LiveKit data channel', ok: readableDataPackets === 0 },
   { name: 'agent spoke an answer', ok: Boolean(answer?.agentResponse) },
   {
-    name: 'telemetry row persisted for the turn, with the id its events carry',
-    ok: Boolean(row?.turnId) && row?.turnId === studentEvent?.turnId,
+    name: 'telemetry row persisted under the id its events carry, heard in full',
+    ok: row?.answerEnding === 'complete',
   },
   {
     name: 'telemetry respects the experimental condition',
@@ -336,6 +370,15 @@ const checks = [
       (session.ragEnabled
         ? (row?.ragLatencyMs ?? -1) >= 0
         : row?.ragLatencyMs === 0 && row.retrievedChunkCount === 0),
+  },
+  {
+    name: `agent stopped talking when the student left (${stoppedAfterMs} ms)`,
+    ok: answerPlayingAtLeave && Boolean(cutAnswer) && stoppedAfterMs < 2_000,
+  },
+  {
+    name: 'that turn is recorded with only the part played',
+    ok:
+      cutRow?.answerEnding === 'student_left' && cutRow.agentResponse === cutAnswer?.agentResponse,
   },
 ]
 const report = {

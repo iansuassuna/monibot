@@ -7,6 +7,7 @@ const log = (n: number): InteractionLogCreate => ({
   sessionId: '0b9f1c2e-3d4a-4b5c-8d6e-7f8091a2b3c4',
   studentTranscript: `pergunta ${n}`,
   agentResponse: 'resposta',
+  answerEnding: 'complete',
   retrievedChunks: [],
   sttLatencyMs: 1,
   ragLatencyMs: 0,
