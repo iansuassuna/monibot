@@ -147,7 +147,8 @@ start_apps() {
   step "Apps (web :3000, API :3001, agent worker)"
   cd "$ROOT"
   # Own process group, so Ctrl+C stops turbo and every app it started.
-  LOG_LEVEL=info setsid bun run dev --env-mode=loose >"$APP_LOG" 2>&1 &
+  LOG_LEVEL=info APP_COMMIT="$(git -C "$ROOT" describe --always --dirty --exclude='*' 2>/dev/null || true)" \
+    setsid bun run dev --env-mode=loose >"$APP_LOG" 2>&1 &
   APPS_PID=$!
   trap stop_apps EXIT
   # Ctrl+C is the normal way to stop: exit cleanly so `bun run` does not report an error.

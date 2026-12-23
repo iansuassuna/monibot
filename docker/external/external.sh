@@ -134,7 +134,8 @@ start() {
   # Why a turn was lost is only in the log. `tee -i` outlives Ctrl+C, to record the shutdown too.
   mkdir -p "$(dirname "$LOG")"
   echo "MoniBot will be online for the VPN at $monibot until you press Ctrl+C (log: $LOG)"
-  bunx turbo run start --env-mode=loose \
+  APP_COMMIT="$(git describe --always --dirty --exclude='*' 2>/dev/null || true)" \
+    bunx turbo run start --env-mode=loose \
     --filter=@monibot/web --filter=@monibot/api --filter=@monibot/agent-worker 2>&1 | tee -i "$LOG"
 }
 

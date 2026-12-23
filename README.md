@@ -136,12 +136,35 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 - Embeddings use `nomic-embed-text-v2-moe` (multilingual, 768-d): the English-centric v1 misranked Portuguese questions in testing. Changing the embedding model requires re-indexing every document.
 - `RETRIEVAL_DEFAULT_MIN_SCORE` is 0.35, calibrated on a small sample. Re-tune it on the real course material.
 
+### What each latency measures
+
+All in integer milliseconds. The worker runs the clocks, except for `ragLatencyMs`, which the API measures.
+
+| Field | Starts | Ends |
+|---|---|---|
+| `sttLatencyMs` | the worker sends the recorded speech to Whisper | the transcript arrives; adds up when the turn had several stretches of speech |
+| `ragLatencyMs` | the API gets the question | the passages are found (embedding + `pgvector`). It leaves out the trip between worker and API |
+| `llmTtftMs` | the request goes to the LLM | its first token arrives |
+| `llmTotalLatencyMs` | the request goes to the LLM | its last token arrives |
+| `ttsLatencyMs` | the **first sentence** goes to Piper | all of that sentence's audio has arrived. It is not the synthesis of the whole answer |
+| `totalE2eLatencyMs` | the student stops speaking, according to the VAD | the first audio of the answer starts playing into the call |
+
+**The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer. In the condition without RAG, the LLM can also start before the end of the turn is confirmed (`preemptiveGeneration`), so its time may overlap that wait.
+
+### Configuration recorded with each session
+
+When MoniBot joins, the worker records what it answers with in `tutoring_sessions.inference_config`: code version, LiveKit Agents version, a hash of the prompts, where the LLM runs, temperature, reasoning effort, preemptive generation, Whisper model and language, voice, embedding model, `topK` and `minScore`. The LLM itself stays in `llmModel`. No key is recorded.
+
+- It never changes afterwards. If a worker with other settings joins the same session, the first configuration stays and the worker logs an error with the session id: **leave that session out, or check it by hand**.
+- Every export has one column per item, empty in sessions with no recorded configuration (from before 2026-12-23, or that MoniBot never joined).
+- The commit is known when the app starts with `bun run up`, `external.sh start` or `railway.sh deploy`; `-dirty` means the files differed from it. With a plain `bun run dev` it is empty.
+
 ## Testing
 
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 49 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
+bun run --cwd apps/api test:e2e                # 51 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
   bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```
@@ -266,7 +289,6 @@ Demo accounts of the development database. A new database does not have them: si
 >
 > - **Atribuição:** definida na criação da sessão e imutável; desde 2026-12-17 é sempre `element_call`. Sessões antigas foram preenchidas pela migração `0003` pela mesma regra: 27 `element_call` e 23 `livekit_web` em 2026-11-10. As sessões Matrix anteriores a essa data usaram o Element Call avulso (link colado pelo pesquisador), sem o avatar em vídeo.
 > - **Por que não comparar diretamente:** a apresentação do avatar muda de natureza (página × vídeo na chamada), o áudio do aluno passa pelo Element Call (criptografia por chave compartilhada, outro processamento de áudio) e a interface é outra. Isso afeta SUS/TAM, a nota de naturalidade do avatar e, potencialmente, as latências.
-> - **O painel *Métricas* agrega por `ragEnabled × avatarEnabled` sem separar `call_client`.** Até isso mudar, filtre as exportações por `callClient` antes de analisar.
-> - **Decidir depois:** descartar os dados `livekit_web` como piloto, analisá-los à parte ou incluir `call_client` como covariável; e registrar a decisão na metodologia.
+> - **Decidido em 2026-12-23:** todas as sessões existentes são testes e serão apagadas antes da coleta. Por isso, o painel *Métricas* continua sem separar `call_client`. Se alguma for mantida, filtre as exportações por `callClient` antes de analisar.
 > - **Base de conhecimento contaminada até 2026-11-10:** a suíte e2e deixava uma cópia do documento de teste "E2E Laços" a cada execução; havia 6 (12 trechos) competindo com o material da disciplina na recuperação do RAG. Foram apagadas em 2026-11-10 e a suíte agora remove o que cria. Turnos RAG anteriores podem ter recuperado esses trechos — confira `retrievedChunks` dos turnos antes dessa data.
-> - **Relacionado:** mudanças futuras no LLM (modelo menor, histórico truncado, limite de resposta) também alteram as latências e as respostas. O modelo já fica registrado por sessão (`llmModel`); qualquer outro ajuste precisa de um marco equivalente.
+> - **Relacionado:** mudanças futuras no LLM (modelo menor, histórico truncado, limite de resposta) também alteram as latências e as respostas. O modelo e os demais ajustes ficam registrados por sessão (`llmModel` e `inference_config`).

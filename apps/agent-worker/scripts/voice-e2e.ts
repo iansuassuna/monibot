@@ -31,6 +31,7 @@ import {
   type AnswerEnding,
   agentStateEventSchema,
   type MatrixCallCredentials,
+  TUTOR_TEMPERATURE,
 } from '@monibot/types'
 import { sharedKeyE2eeOptions } from '../src/e2ee'
 
@@ -326,6 +327,8 @@ const interactions = (await apiJson(
   turnId: string | null
   agentResponse: string
   answerEnding: AnswerEnding | null
+  sttModel: string | null
+  temperature: number | null
   ragLatencyMs: number
   retrievedChunkCount: number
   sttLatencyMs: number
@@ -370,6 +373,10 @@ const checks = [
       (session.ragEnabled
         ? (row?.ragLatencyMs ?? -1) >= 0
         : row?.ragLatencyMs === 0 && row.retrievedChunkCount === 0),
+  },
+  {
+    name: 'session records what it was answered with',
+    ok: Boolean(row?.sttModel) && row?.temperature === TUTOR_TEMPERATURE,
   },
   {
     name: `agent stopped talking when the student left (${stoppedAfterMs} ms)`,

@@ -214,6 +214,7 @@ services:
       WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
       STT_LANGUAGE: ${STT_LANGUAGE:-pt}
       TTS_MODEL: ${TTS_MODEL:-speaches-ai/piper-pt_BR-faber-medium}
+      APP_COMMIT: ${APP_COMMIT:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: [api, livekit, speaches, ollama]
 

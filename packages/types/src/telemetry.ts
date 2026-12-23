@@ -45,6 +45,7 @@ export const turnLatencySchema = z.object({
   ragLatencyMs: latencyMsSchema,
   llmTtftMs: latencyMsSchema,
   llmTotalLatencyMs: latencyMsSchema,
+  /** Full synthesis of the answer's first sentence, not of the whole answer. */
   ttsLatencyMs: latencyMsSchema,
   /** End-of-speech VAD event → first audio frame published to LiveKit. */
   totalE2eLatencyMs: latencyMsSchema,

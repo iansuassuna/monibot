@@ -2,6 +2,7 @@ import {
   ANSWER_ENDINGS,
   CALL_CLIENTS,
   DEFAULT_LLM_MODEL,
+  type InferenceConfig,
   type RetrievedChunkRef,
   TURN_DISCARD_REASONS,
   TUTORING_SESSION_STATUSES,
@@ -50,6 +51,11 @@ export const tutoringSessions = pgTable(
     e2eeKeyCiphertext: text('e2ee_key_ciphertext'),
     /** Methodology flag: `element_call` for every new session (see `CALL_CLIENTS`). */
     callClient: callClientEnum('call_client').notNull().default('livekit_web'),
+    /**
+     * What the agent answered with, reported when it joins and fixed from then on. Null while no
+     * agent has joined, and in sessions from before it was recorded.
+     */
+    inferenceConfig: jsonb('inference_config').$type<InferenceConfig>(),
     status: tutoringSessionStatusEnum('status').notNull().default('scheduled'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),

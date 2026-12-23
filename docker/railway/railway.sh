@@ -79,6 +79,9 @@ deploy() {
   local service
   # Not built here, so nothing below would bring it back after a `stop`, and the API needs it.
   start_if_stopped postgres || true
+  # Recorded with each session: `railway up` sends the files, not their Git history.
+  git describe --always --dirty --exclude='*' \
+    | railway variable set --service agent-worker --skip-deploys --stdin APP_COMMIT >/dev/null
   for service in ollama speaches synapse element-call api web agent-worker; do
     echo "▸ $service"
     railway up --service "$service" --detach

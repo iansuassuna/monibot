@@ -79,9 +79,10 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 | `sttLatencyMs` | sum of `stt_metrics.durationMs` for the utterances of the turn (STT always precedes its turn) |
 | `ragLatencyMs` | server-side `ragLatencyMs` from `/api/knowledge/retrieve` (embedding + pgvector); `0` when RAG disabled |
 | `llmTtftMs` / `llmTotalLatencyMs` | first **non-cancelled** `llm_metrics` (`ttftMs`, `durationMs`); cancelled/preemptive requests report a negative TTFT and are ignored |
-| `ttsLatencyMs` | first `tts_metrics.ttfbMs` of the turn |
+| `ttsLatencyMs` | first `tts_metrics.ttfbMs` of the turn. The OpenAI plugin downloads a sentence whole before its first frame, so this is the full synthesis of the first sentence |
 | `totalE2eLatencyMs` | `agent_state_changed → speaking`.createdAt − `eou_metrics.lastSpeakingTimeMs` (both wall-clock ms from the SDK) |
 
+- `describeInference` (`src/inference-config.ts`) reports what the worker answers with when it joins (`POST /api/sessions/:id/inference-config`), once per session: another configuration gets a 409. A new setting that can change answers or latencies goes into `workerInferenceConfigSchema`.
 - When the student talks over an answer, the SDK completes the new turn **before** it reports the interrupted answer (`ConversationItemAdded` with `interrupted`). Both turns stay open until then, LLM/TTS metrics are matched by `speechId`, and the interrupted turn counts as valid, with the part of the answer that was played.
 - A turn missing a measurement, with no detected end of speech, or with a negative span never counts as valid: it goes to `discarded_turns` (`POST /api/telemetry/discarded-turns`) with one of `TURN_DISCARD_REASONS` and whatever was measured, like a turn superseded, left unanswered when the call ends, or whose retrieval failed. It is never stored with a made-up value.
 - Every turn gets a `turnId` when it starts (`onUserTurnCompleted`), carried by its agent events and its telemetry. The API records it once per session: a turn resent after a lost response returns the row already stored. Null only in rows from before 2026-12-23.

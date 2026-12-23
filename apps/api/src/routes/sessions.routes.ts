@@ -5,6 +5,7 @@ import {
   idParamsSchema,
   listTutoringSessionsQuerySchema,
   matrixCallMemberEventSchema,
+  workerInferenceConfigSchema,
 } from '@monibot/types'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
@@ -29,6 +30,7 @@ import {
   getSession,
   getSessionRow,
   listSessions,
+  recordInferenceConfig,
 } from '../services/sessions.service'
 
 /** Below Bun's `idleTimeout` (255 s) and typical proxy timeouts. */
@@ -96,6 +98,17 @@ export const sessionsRoutes = new Hono()
   })
   .get('/:id/e2ee-key', requireAgentSecret, validate('param', idParamsSchema), async (c) =>
     c.json(success(await getAgentE2eeKey(c.req.valid('param').id)), 200)
+  )
+  .post(
+    '/:id/inference-config',
+    requireAgentSecret,
+    validate('param', idParamsSchema),
+    validate('json', workerInferenceConfigSchema),
+    async (c) =>
+      c.json(
+        success(await recordInferenceConfig(c.req.valid('param').id, c.req.valid('json'))),
+        200
+      )
   )
   .post(
     '/:id/agent-presence',

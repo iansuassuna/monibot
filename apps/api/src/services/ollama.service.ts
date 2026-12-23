@@ -1,5 +1,5 @@
 import { createLogger } from '@monibot/logger'
-import { EMBEDDING_DIMENSIONS } from '@monibot/types'
+import { EMBEDDING_DIMENSIONS, TUTOR_TEMPERATURE } from '@monibot/types'
 import { z } from 'zod'
 import { env } from '../env'
 import { upstreamUnavailable } from '../lib/http-error'
@@ -87,11 +87,11 @@ export async function embedQuery(text: string): Promise<number[]> {
   return embedding
 }
 
-/** Non-streaming chat completion with a local model. */
+/** Non-streaming chat completion with a local model, sampled like the tutor's answers in a call. */
 export async function ollamaChat(messages: readonly ChatMessage[], model: string): Promise<string> {
   const result = await post(
     '/api/chat',
-    { model, messages, stream: false },
+    { model, messages, stream: false, options: { temperature: TUTOR_TEMPERATURE } },
     chatResponseSchema,
     CHAT_TIMEOUT_MS
   )
