@@ -57,6 +57,13 @@
       "when": 1798047929597,
       "tag": "0007_cheerful_shotgun",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798049435760,
+      "tag": "0008_lying_roulette",
+      "breakpoints": true
     }
   ]
 }

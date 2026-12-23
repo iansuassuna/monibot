@@ -87,12 +87,12 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | ID | Pri. | Problema | Consequência | Onde |
 |---|---|---|---|---|
 | D1 | P0 | **Resolvido.** O turno não tinha identificador único, e o worker reenvia após timeout de 10 s | Um turno já gravado podia ser duplicado e distorcer as latências | [`api-client.ts:32`](../apps/agent-worker/src/api-client.ts), [`telemetry-reporter.ts`](../apps/agent-worker/src/telemetry-reporter.ts), [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
-| D2 | P0 | As respostas individuais do TAM são descartadas; só a média é salva | Impossível calcular a confiabilidade da escala (alfa de Cronbach) depois | [`evaluations.service.ts:37`](../apps/api/src/services/evaluations.service.ts) |
+| D2 | P0 | **Resolvido.** As respostas individuais do TAM eram descartadas; só a média era salva | Impossível calcular a confiabilidade da escala (alfa de Cronbach) depois | [`evaluations.service.ts:37`](../apps/api/src/services/evaluations.service.ts) |
 | D3 | P0 | Não há registro de quem participou de cada sessão | Turnos não são atribuíveis a um aluno; abandono e ordem das condições não são auditáveis | [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
 | D4 | P0 | Turnos descartados ou com falha só vão para o log | As latências refletem só os turnos que deram certo (viés de sobrevivência) | [`main.ts:162`](../apps/agent-worker/src/main.ts) |
 | D5 | P0 | O painel mistura `livekit_web` e `element_call` | Compara condições não equivalentes (pendência já descrita no README) | [`analytics.service.ts:42`](../apps/api/src/services/analytics.service.ts) |
-| D6 | P1 | A avaliação única por aluno é garantida só por consulta prévia, sem restrição no banco | Dois envios simultâneos criam duplicata | [`evaluations.service.ts:22`](../apps/api/src/services/evaluations.service.ts) |
-| D7 | P1 | A etapa do avatar pode ser pulada sem aviso | Nota ausente indistinguível de "não se aplica" | [`evaluation-form.tsx:60`](../apps/web/src/components/evaluation/evaluation-form.tsx) |
+| D6 | P1 | **Resolvido.** A avaliação única por aluno era garantida só por consulta prévia, sem restrição no banco | Dois envios simultâneos criavam duplicata | [`evaluations.service.ts:22`](../apps/api/src/services/evaluations.service.ts) |
+| D7 | P1 | **Resolvido.** A etapa do avatar podia ser pulada sem aviso | Nota ausente indistinguível de "não se aplica" | [`evaluation-form.tsx:60`](../apps/web/src/components/evaluation/evaluation-form.tsx) |
 | D8 | P1 | A sessão registra o modelo LLM, mas não temperatura, versão do prompt, STT, TTS, `topK` ou `minScore` | Mudança de configuração no meio da coleta fica invisível | [`main.ts:99`](../apps/agent-worker/src/main.ts), [`constants.ts`](../packages/types/src/constants.ts) |
 | D9 | P1 | `ttsLatencyMs` guarda o tempo até o primeiro áudio, não o tempo total de síntese | O nome sugere outra medida; a metodologia precisa definir qual é | [`turn-tracker.ts`](../apps/agent-worker/src/turn-tracker.ts) |
 | D10 | P2 | O playground não define temperatura (o worker usa 0,4) e usa sempre o modelo padrão | A comparação do playground não reproduz a sessão | [`ollama.service.ts:95`](../apps/api/src/services/ollama.service.ts) |
@@ -285,15 +285,16 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 #### Fase 1 — Integridade dos dados (M)
 
 - [x] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único por sessão em `interaction_logs` e `discarded_turns`; reenvio não cria outra linha (D1, T4). Feito em 2026-12-23. Testado com a resposta da API presa por 12 s: o worker reenviou, e ficou uma linha. Os turnos anteriores ficam com `turn_id` nulo; no banco local, nenhum dos 68 estava repetido.
-- [ ] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2).
+- [x] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2). Feito em 2026-12-23. A API também passou a exigir as 4 respostas de cada construto; antes, aceitava qualquer quantidade.
 - [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
 - [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
 - [ ] Separar `callClient` no painel e nas agregações (D5). Só isso não separa as sessões de antes e de depois da virada do MatrixRTC (2026-12-22): as duas ficam como `element_call`.
 - [x] Resposta que termina depois de o aluno sair: o MoniBot falava até o fim e o turno contava como ouvido por inteiro. Decidido e feito em 2026-12-23: ele para de falar na saída, e só a parte tocada é gravada. A coluna `answer_ending` diz se a resposta foi ouvida inteira, interrompida pelo aluno ou cortada pela saída; fica nula nos turnos anteriores, porque não dá para saber. Quem sai antes de a resposta começar tem o turno descartado, com o motivo `student_left`. **Para a metodologia:** os turnos de antes e de depois dessa data diferem no que `agentResponse` contém quando o aluno saiu.
   - Limites: se a rede do aluno cai de vez, o LiveKit só percebe depois de uns 20 s, e o que tocou nesse tempo entra no registro. Uma reconexão completa do navegador pode ser avisada como saída, e então a resposta é cortada; o aluno pode perguntar de novo.
-- [ ] Verificar duplicatas existentes e criar a restrição única `(session_id, user_id)` em avaliações (D6).
-- [ ] Exigir a nota do avatar quando `avatarEnabled`, no formulário e na API (D7).
+- [x] Verificar duplicatas existentes e criar a restrição única `(session_id, user_id)` em avaliações (D6). Feito em 2026-12-23; não havia duplicatas no banco local. Se um banco tiver, a migração falha sem apagar nada, e é preciso decidir qual avaliação fica.
+- [x] Exigir a nota do avatar quando `avatarEnabled`, no formulário e na API (D7). Feito em 2026-12-23.
+- [x] O formulário era enviado ao clicar em "Continuar" na última etapa de notas, e a de comentários nunca aparecia. Corrigido em 2026-12-23. **Para a metodologia:** nas avaliações anteriores, comentário vazio não quer dizer que o aluno não tinha o que dizer.
 - [ ] Gravar na sessão a configuração de inferência usada (D8).
 - [ ] Documentar a definição exata de cada latência (D9).
 - [ ] Medir a geração antecipada de respostas, ligada por padrão no LiveKit Agents: com RAG ela é sempre descartada, e sem RAG pode ser aproveitada, o que daria à condição sem RAG uma vantagem de latência que não vem do RAG.
@@ -401,7 +402,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 1 | Railway: backup do Postgres, com teste de restauração | Serviços ligados |
 | 2 | Teste em duas redes, que fecha a etapa 3 | Outra pessoa, em outra rede |
 | 3 | Levar a `refactor` para a `main` | Passo 2 |
-| 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7); configuração por sessão e tipo de chamada (D5, D8 a D10) | Só a máquina local |
+| 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão e tipo de chamada (D5, D8 a D10) | Só a máquina local |
 | 5 | Acesso: quem participou (D3), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisão 5 |
 | 6 | Medir a geração antecipada e escolher os modelos da coleta | Passo 4 |
 | 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |

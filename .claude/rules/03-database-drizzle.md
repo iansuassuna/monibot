@@ -46,6 +46,10 @@ packages/db/
 - `tutoring_sessions.rag_enabled` and `avatar_enabled` are `boolean NOT NULL` with defaults — never nullable, never derived. They are the independent variables of the experiment.
 - `interaction_logs` stores every latency as `integer NOT NULL` milliseconds: `stt_latency_ms`, `rag_latency_ms` (0 when RAG is disabled), `llm_ttft_ms`, `llm_total_latency_ms`, `tts_latency_ms`, `total_e2e_latency_ms`. Never store seconds or floats; never allow `NULL` to mean "not measured". Turns that could not be measured go to `discarded_turns`, with a `reason`; only there `NULL` means "not measured". `answer_ending` is null only in turns recorded before 2026-12-23, whose ending is unknown.
 
+## Evaluations
+
+- One per student and session, by a unique constraint: the service inserts and answers 409 on conflict, never checks first. The answers to every SUS and TAM item are stored, since the reliability of a scale (Cronbach's alpha) cannot be computed from its mean; the TAM ones are null only in evaluations from before 2026-12-23. `evaluationSchemaFor` ties the avatar score to `avatar_enabled`, in the form and in the API.
+
 ## Vectors
 
 ```ts
