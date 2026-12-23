@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, latencyMsSchema, uuidSchema } from './common'
-import { AGENT_STATES, TURN_DISCARD_REASONS } from './constants'
+import { AGENT_STATES, ANSWER_ENDINGS, TURN_DISCARD_REASONS } from './constants'
 import { retrievedChunkRefSchema } from './knowledge'
 
 export const agentStateSchema = z.enum(AGENT_STATES)
@@ -51,13 +51,18 @@ export const turnLatencySchema = z.object({
 })
 export type TurnLatency = z.infer<typeof turnLatencySchema>
 
+export const answerEndingSchema = z.enum(ANSWER_ENDINGS)
+export type AnswerEnding = z.infer<typeof answerEndingSchema>
+
 export const interactionLogCreateSchema = turnLatencySchema.extend({
   /** Chosen by the worker when the turn starts: a resent turn is recorded only once. */
   turnId: uuidSchema,
   sessionId: uuidSchema,
   studentTranscript: z.string(),
   retrievedChunks: z.array(retrievedChunkRefSchema).default([]),
+  /** What was played of the answer: a part of it unless `answerEnding` is `complete`. */
   agentResponse: z.string(),
+  answerEnding: answerEndingSchema,
 })
 export type InteractionLogCreate = z.infer<typeof interactionLogCreateSchema>
 
@@ -65,6 +70,8 @@ export const interactionLogSchema = interactionLogCreateSchema.extend({
   id: uuidSchema,
   /** `null` for turns recorded before turns had an id. */
   turnId: uuidSchema.nullable(),
+  /** `null` for turns recorded before endings were. */
+  answerEnding: answerEndingSchema.nullable(),
   createdAt: isoDateTimeSchema,
 })
 export type InteractionLog = z.infer<typeof interactionLogSchema>

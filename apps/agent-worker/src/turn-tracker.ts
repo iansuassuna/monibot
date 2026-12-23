@@ -1,4 +1,5 @@
 import type {
+  AnswerEnding,
   DiscardedTurnCreate,
   InteractionLogCreate,
   RetrievedChunkRef,
@@ -28,6 +29,8 @@ interface TurnState {
   lastSpeakingTimeMs?: number
   answer: AnswerLatency
   agentSpeakingAt?: number
+  /** The student left while the answer was playing. */
+  studentLeft?: boolean
 }
 
 /**
@@ -43,6 +46,7 @@ export class TurnTracker {
   private turn: TurnState | null = null
   /** The turn whose answer was playing when the current one started. */
   private interrupted: TurnState | null = null
+  private studentPresent = true
   private readonly answers = new Map<string, AnswerLatency>()
 
   constructor(private readonly options: TurnTrackerOptions) {}
@@ -55,7 +59,10 @@ export class TurnTracker {
     this.pendingSttMs += durationMs
   }
 
-  /** Returns the id of the turn that starts. */
+  /**
+   * Returns the id of the turn that starts. It is closed already (see `isOpen`) when the student
+   * left before their last words were transcribed.
+   */
   onUserTurnCompleted({ transcript }: { transcript: string }): string {
     this.discardInterrupted()
     if (this.turn?.agentSpeakingAt !== undefined) this.interrupted = this.turn
@@ -63,7 +70,29 @@ export class TurnTracker {
     const id = crypto.randomUUID()
     this.turn = { id, transcript, sttMs: this.pendingSttMs, chunks: [], answer: {} }
     this.pendingSttMs = 0
+    if (!this.studentPresent) this.onStudentLeft()
     return id
+  }
+
+  /** Whether the turn still waits for its answer; if not, the agent must not start one. */
+  isOpen(turnId: string): boolean {
+    return this.turn?.id === turnId
+  }
+
+  /** Nobody is left to listen: a playing answer ends here, and one not started has no turn. */
+  onStudentLeft(): void {
+    this.studentPresent = false
+    if (!this.turn) return
+    if (this.turn.agentSpeakingAt !== undefined) {
+      this.turn.studentLeft = true
+      return
+    }
+    this.discard(this.turn, 'student_left', null)
+    this.turn = null
+  }
+
+  onStudentReturned(): void {
+    this.studentPresent = true
   }
 
   onRetrieval({
@@ -129,7 +158,8 @@ export class TurnTracker {
   onAgentResponse(text: string, { interrupted }: { interrupted: boolean }): string | undefined {
     const answered = (interrupted && this.interrupted) || this.turn
     if (!answered) return undefined
-    this.close(answered, text)
+    const cutShort = answered.studentLeft ? 'student_left' : 'interrupted'
+    this.close(answered, text, interrupted ? cutShort : 'complete')
     if (answered === this.interrupted) this.interrupted = null
     else this.turn = null
     return answered.id
@@ -155,7 +185,7 @@ export class TurnTracker {
     this.interrupted = null
   }
 
-  private close(turn: TurnState, agentResponse: string): void {
+  private close(turn: TurnState, agentResponse: string, answerEnding: AnswerEnding): void {
     const { agentSpeakingAt, lastSpeakingTimeMs } = turn
     const { llmTtftMs, llmTotalMs, ttsTtfbMs } = turn.answer
     if (
@@ -182,6 +212,7 @@ export class TurnTracker {
       sessionId: this.options.sessionId,
       studentTranscript: turn.transcript,
       agentResponse,
+      answerEnding,
       retrievedChunks: this.options.ragEnabled ? turn.chunks : [],
       sttLatencyMs: Math.round(turn.sttMs),
       ragLatencyMs: this.options.ragEnabled ? Math.round(turn.ragMs ?? 0) : 0,

@@ -27,6 +27,7 @@ import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } fr
 import { env, hostedLlm } from './env'
 import { startMatrixPresence } from './matrix-presence'
 import { redactSdkTranscripts } from './sdk-log-redaction'
+import { watchStudentPresence } from './student-presence'
 import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
@@ -213,6 +214,23 @@ export default defineAgent<ProcessData>({
       // Unset, the LiveKit Cloud project's settings would decide whether students' audio and
       // transcripts are uploaded there.
       record: false,
+    })
+    watchStudentPresence(ctx.room, {
+      onLeft: () => {
+        logger.info('Student left the call', { sessionId })
+        tracker.onStudentLeft()
+        try {
+          agentSession.interrupt()
+        } catch (error) {
+          // The voice session closes along with the call when the API ends it.
+          logger.debug('No voice session to interrupt', { sessionId, error })
+        }
+        publisher.publish({ state: 'idle' })
+      },
+      onReturned: () => {
+        logger.info('Student returned to the call', { sessionId })
+        tracker.onStudentReturned()
+      },
     })
     logger.info('MoniBot joined the room', {
       sessionId,
