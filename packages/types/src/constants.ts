@@ -80,6 +80,8 @@ export const RETRIEVAL_MAX_TOP_K = 20
 export const RETRIEVAL_DEFAULT_MIN_SCORE = 0.35
 
 export const SUS_ITEM_COUNT = 10
+/** Items of each TAM construct: usefulness and ease of use. */
+export const TAM_ITEM_COUNT = 4
 export const LIKERT_MIN = 1
 export const LIKERT_MAX = 5
 

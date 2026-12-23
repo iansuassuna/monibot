@@ -1,7 +1,7 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { createUserEvaluationSchema } from '@monibot/types'
+import { type createUserEvaluationSchema, evaluationSchemaFor } from '@monibot/types'
 import { CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
@@ -108,7 +108,10 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const createEvaluation = useCreateEvaluation()
   const [stepIndex, setStepIndex] = useState(0)
   const form = useForm<FormInput, unknown, FormOutput>({
-    resolver: zodResolver(createUserEvaluationSchema),
+    // The form only renders once the session, and with it the condition, is loaded.
+    resolver: zodResolver(
+      evaluationSchemaFor({ avatarEnabled: session.data?.avatarEnabled ?? false })
+    ),
     defaultValues: {
       sessionId,
       susAnswers: [],
@@ -193,12 +196,16 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
             <Controller
               control={form.control}
               name="avatarNaturalnessScore"
-              render={({ field }) => (
+              render={({ field, fieldState }) => (
                 <LikertScale
                   name="avatarNaturalnessScore"
                   statement={AVATAR_NATURALNESS_ITEM}
                   value={field.value ?? undefined}
-                  onChange={field.onChange}
+                  onChange={(value) => {
+                    field.onChange(value)
+                    if (fieldState.invalid) void form.trigger(field.name)
+                  }}
+                  invalid={fieldState.invalid}
                 />
               )}
             />
@@ -228,12 +235,14 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
             >
               Voltar
             </Button>
+            {/* Distinct keys: reused, the button clicked to continue turns into the submit one during
+                that same click, which then sends the form and skips the last step. */}
             {isLast ? (
-              <Button type="submit" disabled={createEvaluation.isPending}>
+              <Button key="submit" type="submit" disabled={createEvaluation.isPending}>
                 {createEvaluation.isPending ? 'Enviando…' : 'Enviar avaliação'}
               </Button>
             ) : (
-              <Button type="button" onClick={next}>
+              <Button key="next" type="button" onClick={next}>
                 Continuar
               </Button>
             )}

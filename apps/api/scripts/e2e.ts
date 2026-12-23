@@ -372,16 +372,28 @@ await check('a resent turn is recorded once, even while the first request is run
   return 201
 })
 
+const evaluationAnswers = {
+  susAnswers: [4, 2, 4, 2, 4, 2, 4, 2, 4, 2],
+  tamPerceivedUsefulnessAnswers: [5, 4, 5, 4],
+  tamPerceivedEaseOfUseAnswers: [3, 4, 5, 4],
+}
+const evaluate = (body: object) => call('/api/evaluations', { cookie: student, body })
+
+await check('an evaluation with a missing answer is refused, not stored with a gap', async () => {
+  const complete = { ...evaluationAnswers, sessionId: ragSessionId, avatarNaturalnessScore: 4 }
+  const shortTam = await evaluate({ ...complete, tamPerceivedEaseOfUseAnswers: [3, 4, 5] })
+  assert(shortTam.status === 400, `TAM with 3 of 4 answers: ${shortTam.status}`)
+  const noAvatarScore = await evaluate({ ...complete, avatarNaturalnessScore: undefined })
+  assert(noAvatarScore.status === 422, `avatar session without score: ${noAvatarScore.status}`)
+  expectEnvelopeError(noAvatarScore.json, 'VALIDATION_ERROR')
+  return 422
+})
+
 await check('student submits SUS/TAM evaluation and gets the official SUS score', async () => {
-  const { status, json, text } = await call('/api/evaluations', {
-    cookie: student,
-    body: {
-      sessionId: ragSessionId,
-      susAnswers: [4, 2, 4, 2, 4, 2, 4, 2, 4, 2],
-      tamPerceivedUsefulnessAnswers: [5, 4],
-      tamPerceivedEaseOfUseAnswers: [3, 4, 5],
-      avatarNaturalnessScore: 4,
-    },
+  const { status, json, text } = await evaluate({
+    ...evaluationAnswers,
+    sessionId: ragSessionId,
+    avatarNaturalnessScore: 4,
   })
   assert(status === 201, `status ${status}: ${text}`)
   const evaluation = dataOf<{ susCalculatedScore: number; tamPerceivedUsefulness: number }>(json)
@@ -390,15 +402,19 @@ await check('student submits SUS/TAM evaluation and gets the official SUS score'
   return status
 })
 
+await check('evaluations sent at the same time are recorded once', async () => {
+  const body = { ...evaluationAnswers, sessionId: audioOnlySessionId }
+  const responses = await Promise.all(Array.from({ length: 5 }, () => evaluate(body)))
+  const statuses = responses.map(({ status }) => status).sort()
+  assert(statuses.join() === '201,409,409,409,409', statuses.join())
+  return 201
+})
+
 await check('duplicate evaluation by the same student returns 409 CONFLICT', async () => {
-  const { status, json } = await call('/api/evaluations', {
-    cookie: student,
-    body: {
-      sessionId: ragSessionId,
-      susAnswers: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
-      tamPerceivedUsefulnessAnswers: [3],
-      tamPerceivedEaseOfUseAnswers: [3],
-    },
+  const { status, json } = await evaluate({
+    ...evaluationAnswers,
+    sessionId: ragSessionId,
+    avatarNaturalnessScore: 2,
   })
   assert(status === 409, `status ${status}`)
   expectEnvelopeError(json, 'CONFLICT')
@@ -406,15 +422,10 @@ await check('duplicate evaluation by the same student returns 409 CONFLICT', asy
 })
 
 await check('avatar score on an audio-only session returns 422', async () => {
-  const { status, json } = await call('/api/evaluations', {
-    cookie: student,
-    body: {
-      sessionId: audioOnlySessionId,
-      susAnswers: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
-      tamPerceivedUsefulnessAnswers: [3],
-      tamPerceivedEaseOfUseAnswers: [3],
-      avatarNaturalnessScore: 5,
-    },
+  const { status, json } = await evaluate({
+    ...evaluationAnswers,
+    sessionId: audioOnlySessionId,
+    avatarNaturalnessScore: 5,
   })
   assert(status === 422, `status ${status}`)
   expectEnvelopeError(json, 'VALIDATION_ERROR')
@@ -474,6 +485,21 @@ await check(
     return 200
   }
 )
+
+await check('each TAM answer is exported, in questionnaire order', async () => {
+  const { status, json } = await call('/api/evaluations/export?dataset=evaluations&format=json', {
+    cookie: researcher,
+  })
+  const row = dataOf<Record<string, unknown>[]>(json).find(
+    (item) => item.sessionId === ragSessionId
+  )
+  const answers = [1, 2, 3, 4].flatMap((item) => [
+    row?.[`tamUsefulness${item}`],
+    row?.[`tamEaseOfUse${item}`],
+  ])
+  assert(answers.join() === '5,3,4,4,5,5,4,4', answers.join())
+  return status
+})
 
 await check('export returns CSV evaluations and JSON interactions', async () => {
   const csv = await call('/api/evaluations/export?dataset=evaluations&format=csv', {

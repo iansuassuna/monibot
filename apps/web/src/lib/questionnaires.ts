@@ -1,3 +1,8 @@
+import type { TAM_ITEM_COUNT } from '@monibot/types'
+
+/** The API refuses an evaluation with another number of answers. */
+type TamItems = readonly string[] & { length: typeof TAM_ITEM_COUNT }
+
 /** System Usability Scale, Brazilian Portuguese adaptation; order matters for scoring. */
 export const SUS_ITEMS = [
   'Eu acho que gostaria de usar este sistema com frequência.',
@@ -18,7 +23,7 @@ export const TAM_USEFULNESS_ITEMS = [
   'Usar o MoniBot melhoraria meu desempenho na disciplina.',
   'Usar o MoniBot tornaria meus estudos mais eficazes.',
   'Eu considero o MoniBot útil para tirar dúvidas de programação.',
-] as const
+] as const satisfies TamItems
 
 /** TAM — Perceived Ease of Use. */
 export const TAM_EASE_OF_USE_ITEMS = [
@@ -26,7 +31,7 @@ export const TAM_EASE_OF_USE_ITEMS = [
   'Foi fácil fazer o MoniBot entender minhas dúvidas.',
   'Minha interação com o MoniBot foi clara e compreensível.',
   'Eu considero o MoniBot fácil de usar.',
-] as const
+] as const satisfies TamItems
 
 export const AVATAR_NATURALNESS_ITEM = 'O avatar do MoniBot pareceu natural e ajudou na conversa.'
 

@@ -5,8 +5,8 @@ import {
   tutoringSessions,
   userEvaluations,
 } from '@monibot/db'
-import type { CreateUserEvaluation, UserEvaluation } from '@monibot/types'
-import { and, asc, eq } from 'drizzle-orm'
+import { type CreateUserEvaluation, evaluationSchemaFor, type UserEvaluation } from '@monibot/types'
+import { asc, eq } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
 import { getSessionRow } from './sessions.service'
 import { calculateSusScore, meanLikert } from './sus-scoring.service'
@@ -17,20 +17,15 @@ export async function createEvaluation(
 ): Promise<UserEvaluation> {
   const db = getDb()
   const session = await getSessionRow(input.sessionId)
-  if (!session.avatarEnabled && input.avatarNaturalnessScore !== null) {
+  const accepted = evaluationSchemaFor(session).safeParse(input)
+  if (!accepted.success) {
+    const { issues } = accepted.error
     throw new HttpError(
       422,
       'VALIDATION_ERROR',
-      'avatarNaturalnessScore must be null for an audio-only session'
+      issues[0]?.message ?? 'Evaluation does not match the session',
+      issues
     )
-  }
-
-  const [existing] = await db
-    .select({ id: userEvaluations.id })
-    .from(userEvaluations)
-    .where(and(eq(userEvaluations.sessionId, session.id), eq(userEvaluations.userId, userId)))
-  if (existing) {
-    throw new HttpError(409, 'CONFLICT', 'You have already evaluated this session')
   }
 
   const [row] = await db
@@ -40,17 +35,20 @@ export async function createEvaluation(
       userId,
       susAnswers: input.susAnswers,
       susCalculatedScore: calculateSusScore(input.susAnswers),
+      tamPerceivedUsefulnessAnswers: input.tamPerceivedUsefulnessAnswers,
+      tamPerceivedEaseOfUseAnswers: input.tamPerceivedEaseOfUseAnswers,
       tamPerceivedUsefulness: meanLikert(input.tamPerceivedUsefulnessAnswers),
       tamPerceivedEaseOfUse: meanLikert(input.tamPerceivedEaseOfUseAnswers),
       avatarNaturalnessScore: input.avatarNaturalnessScore,
       comments: input.comments,
     })
+    .onConflictDoNothing({ target: [userEvaluations.sessionId, userEvaluations.userId] })
     .returning()
-  if (!row) throw new Error('Insert into user_evaluations returned no row')
+  if (!row) throw new HttpError(409, 'CONFLICT', 'You have already evaluated this session')
   return { ...row, createdAt: row.createdAt.toISOString() }
 }
 
-/** One row per evaluation, with the session's experimental condition and each SUS item. */
+/** One row per evaluation, with the session's experimental condition and each SUS and TAM item. */
 export async function exportEvaluationRows() {
   const rows = await getDb()
     .select({
@@ -64,6 +62,8 @@ export async function exportEvaluationRows() {
       userId: userEvaluations.userId,
       susAnswers: userEvaluations.susAnswers,
       susScore: userEvaluations.susCalculatedScore,
+      tamUsefulnessAnswers: userEvaluations.tamPerceivedUsefulnessAnswers,
+      tamEaseOfUseAnswers: userEvaluations.tamPerceivedEaseOfUseAnswers,
       tamPerceivedUsefulness: userEvaluations.tamPerceivedUsefulness,
       tamPerceivedEaseOfUse: userEvaluations.tamPerceivedEaseOfUse,
       avatarNaturalnessScore: userEvaluations.avatarNaturalnessScore,
@@ -74,20 +74,30 @@ export async function exportEvaluationRows() {
     .innerJoin(tutoringSessions, eq(userEvaluations.sessionId, tutoringSessions.id))
     .orderBy(asc(userEvaluations.createdAt))
 
-  return rows.map(({ susAnswers, createdAt, ...row }) => ({
-    ...row,
-    sus1: susAnswers[0] ?? null,
-    sus2: susAnswers[1] ?? null,
-    sus3: susAnswers[2] ?? null,
-    sus4: susAnswers[3] ?? null,
-    sus5: susAnswers[4] ?? null,
-    sus6: susAnswers[5] ?? null,
-    sus7: susAnswers[6] ?? null,
-    sus8: susAnswers[7] ?? null,
-    sus9: susAnswers[8] ?? null,
-    sus10: susAnswers[9] ?? null,
-    createdAt: createdAt.toISOString(),
-  }))
+  return rows.map(
+    ({ susAnswers, tamUsefulnessAnswers, tamEaseOfUseAnswers, createdAt, ...row }) => ({
+      ...row,
+      sus1: susAnswers[0] ?? null,
+      sus2: susAnswers[1] ?? null,
+      sus3: susAnswers[2] ?? null,
+      sus4: susAnswers[3] ?? null,
+      sus5: susAnswers[4] ?? null,
+      sus6: susAnswers[5] ?? null,
+      sus7: susAnswers[6] ?? null,
+      sus8: susAnswers[7] ?? null,
+      sus9: susAnswers[8] ?? null,
+      sus10: susAnswers[9] ?? null,
+      tamUsefulness1: tamUsefulnessAnswers?.[0] ?? null,
+      tamUsefulness2: tamUsefulnessAnswers?.[1] ?? null,
+      tamUsefulness3: tamUsefulnessAnswers?.[2] ?? null,
+      tamUsefulness4: tamUsefulnessAnswers?.[3] ?? null,
+      tamEaseOfUse1: tamEaseOfUseAnswers?.[0] ?? null,
+      tamEaseOfUse2: tamEaseOfUseAnswers?.[1] ?? null,
+      tamEaseOfUse3: tamEaseOfUseAnswers?.[2] ?? null,
+      tamEaseOfUse4: tamEaseOfUseAnswers?.[3] ?? null,
+      createdAt: createdAt.toISOString(),
+    })
+  )
 }
 
 export const EVALUATION_EXPORT_COLUMNS = [
@@ -110,6 +120,14 @@ export const EVALUATION_EXPORT_COLUMNS = [
   'sus9',
   'sus10',
   'susScore',
+  'tamUsefulness1',
+  'tamUsefulness2',
+  'tamUsefulness3',
+  'tamUsefulness4',
+  'tamEaseOfUse1',
+  'tamEaseOfUse2',
+  'tamEaseOfUse3',
+  'tamEaseOfUse4',
   'tamPerceivedUsefulness',
   'tamPerceivedEaseOfUse',
   'avatarNaturalnessScore',
