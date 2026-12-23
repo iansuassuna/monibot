@@ -270,7 +270,7 @@ const inferenceConfig = {
   llmProvider: 'ollama',
   temperature: 0.4,
   reasoningEffort: null,
-  preemptiveGeneration: true,
+  preemptiveGeneration: false,
   sttModel: 'whisper-e2e',
   sttLanguage: 'pt',
   ttsModel: 'piper-e2e',

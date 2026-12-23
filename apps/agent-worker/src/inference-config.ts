@@ -13,10 +13,11 @@ import {
 import type { WorkerEnv } from './env'
 
 /**
- * The SDK's default, stated here so that what is recorded is what runs. With RAG the early answer
- * is always thrown away, as retrieval changes the context; without RAG it can be used.
+ * Off, unlike the SDK's default: it asks the LLM before the turn is confirmed. With RAG that early
+ * request is always thrown away, as retrieval changes the context, so it only doubles the requests;
+ * without RAG it would favour that condition whenever the transcript arrives early.
  */
-export const PREEMPTIVE_GENERATION = true
+export const PREEMPTIVE_GENERATION = false
 
 /** Both messages, the context one with and without material, as every word of them counts. */
 const promptVersion = () =>

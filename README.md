@@ -132,6 +132,7 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 - The two conditions differ **only** by one system message: the retrieved course material, placed right before the student's question (`packages/types/src/prompts.ts`). The playground uses the same structure.
 - Telemetry per turn (ms): `sttLatencyMs`, `ragLatencyMs` (0 without RAG), `llmTtftMs`, `llmTotalLatencyMs`, `ttsLatencyMs`, `totalE2eLatencyMs` (student stops speaking → first agent audio). `answerEnding` tells whether the student heard the whole answer (`complete`), talked over it (`interrupted`) or left (`student_left`); in the last two, `agentResponse` is only the part played. Incomplete turns never count as valid or get invented values: they go to `discarded_turns` with the reason and whatever was measured.
 - **Interruptions**: when the student talks over an answer, that turn still counts, with the part of the answer that was played. Before 2026-12-20 each interruption lost two turns, so earlier data under-represents them.
+- **No early answers**: the LLM is asked only after the turn is confirmed (`preemptiveGeneration` off since 2026-12-23, on by default in LiveKit Agents). Measured that day with it on: no gain without RAG, and twice the requests with RAG, half of them thrown away. Sessions before that ran with it on.
 - **Keep models resident** (`OLLAMA_KEEP_ALIVE=-1`, `WHISPER__TTL=-1`): a cold model load adds seconds to the first turn and would confound the comparison. Consider a warm-up turn before each session.
 - Embeddings use `nomic-embed-text-v2-moe` (multilingual, 768-d): the English-centric v1 misranked Portuguese questions in testing. Changing the embedding model requires re-indexing every document.
 - `RETRIEVAL_DEFAULT_MIN_SCORE` is 0.35, calibrated on a small sample. Re-tune it on the real course material.
@@ -149,7 +150,7 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 | `ttsLatencyMs` | the **first sentence** goes to Piper | all of that sentence's audio has arrived. It is not the synthesis of the whole answer |
 | `totalE2eLatencyMs` | the student stops speaking, according to the VAD | the first audio of the answer starts playing into the call |
 
-**The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer. In the condition without RAG, the LLM can also start before the end of the turn is confirmed (`preemptiveGeneration`), so its time may overlap that wait.
+**The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer.
 
 ### Configuration recorded with each session
 
@@ -203,7 +204,7 @@ With the three `LLM_*` variables set, new sessions and the playground use that s
 
 - **The model recorded in the session decides where it runs**: only `LLM_MODEL` goes to the service. Earlier sessions still use Ollama, and opening one loads the local model again. A session recorded with the hosted model does not work after the variables are removed.
 - **Models that reason before answering** need `LLM_REASONING_EFFORT=none`: measured on 2026-12-20, `nvidia/nemotron-3.5-super-vl:free` took 22 s to its first word with reasoning and about 0.6 s without. Leave it unset for models that do not reason.
-- **Free models** (`:free` on OpenRouter) have a daily request limit (50 for an account without credits), and a turn can use two requests. Providers may also refuse requests at busy times, and the answer then fails.
+- **Free models** (`:free` on OpenRouter) have a daily request limit (50 for an account without credits). A turn uses one request, or more if it fails and is retried. Providers may also refuse requests at busy times, and the answer then fails.
 - **There is no fallback**: if the service fails, the answer fails, because switching models would mix two in one session.
 - **Data**: what students say and the retrieved course material are sent to the service. Use it for tests; a data collection needs it in the consent form and the ethics approval.
 - **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4) with a 4,096-token context. The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.
