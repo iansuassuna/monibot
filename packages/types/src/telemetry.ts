@@ -23,7 +23,8 @@ export const agentStateEventSchema = z.object({
   state: agentStateSchema,
   /** Worker wall-clock time (ms since epoch) for ordering events. */
   at: z.number().int().nonnegative(),
-  turnId: z.string().optional(),
+  /** Absent when the event answers no student turn, like the greeting. */
+  turnId: uuidSchema.optional(),
   studentTranscript: z.string().optional(),
   agentResponse: z.string().optional(),
   sources: z.array(agentSourceSchema).optional(),
@@ -51,6 +52,8 @@ export const turnLatencySchema = z.object({
 export type TurnLatency = z.infer<typeof turnLatencySchema>
 
 export const interactionLogCreateSchema = turnLatencySchema.extend({
+  /** Chosen by the worker when the turn starts: a resent turn is recorded only once. */
+  turnId: uuidSchema,
   sessionId: uuidSchema,
   studentTranscript: z.string(),
   retrievedChunks: z.array(retrievedChunkRefSchema).default([]),
@@ -60,6 +63,8 @@ export type InteractionLogCreate = z.infer<typeof interactionLogCreateSchema>
 
 export const interactionLogSchema = interactionLogCreateSchema.extend({
   id: uuidSchema,
+  /** `null` for turns recorded before turns had an id. */
+  turnId: uuidSchema.nullable(),
   createdAt: isoDateTimeSchema,
 })
 export type InteractionLog = z.infer<typeof interactionLogSchema>
@@ -72,6 +77,8 @@ export type TurnDiscardReason = z.infer<typeof turnDiscardReasonSchema>
  * how many were lost and why. Here `null` means "not measured".
  */
 export const discardedTurnCreateSchema = z.object({
+  /** See `interactionLogCreateSchema`. */
+  turnId: uuidSchema,
   sessionId: uuidSchema,
   reason: turnDiscardReasonSchema,
   studentTranscript: z.string(),
@@ -86,6 +93,7 @@ export type DiscardedTurnCreate = z.infer<typeof discardedTurnCreateSchema>
 
 export const discardedTurnSchema = discardedTurnCreateSchema.extend({
   id: uuidSchema,
+  turnId: uuidSchema.nullable(),
   createdAt: isoDateTimeSchema,
 })
 export type DiscardedTurn = z.infer<typeof discardedTurnSchema>

@@ -84,6 +84,7 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 
 - When the student talks over an answer, the SDK completes the new turn **before** it reports the interrupted answer (`ConversationItemAdded` with `interrupted`). Both turns stay open until then, LLM/TTS metrics are matched by `speechId`, and the interrupted turn counts as valid, with the part of the answer that was played.
 - A turn missing a measurement, with no detected end of speech, or with a negative span never counts as valid: it goes to `discarded_turns` (`POST /api/telemetry/discarded-turns`) with one of `TURN_DISCARD_REASONS` and whatever was measured, like a turn superseded, left unanswered when the call ends, or whose retrieval failed. It is never stored with a made-up value.
+- Every turn gets a `turnId` when it starts (`onUserTurnCompleted`), carried by its agent events and its telemetry. The API records it once per session: a turn resent after a lost response returns the row already stored. Null only in rows from before 2026-12-23.
 - `TelemetryReporter` (`src/telemetry-reporter.ts`) sends turns in order without blocking audio: transient failures stay buffered (flushed each turn and at shutdown); a 4xx rejection drops that turn with an error log so it cannot block the queue.
 - Analytics aggregate mean, p50, p95, and sample standard deviation grouped by `ragEnabled` × `avatarEnabled` in SQL (`percentile_cont`) in `analytics.service.ts`.
 

@@ -64,15 +64,15 @@ export class TutorAgent extends voice.Agent {
   ): Promise<void> {
     const { session, publisher, tracker, onSources } = this.options
     const transcript = newMessage.textContent?.trim() ?? ''
-    tracker.onUserTurnCompleted({ transcript })
+    const turnId = tracker.onUserTurnCompleted({ transcript })
 
     if (!session.ragEnabled) {
       onSources([])
-      publisher.publish({ state: 'thinking', studentTranscript: transcript })
+      publisher.publish({ state: 'thinking', turnId, studentTranscript: transcript })
       return
     }
 
-    publisher.publish({ state: 'searching_rag', studentTranscript: transcript })
+    publisher.publish({ state: 'searching_rag', turnId, studentTranscript: transcript })
     try {
       const retrieval = await retrieveChunks({
         query: transcript,

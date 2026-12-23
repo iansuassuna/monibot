@@ -165,8 +165,8 @@ export default defineAgent<ProcessData>({
     agentSession.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
       if (item.type !== 'message' || item.role !== 'assistant') return
       const agentResponse = item.textContent ?? ''
-      publisher.publish({ state: 'idle', agentResponse })
-      tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
+      const turnId = tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
+      publisher.publish({ state: 'idle', turnId, agentResponse })
     })
 
     agentSession.on(

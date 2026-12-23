@@ -122,6 +122,7 @@ export async function exportInteractionRows() {
   const rows = await getDb()
     .select({
       interactionId: interactionLogs.id,
+      turnId: interactionLogs.turnId,
       sessionId: tutoringSessions.id,
       ragEnabled: tutoringSessions.ragEnabled,
       avatarEnabled: tutoringSessions.avatarEnabled,
@@ -152,6 +153,7 @@ export async function exportInteractionRows() {
 
 export const INTERACTION_EXPORT_COLUMNS = [
   'interactionId',
+  'turnId',
   'sessionId',
   'ragEnabled',
   'avatarEnabled',
@@ -175,6 +177,7 @@ export async function exportDiscardedTurnRows() {
   const rows = await getDb()
     .select({
       discardedTurnId: discardedTurns.id,
+      turnId: discardedTurns.turnId,
       sessionId: tutoringSessions.id,
       ragEnabled: tutoringSessions.ragEnabled,
       avatarEnabled: tutoringSessions.avatarEnabled,
@@ -199,6 +202,7 @@ export async function exportDiscardedTurnRows() {
 
 export const DISCARDED_TURN_EXPORT_COLUMNS = [
   'discardedTurnId',
+  'turnId',
   'sessionId',
   'ragEnabled',
   'avatarEnabled',

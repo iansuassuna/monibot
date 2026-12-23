@@ -13,7 +13,7 @@
  * need LiveKit, where lk-jwt-service creates the room.
  */
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
-import { createDb, tutoringSessions, users } from '@monibot/db'
+import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import { eq } from 'drizzle-orm'
 
@@ -264,6 +264,7 @@ await check('missing session returns 404 NOT_FOUND', async () => {
 })
 
 const turn = (sessionId: string, ragLatencyMs: number) => ({
+  turnId: crypto.randomUUID(),
   sessionId,
   studentTranscript: 'Como funciona um laço for?',
   agentResponse: 'O que você acha que acontece a cada repetição?',
@@ -312,6 +313,7 @@ await check('telemetry enforces ragLatencyMs = 0 when RAG is disabled (422)', as
 })
 
 const discardedTurn = {
+  turnId: crypto.randomUUID(),
   reason: 'end_of_speech_unknown',
   studentTranscript: 'E o while?',
   agentResponse: null,
@@ -338,6 +340,36 @@ await check(
     return status
   }
 )
+
+await check('a resent turn is recorded once, even while the first request is running', async () => {
+  const post = (path: string, body: object) =>
+    call(`/api/telemetry/${path}`, { headers: { 'x-agent-secret': agentSecret }, body })
+  const resent = turn(ragSessionId, 50)
+  for (const [path, body] of [
+    ['logs', resent],
+    ['discarded-turns', { ...discardedTurn, sessionId: ragSessionId }],
+  ] as const) {
+    const responses = await Promise.all([post(path, body), post(path, body)])
+    responses.push(await post(path, body))
+    const statuses = responses.map(({ status }) => status)
+    assert(
+      statuses.every((status) => status === 201),
+      `${path}: ${statuses}`
+    )
+    const ids = new Set(responses.map(({ json }) => dataOf<{ id: string }>(json).id))
+    assert(ids.size === 1, `${path}: ${ids.size} rows for one turn`)
+  }
+
+  const { status } = await post('logs', { ...resent, turnId: undefined })
+  assert(status === 400, `without turnId: ${status}`)
+
+  const rows = await db
+    .select({ id: interactionLogs.id })
+    .from(interactionLogs)
+    .where(eq(interactionLogs.turnId, resent.turnId))
+  assert(rows.length === 1, `${rows.length} rows in the database`)
+  return 201
+})
 
 await check('student submits SUS/TAM evaluation and gets the official SUS score', async () => {
   const { status, json, text } = await call('/api/evaluations', {

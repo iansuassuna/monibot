@@ -293,6 +293,7 @@ const interactions = (await apiJson(
   researcherCookie
 )) as {
   sessionId: string
+  turnId: string | null
   createdAt: string
   ragLatencyMs: number
   retrievedChunkCount: number
@@ -324,7 +325,10 @@ const checks = [
   },
   { name: 'no agent data readable on the LiveKit data channel', ok: readableDataPackets === 0 },
   { name: 'agent spoke an answer', ok: Boolean(answer?.agentResponse) },
-  { name: 'telemetry row persisted for the turn', ok: Boolean(row) },
+  {
+    name: 'telemetry row persisted for the turn, with the id its events carry',
+    ok: Boolean(row?.turnId) && row?.turnId === studentEvent?.turnId,
+  },
   {
     name: 'telemetry respects the experimental condition',
     ok:
