@@ -14,6 +14,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core'
 
@@ -64,6 +65,8 @@ export const interactionLogs = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    /** Chosen by the worker, so a resent turn is recorded once. Null only for older turns. */
+    turnId: uuid('turn_id'),
     studentTranscript: text('student_transcript').notNull(),
     retrievedChunks: jsonb('retrieved_chunks').$type<RetrievedChunkRef[]>().notNull().default([]),
     agentResponse: text('agent_response').notNull(),
@@ -75,7 +78,10 @@ export const interactionLogs = pgTable(
     totalE2eLatencyMs: integer('total_e2e_latency_ms').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('interaction_logs_session_id_idx').on(table.sessionId, table.createdAt)]
+  (table) => [
+    index('interaction_logs_session_id_idx').on(table.sessionId, table.createdAt),
+    unique('interaction_logs_session_turn_unique').on(table.sessionId, table.turnId),
+  ]
 )
 
 /**
@@ -89,6 +95,8 @@ export const discardedTurns = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    /** See `interaction_logs.turn_id`. */
+    turnId: uuid('turn_id'),
     reason: turnDiscardReasonEnum('reason').notNull(),
     studentTranscript: text('student_transcript').notNull(),
     agentResponse: text('agent_response'),
@@ -99,7 +107,10 @@ export const discardedTurns = pgTable(
     ttsLatencyMs: integer('tts_latency_ms'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('discarded_turns_session_id_idx').on(table.sessionId, table.createdAt)]
+  (table) => [
+    index('discarded_turns_session_id_idx').on(table.sessionId, table.createdAt),
+    unique('discarded_turns_session_turn_unique').on(table.sessionId, table.turnId),
+  ]
 )
 
 export type TutoringSessionRow = typeof tutoringSessions.$inferSelect

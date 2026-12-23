@@ -3,6 +3,7 @@ import type { InteractionLogCreate } from '@monibot/types'
 import { TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 
 const log = (n: number): InteractionLogCreate => ({
+  turnId: crypto.randomUUID(),
   sessionId: '0b9f1c2e-3d4a-4b5c-8d6e-7f8091a2b3c4',
   studentTranscript: `pergunta ${n}`,
   agentResponse: 'resposta',

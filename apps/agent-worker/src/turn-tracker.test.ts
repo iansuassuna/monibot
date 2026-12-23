@@ -40,11 +40,12 @@ function completeTurn(
 /** One answered turn as the SDK reports it up to the moment its answer starts playing. */
 function speakAnswer(tracker: TurnTracker, name: string, at: number) {
   tracker.onSttMetrics({ durationMs: 1000 })
-  tracker.onUserTurnCompleted({ transcript: `pergunta ${name}` })
+  const turnId = tracker.onUserTurnCompleted({ transcript: `pergunta ${name}` })
   tracker.onEou({ lastSpeakingTimeMs: at, speechId: name })
   tracker.onLlmMetrics({ ttftMs: 700, durationMs: 2000, cancelled: false, speechId: name })
   tracker.onTtsMetrics({ ttfbMs: 300, speechId: name })
   tracker.onAgentSpeaking(at + 2500)
+  return turnId
 }
 
 describe('TurnTracker', () => {
@@ -54,6 +55,7 @@ describe('TurnTracker', () => {
     expect(discarded).toEqual([])
     expect(valid).toEqual([
       {
+        turnId: expect.any(String),
         sessionId: SESSION_ID,
         studentTranscript: 'Por que meu while não para?',
         agentResponse: 'O que acontece com a variável de controle a cada volta?',
@@ -66,6 +68,27 @@ describe('TurnTracker', () => {
         totalE2eLatencyMs: 980,
       },
     ])
+  })
+
+  test('two identical turns get different ids, or the second would be taken for a resend', () => {
+    const { tracker, valid } = createTracker({ ragEnabled: true })
+    completeTurn(tracker)
+    completeTurn(tracker)
+    expect(new Set(valid.map((log) => log.turnId)).size).toBe(2)
+  })
+
+  test('an answer talked over is recorded under the id of the question it answers', () => {
+    const { tracker, valid } = createTracker({ ragEnabled: false })
+    const started = speakAnswer(tracker, 'A', 10_000)
+    const next = tracker.onUserTurnCompleted({ transcript: 'pergunta B' })
+    expect(tracker.onAgentResponse('resposta A', { interrupted: true })).toBe(started)
+    expect(valid.map((log) => log.turnId)).toEqual([started])
+    expect(next).not.toBe(started)
+  })
+
+  test('the greeting belongs to no turn', () => {
+    const { tracker } = createTracker({ ragEnabled: true })
+    expect(tracker.onAgentResponse('Olá!', COMPLETE)).toBeUndefined()
   })
 
   test('forces ragLatencyMs = 0 and no chunks when RAG is disabled, even if retrieval is reported', () => {
@@ -171,13 +194,14 @@ describe('TurnTracker', () => {
   test('discards an answer interrupted before any audio, keeping what was measured', () => {
     const { tracker, discarded } = createTracker({ ragEnabled: true })
     tracker.onSttMetrics({ durationMs: 300 })
-    tracker.onUserTurnCompleted({ transcript: 'pergunta' })
+    const turnId = tracker.onUserTurnCompleted({ transcript: 'pergunta' })
     tracker.onEou({ lastSpeakingTimeMs: 1_000 })
     tracker.onLlmMetrics({ ttftMs: 400, durationMs: 1500, cancelled: false })
     tracker.onAgentResponse('resposta parcial', { interrupted: true })
     // What was not measured is null, never 0.
     expect(discarded).toEqual([
       {
+        turnId,
         sessionId: SESSION_ID,
         reason: 'incomplete_measurements',
         studentTranscript: 'pergunta',

@@ -86,7 +86,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 
 | ID | Pri. | Problema | Consequência | Onde |
 |---|---|---|---|---|
-| D1 | P0 | O turno não tem identificador único, e o worker reenvia após timeout de 10 s | Um turno já gravado pode ser duplicado e distorcer as latências | [`api-client.ts:32`](../apps/agent-worker/src/api-client.ts), [`telemetry-reporter.ts`](../apps/agent-worker/src/telemetry-reporter.ts), [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
+| D1 | P0 | **Resolvido.** O turno não tinha identificador único, e o worker reenvia após timeout de 10 s | Um turno já gravado podia ser duplicado e distorcer as latências | [`api-client.ts:32`](../apps/agent-worker/src/api-client.ts), [`telemetry-reporter.ts`](../apps/agent-worker/src/telemetry-reporter.ts), [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
 | D2 | P0 | As respostas individuais do TAM são descartadas; só a média é salva | Impossível calcular a confiabilidade da escala (alfa de Cronbach) depois | [`evaluations.service.ts:37`](../apps/api/src/services/evaluations.service.ts) |
 | D3 | P0 | Não há registro de quem participou de cada sessão | Turnos não são atribuíveis a um aluno; abandono e ordem das condições não são auditáveis | [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
 | D4 | P0 | Turnos descartados ou com falha só vão para o log | As latências refletem só os turnos que deram certo (viés de sobrevivência) | [`main.ts:162`](../apps/agent-worker/src/main.ts) |
@@ -127,7 +127,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | T1 | P1 | **Resolvido.** Não havia CI; as verificações dependiam de execução manual | [`ci.yml`](../.github/workflows/ci.yml) |
 | T2 | P1 | **Resolvido na etapa 4.** Ollama e speaches usavam a tag `latest`, o que prejudicava a reprodutibilidade das latências | [`docker-compose.yml:46`](../docker/docker-compose.yml) |
 | T3 | P2 | `POST /sessions/matrix-webhook` só é usado pela suíte e2e; o Synapse usa `/api/matrix` | [`sessions.routes.ts:57`](../apps/api/src/routes/sessions.routes.ts) |
-| T4 | P2 | Sem uso: `condition` e `participantName` em `room-store`; `agentDispatched` é sempre `true`; `turnId` nunca é enviado | [`room-store.ts`](../apps/web/src/stores/room-store.ts), [`telemetry.ts`](../packages/types/src/telemetry.ts) |
+| T4 | P2 | Sem uso: `condition` e `participantName` em `room-store`; `agentDispatched` é sempre `true` | [`room-store.ts`](../apps/web/src/stores/room-store.ts), [`telemetry.ts`](../packages/types/src/telemetry.ts) |
 | T5 | P2 | **Resolvido.** Arquivos indevidos no Git: `Websrc.zip` (cópia do `src` do primeiro commit) e `voice-report.json` (relatório antigo da suíte HTTP) | `apps/web`, `apps/api` |
 | T6 | P2 | Documentação defasada: `ARCHITECTURE.md` descreve a versão original (por exemplo, `minScore` 0,65 contra 0,35 atual); `CLAUDE.md` mantém marcações `[cite: …]` e a etapa de bootstrap já concluída; um comentário diz que cada credencial cria um dispositivo novo, mas ele é fixo | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`CLAUDE.md`](../CLAUDE.md), [`sessions.ts:63`](../apps/web/src/hooks/queries/sessions.ts) |
 
@@ -284,7 +284,7 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 #### Fase 1 — Integridade dos dados (M)
 
-- [ ] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único em `interaction_logs`; reenvio não cria outra linha (D1, T4).
+- [x] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único por sessão em `interaction_logs` e `discarded_turns`; reenvio não cria outra linha (D1, T4). Feito em 2026-12-23. Testado com a resposta da API presa por 12 s: o worker reenviou, e ficou uma linha. Os turnos anteriores ficam com `turn_id` nulo; no banco local, nenhum dos 68 estava repetido.
 - [ ] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2).
 - [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
@@ -455,7 +455,7 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | L4. Reunir os documentos em `docs/` | Aprovado e feito |
 | 2026-12-17 | L5. Apagar o cache `apps/web/.next` | Aprovado e feito |
 | 2026-12-17 | R1. Remover o vínculo com chamadas externas do Element Call | Adiado; depois incluído na etapa 5 |
-| 2026-12-17 | R2. Identificador único por turno (D1) | Adiado |
+| 2026-12-17 | R2. Identificador único por turno (D1) | Adiado; feito em 2026-12-23 |
 | 2026-12-17 | R3. Ciclo de vida da sessão em um só serviço (A1) | Adiado; parte entra na etapa 6 |
 | 2026-12-17 | Ports & Adapters, fluxo único com Matrix e chamada mais integrada | Aprovado (etapas 5 a 8) |
 | 2026-12-17 | Element Call | Continua no pacote completo, como widget e com a barra dele; descartados o componente React experimental e a abertura em outra aba |

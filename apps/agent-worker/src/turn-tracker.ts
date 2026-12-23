@@ -20,6 +20,7 @@ interface AnswerLatency {
 }
 
 interface TurnState {
+  id: string
   transcript: string
   sttMs: number
   ragMs?: number
@@ -54,12 +55,15 @@ export class TurnTracker {
     this.pendingSttMs += durationMs
   }
 
-  onUserTurnCompleted({ transcript }: { transcript: string }): void {
+  /** Returns the id of the turn that starts. */
+  onUserTurnCompleted({ transcript }: { transcript: string }): string {
     this.discardInterrupted()
     if (this.turn?.agentSpeakingAt !== undefined) this.interrupted = this.turn
     else if (this.turn) this.discard(this.turn, 'superseded', null)
-    this.turn = { transcript, sttMs: this.pendingSttMs, chunks: [], answer: {} }
+    const id = crypto.randomUUID()
+    this.turn = { id, transcript, sttMs: this.pendingSttMs, chunks: [], answer: {} }
     this.pendingSttMs = 0
+    return id
   }
 
   onRetrieval({
@@ -121,15 +125,14 @@ export class TurnTracker {
     if (this.turn) this.turn.agentSpeakingAt ??= atMs
   }
 
-  /** Closes the turn it answers, if any: the greeting answers none. */
-  onAgentResponse(text: string, { interrupted }: { interrupted: boolean }): void {
-    if (interrupted && this.interrupted) {
-      this.close(this.interrupted, text)
-      this.interrupted = null
-      return
-    }
-    if (this.turn) this.close(this.turn, text)
-    this.turn = null
+  /** Closes the turn it answers and returns its id, if any: the greeting answers none. */
+  onAgentResponse(text: string, { interrupted }: { interrupted: boolean }): string | undefined {
+    const answered = (interrupted && this.interrupted) || this.turn
+    if (!answered) return undefined
+    this.close(answered, text)
+    if (answered === this.interrupted) this.interrupted = null
+    else this.turn = null
+    return answered.id
   }
 
   onSessionEnd(): void {
@@ -175,6 +178,7 @@ export class TurnTracker {
     }
 
     this.options.onValid({
+      turnId: turn.id,
       sessionId: this.options.sessionId,
       studentTranscript: turn.transcript,
       agentResponse,
@@ -191,6 +195,7 @@ export class TurnTracker {
   private discard(turn: TurnState, reason: TurnDiscardReason, agentResponse: string | null): void {
     const measured = (ms: number | undefined) => (ms === undefined ? null : Math.round(ms))
     this.options.onDiscarded({
+      turnId: turn.id,
       sessionId: this.options.sessionId,
       reason,
       studentTranscript: turn.transcript,
