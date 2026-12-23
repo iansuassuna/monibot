@@ -77,12 +77,14 @@ domains() {
 
 deploy() {
   local service
+  # Not built here, so nothing below would bring it back after a `stop`, and the API needs it.
+  start_if_stopped postgres || true
   for service in ollama speaches synapse element-call api web agent-worker; do
     echo "▸ $service"
     railway up --service "$service" --detach
   done
-  # It started before the domains and the credentials existed.
-  railway redeploy --service lk-jwt-service --yes
+  # On the first deploy it started before the domains and the credentials existed.
+  start_if_stopped lk-jwt-service || railway redeploy --service lk-jwt-service --yes
   echo "Follow the builds with: railway service list"
 }
 
@@ -110,24 +112,36 @@ last_good_deployment() {
       | if . == null then "" else "\(.status) \(.id)" end'
 }
 
-start() {
-  local service found status id attempt failed=""
+# Prints what it found. Returns 1 when the service runs already, 2 when it never ran.
+start_if_stopped() {
+  local service="$1" found="" attempt
   command -v jq >/dev/null || fail "jq not found"
-  for service in $ALL_SERVICES; do
-    # The CLI sometimes returns an empty list right after a burst of calls.
-    for attempt in 1 2 3; do
-      found="$(last_good_deployment "$service" || true)"
-      [ -z "$found" ] || break
-      sleep "$attempt"
-    done
-    status="${found%% *}"
-    id="${found#* }"
-    if [ "$status" = SUCCESS ]; then
+  # The CLI sometimes returns an empty list right after a burst of calls.
+  for attempt in 1 2 3; do
+    found="$(last_good_deployment "$service" || true)"
+    [ -z "$found" ] || break
+    sleep "$attempt"
+  done
+  case "${found%% *}" in
+    SUCCESS)
       echo "  running  $service"
-    elif [ "$status" = REMOVED ]; then
-      railway api "mutation { deploymentRedeploy(id: \"$id\", usePreviousImageTag: true) { id } }" >/dev/null
+      return 1
+      ;;
+    REMOVED)
+      railway api "mutation { deploymentRedeploy(id: \"${found#* }\", usePreviousImageTag: true) { id } }" >/dev/null \
+        || fail "$service could not be started"
       echo "  started  $service"
-    else
+      ;;
+    *) return 2 ;;
+  esac
+}
+
+start() {
+  local service result failed=""
+  for service in $ALL_SERVICES; do
+    result=0
+    start_if_stopped "$service" || result=$?
+    if [ "$result" = 2 ]; then
       echo "  FAIL     $service: no deployment that ran (deploy it with bash docker/railway/railway.sh deploy)"
       failed="$failed $service"
     fi
