@@ -64,6 +64,13 @@
       "when": 1798049435760,
       "tag": "0008_lying_roulette",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798051555647,
+      "tag": "0009_sour_catseye",
+      "breakpoints": true
     }
   ]
 }

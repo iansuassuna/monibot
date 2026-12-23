@@ -202,6 +202,8 @@ export default defineRailway(() => {
       LLM_API_KEY: from('api', 'LLM_API_KEY'),
       LLM_MODEL: from('api', 'LLM_MODEL'),
       LLM_REASONING_EFFORT: from('api', 'LLM_REASONING_EFFORT'),
+      // Set by `railway.sh deploy`: the image has no Git history.
+      APP_COMMIT: preserve(),
     },
   })
 

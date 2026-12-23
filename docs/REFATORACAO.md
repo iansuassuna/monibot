@@ -289,14 +289,16 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
 - [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
-- [ ] Separar `callClient` no painel e nas agregações (D5). Só isso não separa as sessões de antes e de depois da virada do MatrixRTC (2026-12-22): as duas ficam como `element_call`.
+- [x] Separar `callClient` no painel e nas agregações (D5): **não será feito**, por decisão do pesquisador em 2026-12-23. Todas as sessões existentes são testes e serão apagadas antes da coleta, que usará um só fluxo de chamada.
 - [x] Resposta que termina depois de o aluno sair: o MoniBot falava até o fim e o turno contava como ouvido por inteiro. Decidido e feito em 2026-12-23: ele para de falar na saída, e só a parte tocada é gravada. A coluna `answer_ending` diz se a resposta foi ouvida inteira, interrompida pelo aluno ou cortada pela saída; fica nula nos turnos anteriores, porque não dá para saber. Quem sai antes de a resposta começar tem o turno descartado, com o motivo `student_left`. **Para a metodologia:** os turnos de antes e de depois dessa data diferem no que `agentResponse` contém quando o aluno saiu.
   - Limites: se a rede do aluno cai de vez, o LiveKit só percebe depois de uns 20 s, e o que tocou nesse tempo entra no registro. Uma reconexão completa do navegador pode ser avisada como saída, e então a resposta é cortada; o aluno pode perguntar de novo.
 - [x] Verificar duplicatas existentes e criar a restrição única `(session_id, user_id)` em avaliações (D6). Feito em 2026-12-23; não havia duplicatas no banco local. Se um banco tiver, a migração falha sem apagar nada, e é preciso decidir qual avaliação fica.
 - [x] Exigir a nota do avatar quando `avatarEnabled`, no formulário e na API (D7). Feito em 2026-12-23.
 - [x] O formulário era enviado ao clicar em "Continuar" na última etapa de notas, e a de comentários nunca aparecia. Corrigido em 2026-12-23. **Para a metodologia:** nas avaliações anteriores, comentário vazio não quer dizer que o aluno não tinha o que dizer.
-- [ ] Gravar na sessão a configuração de inferência usada (D8).
-- [ ] Documentar a definição exata de cada latência (D9).
+- [ ] Apagar as sessões de teste, com seus turnos e avaliações, antes da coleta. É o pesquisador quem apaga.
+- [x] Gravar na sessão a configuração de inferência usada (D8). Feito em 2026-12-23: o worker grava ao entrar, em `inference_config`, e ela não muda mais. Sai nas três exportações.
+- [x] Documentar a definição exata de cada latência (D9). Feito em 2026-12-23, no README. `ttsLatencyMs` é a síntese completa da primeira frase, porque o plugin de voz só entrega o áudio depois de receber a frase inteira.
+- [x] Playground com a mesma temperatura da chamada também no Ollama (D10). Feito em 2026-12-23. Ele continua usando o modelo padrão, que é o das sessões novas.
 - [ ] Medir a geração antecipada de respostas, ligada por padrão no LiveKit Agents: com RAG ela é sempre descartada, e sem RAG pode ser aproveitada, o que daria à condição sem RAG uma vantagem de latência que não vem do RAG.
 
 **Pronto quando:** reenviar o mesmo turno mantém uma única linha; as exportações trazem os campos novos; os dados antigos continuam iguais.
@@ -402,7 +404,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 1 | Railway: backup do Postgres, com teste de restauração | Serviços ligados |
 | 2 | Teste em duas redes, que fecha a etapa 3 | Outra pessoa, em outra rede |
 | 3 | Levar a `refactor` para a `main` | Passo 2 |
-| 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão e tipo de chamada (D5, D8 a D10) | Só a máquina local |
+| 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisão 5 |
 | 6 | Medir a geração antecipada e escolher os modelos da coleta | Passo 4 |
 | 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
@@ -474,3 +476,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-21 | Migrar para o fluxo atual do MatrixRTC antes da coleta | Aprovado; concluído em 2026-12-22 (PRs 20 a 26). As sessões de antes ficam separadas na análise |
 | 2026-12-21 | Backup do Postgres e teste em duas redes depois dessa migração | Decidido pelo pesquisador |
 | 2026-12-22 | Vários alunos na mesma sessão e página de montagem do pipeline | Decidido pelo pesquisador; funcionalidades para depois da refatoração |
+| 2026-12-23 | Apagar as sessões de teste antes da coleta, em vez de separá-las no painel (D5) | Decidido pelo pesquisador |

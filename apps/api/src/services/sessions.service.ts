@@ -1,12 +1,15 @@
 import { randomBytes } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { getDb, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
 import type {
   AgentE2eeKey,
   CreateTutoringSession,
+  InferenceConfig,
   ListTutoringSessionsQuery,
   TutoringSession,
+  WorkerInferenceConfig,
 } from '@monibot/types'
-import { desc, eq } from 'drizzle-orm'
+import { and, desc, eq, isNull } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
@@ -94,6 +97,29 @@ export async function getAgentE2eeKey(id: string): Promise<AgentE2eeKey> {
       cause: error,
     })
   }
+}
+
+/**
+ * Records what the agent answers this session with. It never changes afterwards: another worker
+ * joining with other settings gets a conflict, since the session would mix two configurations.
+ */
+export async function recordInferenceConfig(
+  id: string,
+  worker: WorkerInferenceConfig
+): Promise<InferenceConfig> {
+  const inferenceConfig = { ...worker, embeddingModel: env.OLLAMA_EMBED_MODEL }
+  const [recorded] = await getDb()
+    .update(tutoringSessions)
+    .set({ inferenceConfig })
+    .where(and(eq(tutoringSessions.id, id), isNull(tutoringSessions.inferenceConfig)))
+    .returning({ id: tutoringSessions.id })
+  if (recorded) return inferenceConfig
+
+  const { inferenceConfig: existing } = await getSessionRow(id)
+  if (!isDeepStrictEqual(existing, inferenceConfig)) {
+    throw new HttpError(409, 'CONFLICT', 'The session was recorded with another configuration')
+  }
+  return inferenceConfig
 }
 
 export async function findSessionsByMatrixRoom(matrixRoomId: string) {

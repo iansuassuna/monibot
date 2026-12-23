@@ -12,19 +12,26 @@ import {
 import * as openai from '@livekit/agents-plugin-openai'
 import * as silero from '@livekit/agents-plugin-silero'
 import { createLogger } from '@monibot/logger'
-import { AGENT_DISPLAY_NAME, type AgentSource, agentDispatchMetadataSchema } from '@monibot/types'
+import {
+  AGENT_DISPLAY_NAME,
+  type AgentSource,
+  agentDispatchMetadataSchema,
+  type WorkerInferenceConfig,
+} from '@monibot/types'
 import { AgentStatePublisher } from './agent-state-publisher'
 import {
   fetchE2eeKey,
   fetchSession,
   sendAgentEvent,
   sendDiscardedTurn,
+  sendInferenceConfig,
   sendInteractionLog,
 } from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
 import { env, hostedLlm } from './env'
+import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
 import { startMatrixPresence } from './matrix-presence'
 import { redactSdkTranscripts } from './sdk-log-redaction'
 import { watchStudentPresence } from './student-presence'
@@ -69,6 +76,20 @@ export default defineAgent<ProcessData>({
     await ctx.connect(sharedKeyE2eeOptions(sharedKey))
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
     const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
+    const configReporter = new TelemetryReporter(
+      (config: WorkerInferenceConfig) => sendInferenceConfig(sessionId, config),
+      {
+        onDropped: (_config, error) =>
+          logger.error('Session configuration rejected; its turns may mix two configurations', {
+            sessionId,
+            status: error.status,
+            error,
+          }),
+        onStillPending: (_config, error) =>
+          logger.error('Session configuration not recorded yet', { sessionId, error }),
+      }
+    )
+    configReporter.report(describeInference(session.llmModel, { env, hosted: hostedLlm }))
     const onUploadFailure = {
       onDropped: (_turn: unknown, error: TelemetryRejectedError) =>
         logger.error('Telemetry rejected by the API; turn dropped', {
@@ -115,7 +136,11 @@ export default defineAgent<ProcessData>({
       // turn, and three in a row fail it.
       connOptions: { llmConnOptions: { timeoutMs: LLM_TIMEOUT_MS } },
       // Local: VAD end-of-turn and VAD-based interruptions (the adaptive detector is a hosted model).
-      turnHandling: { turnDetection: 'vad', interruption: { mode: 'vad' } },
+      turnHandling: {
+        turnDetection: 'vad',
+        interruption: { mode: 'vad' },
+        preemptiveGeneration: { enabled: PREEMPTIVE_GENERATION },
+      },
     })
 
     agentSession.on(voice.AgentSessionEventTypes.MetricsCollected, ({ metrics }) => {
@@ -190,8 +215,9 @@ export default defineAgent<ProcessData>({
 
     ctx.addShutdownCallback(async () => {
       tracker.onSessionEnd()
-      await Promise.all([reporter.flush(), discardReporter.flush()])
-      const pending = reporter.pending + discardReporter.pending
+      const reporters = [reporter, discardReporter, configReporter]
+      await Promise.all(reporters.map((pendingReporter) => pendingReporter.flush()))
+      const pending = reporters.reduce((total, { pending }) => total + pending, 0)
       if (pending > 0) logger.error('Telemetry still pending at shutdown', { sessionId, pending })
     })
 

@@ -5,7 +5,13 @@ import {
   tutoringSessions,
   userEvaluations,
 } from '@monibot/db'
-import { type CreateUserEvaluation, evaluationSchemaFor, type UserEvaluation } from '@monibot/types'
+import {
+  type CreateUserEvaluation,
+  evaluationSchemaFor,
+  type InferenceConfig,
+  inferenceConfigSchema,
+  type UserEvaluation,
+} from '@monibot/types'
 import { asc, eq } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
 import { getSessionRow } from './sessions.service'
@@ -48,6 +54,25 @@ export async function createEvaluation(
   return { ...row, createdAt: row.createdAt.toISOString() }
 }
 
+const INFERENCE_COLUMNS = inferenceConfigSchema.keyof().options
+
+/** For sessions without a recorded configuration: the columns are there, empty. */
+const UNKNOWN_INFERENCE: Record<keyof InferenceConfig, null> = {
+  codeVersion: null,
+  agentsVersion: null,
+  promptVersion: null,
+  llmProvider: null,
+  temperature: null,
+  reasoningEffort: null,
+  preemptiveGeneration: null,
+  sttModel: null,
+  sttLanguage: null,
+  ttsModel: null,
+  retrievalTopK: null,
+  retrievalMinScore: null,
+  embeddingModel: null,
+}
+
 /** One row per evaluation, with the session's experimental condition and each SUS and TAM item. */
 export async function exportEvaluationRows() {
   const rows = await getDb()
@@ -59,6 +84,7 @@ export async function exportEvaluationRows() {
       avatarEnabled: tutoringSessions.avatarEnabled,
       llmModel: tutoringSessions.llmModel,
       callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
       userId: userEvaluations.userId,
       susAnswers: userEvaluations.susAnswers,
       susScore: userEvaluations.susCalculatedScore,
@@ -75,8 +101,16 @@ export async function exportEvaluationRows() {
     .orderBy(asc(userEvaluations.createdAt))
 
   return rows.map(
-    ({ susAnswers, tamUsefulnessAnswers, tamEaseOfUseAnswers, createdAt, ...row }) => ({
+    ({
+      susAnswers,
+      tamUsefulnessAnswers,
+      tamEaseOfUseAnswers,
+      inferenceConfig,
+      createdAt,
+      ...row
+    }) => ({
       ...row,
+      ...(inferenceConfig ?? UNKNOWN_INFERENCE),
       sus1: susAnswers[0] ?? null,
       sus2: susAnswers[1] ?? null,
       sus3: susAnswers[2] ?? null,
@@ -132,6 +166,7 @@ export const EVALUATION_EXPORT_COLUMNS = [
   'tamPerceivedEaseOfUse',
   'avatarNaturalnessScore',
   'comments',
+  ...INFERENCE_COLUMNS,
   'createdAt',
 ] as const
 
@@ -146,6 +181,7 @@ export async function exportInteractionRows() {
       avatarEnabled: tutoringSessions.avatarEnabled,
       llmModel: tutoringSessions.llmModel,
       callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
       studentTranscript: interactionLogs.studentTranscript,
       agentResponse: interactionLogs.agentResponse,
       answerEnding: interactionLogs.answerEnding,
@@ -162,8 +198,9 @@ export async function exportInteractionRows() {
     .innerJoin(tutoringSessions, eq(interactionLogs.sessionId, tutoringSessions.id))
     .orderBy(asc(interactionLogs.createdAt))
 
-  return rows.map(({ retrievedChunks, createdAt, ...row }) => ({
+  return rows.map(({ retrievedChunks, inferenceConfig, createdAt, ...row }) => ({
     ...row,
+    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
     retrievedChunkCount: retrievedChunks.length,
     topChunkScore: retrievedChunks[0]?.score ?? null,
     createdAt: createdAt.toISOString(),
@@ -189,6 +226,7 @@ export const INTERACTION_EXPORT_COLUMNS = [
   'llmTotalLatencyMs',
   'ttsLatencyMs',
   'totalE2eLatencyMs',
+  ...INFERENCE_COLUMNS,
   'createdAt',
 ] as const
 
@@ -203,6 +241,7 @@ export async function exportDiscardedTurnRows() {
       avatarEnabled: tutoringSessions.avatarEnabled,
       llmModel: tutoringSessions.llmModel,
       callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
       reason: discardedTurns.reason,
       studentTranscript: discardedTurns.studentTranscript,
       agentResponse: discardedTurns.agentResponse,
@@ -217,7 +256,11 @@ export async function exportDiscardedTurnRows() {
     .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
     .orderBy(asc(discardedTurns.createdAt))
 
-  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }))
+  return rows.map(({ inferenceConfig, createdAt, ...row }) => ({
+    ...row,
+    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    createdAt: createdAt.toISOString(),
+  }))
 }
 
 export const DISCARDED_TURN_EXPORT_COLUMNS = [
@@ -236,5 +279,6 @@ export const DISCARDED_TURN_EXPORT_COLUMNS = [
   'llmTtftMs',
   'llmTotalLatencyMs',
   'ttsLatencyMs',
+  ...INFERENCE_COLUMNS,
   'createdAt',
 ] as const

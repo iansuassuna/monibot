@@ -10,12 +10,14 @@ import {
   type DiscardedTurnCreate,
   discardedTurnSchema,
   type InteractionLogCreate,
+  inferenceConfigSchema,
   interactionLogSchema,
   type RetrieveRequest,
   type RetrieveResponse,
   retrieveResponseSchema,
   type TutoringSession,
   tutoringSessionSchema,
+  type WorkerInferenceConfig,
 } from '@monibot/types'
 import { z } from 'zod'
 import { env } from './env'
@@ -104,6 +106,10 @@ async function upload(path: string, body: unknown, schema: z.ZodType): Promise<v
     throw error
   }
 }
+
+/** Records what the session is answered with; rejected if it was recorded with something else. */
+export const sendInferenceConfig = (sessionId: string, config: WorkerInferenceConfig) =>
+  upload(`/api/sessions/${sessionId}/inference-config`, config, inferenceConfigSchema)
 
 export const sendInteractionLog = (log: InteractionLogCreate) =>
   upload('/api/telemetry/logs', log, interactionLogSchema)

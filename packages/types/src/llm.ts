@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-/** Sampling temperature of the tutor, the same in calls and in the playground's hosted path. */
+/** Sampling temperature of the tutor, the same in calls and in the playground. */
 export const TUTOR_TEMPERATURE = 0.4
 
 export const LLM_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const

@@ -263,6 +263,37 @@ await check('missing session returns 404 NOT_FOUND', async () => {
   return status
 })
 
+const inferenceConfig = {
+  codeVersion: 'abc1234',
+  agentsVersion: '1.9.3',
+  promptVersion: 'e2e',
+  llmProvider: 'ollama',
+  temperature: 0.4,
+  reasoningEffort: null,
+  preemptiveGeneration: true,
+  sttModel: 'whisper-e2e',
+  sttLanguage: 'pt',
+  ttsModel: 'piper-e2e',
+  retrievalTopK: 4,
+  retrievalMinScore: 0.35,
+}
+
+await check('a session keeps the configuration its first agent answered with', async () => {
+  const report = (body: object, secret = agentSecret) =>
+    call(`/api/sessions/${ragSessionId}/inference-config`, {
+      headers: { 'x-agent-secret': secret },
+      body,
+    })
+  const wrongSecret = await report(inferenceConfig, 'wrong-secret')
+  assert(wrongSecret.status === 401, `wrong secret: ${wrongSecret.status}`)
+  const responses = [await report(inferenceConfig), await report(inferenceConfig)]
+  const statuses = responses.map(({ status }) => status).join()
+  assert(statuses === '200,200', `same configuration twice: ${statuses}`)
+  const changed = await report({ ...inferenceConfig, sttModel: 'whisper-other' })
+  assert(changed.status === 409, `another configuration: ${changed.status}`)
+  return 409
+})
+
 const turn = (sessionId: string, ragLatencyMs: number) => ({
   turnId: crypto.randomUUID(),
   sessionId,
@@ -499,6 +530,25 @@ await check('each TAM answer is exported, in questionnaire order', async () => {
   ])
   assert(answers.join() === '5,3,4,4,5,5,4,4', answers.join())
   return status
+})
+
+await check('every export carries the configuration, empty where none was recorded', async () => {
+  for (const dataset of ['evaluations', 'interactions', 'discarded-turns']) {
+    const { json } = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+      cookie: researcher,
+    })
+    const rows = dataOf<Record<string, unknown>[]>(json)
+    const recorded = rows.find((row) => row.sessionId === ragSessionId)
+    assert(recorded?.sttModel === 'whisper-e2e', `${dataset}: STT ${recorded?.sttModel}`)
+    assert(recorded.embeddingModel, `${dataset}: no embedding model`)
+    const unknown = rows.find((row) => row.sessionId === audioOnlySessionId)
+    assert(!unknown || unknown.sttModel === null, `${dataset}: STT ${unknown?.sttModel}`)
+    const csv = await call(`/api/evaluations/export?dataset=${dataset}&format=csv`, {
+      cookie: researcher,
+    })
+    assert(csv.text.split('\n')[0]?.includes(',promptVersion,'), `${dataset}: CSV header`)
+  }
+  return 200
 })
 
 await check('export returns CSV evaluations and JSON interactions', async () => {
