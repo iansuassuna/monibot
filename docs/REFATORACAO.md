@@ -299,7 +299,18 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [x] Gravar na sessão a configuração de inferência usada (D8). Feito em 2026-12-23: o worker grava ao entrar, em `inference_config`, e ela não muda mais. Sai nas três exportações.
 - [x] Documentar a definição exata de cada latência (D9). Feito em 2026-12-23, no README. `ttsLatencyMs` é a síntese completa da primeira frase, porque o plugin de voz só entrega o áudio depois de receber a frase inteira.
 - [x] Playground com a mesma temperatura da chamada também no Ollama (D10). Feito em 2026-12-23. Ele continua usando o modelo padrão, que é o das sessões novas.
-- [ ] Medir a geração antecipada de respostas, ligada por padrão no LiveKit Agents: com RAG ela é sempre descartada, e sem RAG pode ser aproveitada, o que daria à condição sem RAG uma vantagem de latência que não vem do RAG.
+- [x] Medir a geração antecipada de respostas, ligada por padrão no LiveKit Agents. **Medida e desligada em 2026-12-23.** Quatro chamadas locais, com 7 perguntas cada, e um modelo de linguagem simulado, de tempo fixo. As medianas são de 6 perguntas, sem a primeira, e não incluem a transcrição:
+
+  | Condição | Geração antecipada | Pedidos ao modelo | Tempo total sem o STT |
+  |---|---|---|---|
+  | Sem RAG | ligada | 7 | 1.366 ms |
+  | Sem RAG | desligada | 7 | 1.340 ms |
+  | Com RAG | ligada | 14 (7 descartados) | 1.396 ms |
+  | Com RAG | desligada | 7 | 1.393 ms |
+
+  - Não havia vantagem sem RAG: a transcrição só chega depois dos 550 ms de silêncio do VAD, quando o turno já pode ser confirmado, e o pedido sai no mesmo instante. Com RAG, ela só dobrava os pedidos.
+  - Fica desligada também para o futuro: com transcrição em tempo real, a condição sem RAG poderia ganhar até uns 0,5 s (estimativa) que não vêm do RAG.
+  - Não medido: o efeito do pedido descartado no Ollama.
 
 **Pronto quando:** reenviar o mesmo turno mantém uma única linha; as exportações trazem os campos novos; os dados antigos continuam iguais.
 
@@ -406,7 +417,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 3 | Levar a `refactor` para a `main` | Passo 2 |
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisão 5 |
-| 6 | Medir a geração antecipada e escolher os modelos da coleta | Passo 4 |
+| 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
 | 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência e começar a coleta | Decisões 1, 2, 7 e 8 |
 
@@ -477,3 +488,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-21 | Backup do Postgres e teste em duas redes depois dessa migração | Decidido pelo pesquisador |
 | 2026-12-22 | Vários alunos na mesma sessão e página de montagem do pipeline | Decidido pelo pesquisador; funcionalidades para depois da refatoração |
 | 2026-12-23 | Apagar as sessões de teste antes da coleta, em vez de separá-las no painel (D5) | Decidido pelo pesquisador |
+| 2026-12-23 | Geração antecipada de respostas desligada | Aprovado, depois da medição |

@@ -78,7 +78,7 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 |---|---|
 | `sttLatencyMs` | sum of `stt_metrics.durationMs` for the utterances of the turn (STT always precedes its turn) |
 | `ragLatencyMs` | server-side `ragLatencyMs` from `/api/knowledge/retrieve` (embedding + pgvector); `0` when RAG disabled |
-| `llmTtftMs` / `llmTotalLatencyMs` | first **non-cancelled** `llm_metrics` (`ttftMs`, `durationMs`); cancelled/preemptive requests report a negative TTFT and are ignored |
+| `llmTtftMs` / `llmTotalLatencyMs` | first **non-cancelled** `llm_metrics` (`ttftMs`, `durationMs`); cancelled requests report a negative TTFT and are ignored. Preemptive generation stays off (`PREEMPTIVE_GENERATION`): it favours the condition without RAG |
 | `ttsLatencyMs` | first `tts_metrics.ttfbMs` of the turn. The OpenAI plugin downloads a sentence whole before its first frame, so this is the full synthesis of the first sentence |
 | `totalE2eLatencyMs` | `agent_state_changed → speaking`.createdAt − `eou_metrics.lastSpeakingTimeMs` (both wall-clock ms from the SDK) |
 
