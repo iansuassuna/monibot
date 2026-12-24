@@ -13,8 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { useCreateEvaluation } from '@/hooks/queries/evaluations'
-import { useSession } from '@/hooks/queries/sessions'
+import { useCreateEvaluation, useQuestionnaire } from '@/hooks/queries/evaluations'
 import { describeError } from '@/lib/errors'
 import {
   AVATAR_NATURALNESS_ITEM,
@@ -104,13 +103,13 @@ function LikertGroup({ form, field, items, numbered }: LikertGroupProps) {
 }
 
 export function EvaluationForm({ sessionId }: { sessionId: string }) {
-  const session = useSession(sessionId)
+  const questionnaire = useQuestionnaire(sessionId)
   const createEvaluation = useCreateEvaluation()
   const [stepIndex, setStepIndex] = useState(0)
   const form = useForm<FormInput, unknown, FormOutput>({
-    // The form only renders once the session, and with it the condition, is loaded.
+    // The form only renders once the questionnaire is loaded.
     resolver: zodResolver(
-      evaluationSchemaFor({ avatarEnabled: session.data?.avatarEnabled ?? false })
+      evaluationSchemaFor({ avatarEnabled: questionnaire.data?.avatarRated ?? false })
     ),
     defaultValues: {
       sessionId,
@@ -122,8 +121,10 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
     },
   })
 
-  if (session.isPending) return <Skeleton className="h-96 w-full" />
-  if (session.error) return <Alert variant="destructive">{describeError(session.error)}</Alert>
+  if (questionnaire.isPending) return <Skeleton className="h-96 w-full" />
+  if (questionnaire.error) {
+    return <Alert variant="destructive">{describeError(questionnaire.error)}</Alert>
+  }
 
   if (createEvaluation.isSuccess) {
     return (
@@ -144,7 +145,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
     )
   }
 
-  const steps = session.data.avatarEnabled
+  const steps = questionnaire.data.avatarRated
     ? BASE_STEPS
     : BASE_STEPS.filter((step) => step.id !== 'avatar')
   const step = steps[stepIndex] ?? steps[0]

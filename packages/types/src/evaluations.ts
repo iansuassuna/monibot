@@ -33,6 +33,13 @@ export const evaluationSchemaFor = ({ avatarEnabled }: { avatarEnabled: boolean 
     }
   )
 
+/** What the questionnaire of a session asks besides SUS, TAM and comments. */
+export const questionnaireSchema = z.object({
+  /** Whether to rate the avatar. By then the student has seen whether there was one. */
+  avatarRated: z.boolean(),
+})
+export type Questionnaire = z.infer<typeof questionnaireSchema>
+
 export const userEvaluationSchema = z.object({
   id: uuidSchema,
   sessionId: uuidSchema,

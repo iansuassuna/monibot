@@ -102,7 +102,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | ID | Pri. | Problema | Consequência | Onde |
 |---|---|---|---|---|
 | S1 | P0 | Qualquer conta autenticada lê, entra e acompanha ao vivo qualquer sessão | Um aluno com o ID da sessão (a listagem os fornece) vê a transcrição de outro | [`sessions.routes.ts:53`](../apps/api/src/routes/sessions.routes.ts) |
-| S2 | P0 | A API envia `ragEnabled` e `avatarEnabled` ao aluno; só a interface os esconde | O participante pode descobrir a própria condição | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts), [`student-session-list.tsx`](../apps/web/src/components/sessions/student-session-list.tsx) |
+| S2 | P0 | **Resolvido antes da chamada.** A API enviava `ragEnabled` e `avatarEnabled` ao aluno, e só a interface os escondia | O participante podia descobrir a condição e escolher a sessão por ela. Durante a chamada, a condição continua visível, por decisão | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts), [`student-session-list.tsx`](../apps/web/src/components/sessions/student-session-list.tsx) |
 | S3 | P0 | **Resolvido.** O SDK registrava falas de alunos no log, inclusive no nível `info`; o `.env.example` vinha com `debug` | O worker agora esconde esses campos em qualquer nível, e o exemplo usa `info` | [`.env.example:2`](../.env.example) |
 | S4 | P1 | `AGENT_SECRET` autentica o worker **e** cifra as chaves das chamadas | Trocar o segredo inutiliza as chaves de sessões abertas | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts) |
 | S5 | P1 | Contas e senhas de demonstração publicadas no README | Risco se existirem fora da máquina local | [`README.md`](../README.md) |
@@ -320,7 +320,9 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 #### Fase 2 — Acesso e ciclo de vida da sessão na API (G)
 
 - [ ] Autorizar o aluno por participação na sessão em leitura, token, credenciais, SSE e avaliação (S1; depende da decisão 5).
-- [ ] Criar um contrato de sessão para o aluno, sem condições experimentais (S2). A interface ainda precisa saber se há avatar: ver decisão 3.
+- [x] Criar um contrato de sessão para o aluno, sem condições experimentais (S2). Feito em 2026-12-23. O aluno recebe só título, status e tipo de chamada; RAG, avatar e modelo vão só para o pesquisador e o worker. O questionário informa à parte se há avatar para avaliar, o que o aluno já viu na chamada.
+  - **Decidido em 2026-12-23:** a chamada fica como está. Com RAG, o aluno continua vendo "Consultando o material", a cor do avatar durante a busca e as fontes. Motivos do pesquisador: ajuda no debug, mostra que o MoniBot não travou, e a maioria dos alunos não sabe o que é RAG.
+  - **Para a metodologia:** a comparação é entre "LLM com RAG e fontes visíveis" e "LLM isolado". Não dá para separar o efeito da resposta do efeito do painel, e quem fizer as duas condições pode notar a diferença. Mudar isso só antes da coleta.
 - [ ] Concentrar em um único serviço as transições `scheduled → active → ended`, a adoção da sala e o despacho do agente (A1).
 - [ ] Substituir o prefixo `monibot-` por estado explícito no banco (A2).
 - [ ] Compensar a criação que falha e permitir repetir o fechamento da sala (A3).
@@ -419,7 +421,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 2 | Teste em duas redes, que fecha a etapa 3 | Outra pessoa, em outra rede |
 | 3 | Levar a `refactor` para a `main` | Passo 2 |
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
-| 5 | Acesso: quem participou (D3, feito), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisões 5 e 9 |
+| 5 | Acesso: quem participou (D3, feito), só as próprias sessões (S1) e condição escondida do aluno (S2, feito) | Decisões 5 e 9 |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
 | 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência e começar a coleta | Decisões 1, 2, 7 e 8 |

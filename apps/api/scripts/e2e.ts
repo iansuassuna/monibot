@@ -228,12 +228,44 @@ await check('researcher creates sessions with explicit experimental flags', asyn
   return audio.status
 })
 
-await check('student lists sessions', async () => {
-  const { status, json } = await call('/api/sessions', { cookie: student })
+await check('student lists the open sessions', async () => {
+  const { status, json } = await call('/api/sessions/open', { cookie: student })
   assert(status === 200, `status ${status}`)
   const ids = dataOf<{ id: string }[]>(json).map((s) => s.id)
   assert(ids.includes(ragSessionId) && ids.includes(audioOnlySessionId), 'created sessions listed')
   return status
+})
+
+await check('a student never receives the condition of a session, only its call data', async () => {
+  const full = await call('/api/sessions', { cookie: student })
+  assert(full.status === 403, `full list: ${full.status}`)
+  const detail = await call(`/api/sessions/${ragSessionId}`, { cookie: student })
+  assert(detail.status === 401, `full session: ${detail.status}`)
+
+  const open = await call('/api/sessions/open', { cookie: student })
+  const listed = dataOf<{ id: string }[]>(open.json).find(({ id }) => id === ragSessionId)
+  const summary = await call(`/api/sessions/${ragSessionId}/summary`, { cookie: student })
+  assert(summary.status === 200, `summary: ${summary.status}`)
+  for (const session of [listed, dataOf<object>(summary.json)]) {
+    const fields = Object.keys(session ?? {}).sort()
+    assert(fields.join() === 'callClient,id,status,title', `fields: ${fields}`)
+  }
+  return detail.status
+})
+
+await check('the questionnaire says whether to rate the avatar, and nothing else', async () => {
+  for (const [sessionId, avatarRated] of [
+    [ragSessionId, true],
+    [audioOnlySessionId, false],
+  ] as const) {
+    const { status, json } = await call(`/api/evaluations/questionnaire/${sessionId}`, {
+      cookie: student,
+    })
+    assert(status === 200, `status ${status}`)
+    const received = JSON.stringify(dataOf(json))
+    assert(received === JSON.stringify({ avatarRated }), received)
+  }
+  return 200
 })
 
 await check('agent reads session flags with x-agent-secret', async () => {
@@ -688,12 +720,16 @@ await check(
       .returning()
     assert(row, 'legacy row inserted')
     legacySessionId = row.id
-    const read = await call(`/api/sessions/${legacySessionId}`, { cookie: researcher })
+    const read = await call(`/api/sessions/${legacySessionId}`, {
+      headers: { 'x-agent-secret': agentSecret },
+    })
     assert(read.status === 200, `status ${read.status}`)
     assert(
       dataOf<{ callClient: string }>(read.json).callClient === 'livekit_web',
       'call client kept'
     )
+    const open = await call('/api/sessions/open', { cookie: student })
+    assert(open.status === 200 && !open.text.includes(legacySessionId), 'listed as joinable')
     const credentials = await call(`/api/sessions/${legacySessionId}/matrix-credentials`, {
       cookie: student,
       method: 'POST',
@@ -1002,7 +1038,9 @@ await check('only members of the call room get a LiveKit token', async () => {
   const member = await homeserverCallToken(callRoomId, url)
   assert(member.status === 200, `member: status ${member.status}`)
 
-  const { json } = await call(`/api/sessions/${audioOnlySessionId}`, { cookie: researcher })
+  const { json } = await call(`/api/sessions/${audioOnlySessionId}`, {
+    headers: { 'x-agent-secret': agentSecret },
+  })
   const otherRoomId = dataOf<{ matrixRoomId: string }>(json).matrixRoomId
   assert(otherRoomId && otherRoomId !== callRoomId, 'another session with its own room')
   const outsider = await homeserverCallToken(otherRoomId, url)

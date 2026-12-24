@@ -2,13 +2,13 @@
 
 import { Alert } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSession } from '@/hooks/queries/sessions'
+import { useSessionSummary } from '@/hooks/queries/sessions'
 import { describeError } from '@/lib/errors'
 import { ElementCallRoom } from './element-call-room'
 
 /** The session's call, once the session is known to be open. */
 export function TutoringRoom({ sessionId }: { sessionId: string }) {
-  const session = useSession(sessionId)
+  const session = useSessionSummary(sessionId)
 
   if (session.isPending) return <Skeleton className="mx-auto mt-16 h-64 w-full max-w-md" />
   if (session.error) {
