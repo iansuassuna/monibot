@@ -33,7 +33,7 @@ bash docker/railway/railway.sh deploy    # envia esta cópia do código e inicia
 
 A ordem importa: o Synapse só inicia depois que os endereços existem, porque o dele vira parte de todas as contas. **Não troque o domínio do `synapse` depois do primeiro início**: seria preciso apagar o volume dele.
 
-Para atualizar o código, repita só o `deploy`. Se o `.railway/railway.ts` também mudou, rode `apply` antes. Entre um e outro as chamadas podem falhar: faça os dois fora de uma sessão.
+Para atualizar o código, repita só o `deploy`. Se o `.railway/railway.ts` também mudou, rode `apply` antes. Entre um e outro as chamadas podem falhar: faça os dois fora de uma sessão. O `deploy` só envia o `agent-worker` depois que a `api` nova está no ar, o que leva alguns minutos: deixe o terminal aberto. Uma `api` antiga recusaria registros de um worker mais novo, e esses turnos se perderiam.
 
 ## Webhook do LiveKit
 

@@ -175,6 +175,7 @@ export default defineAgent<ProcessData>({
       language: env.STT_LANGUAGE,
       onResumed: () => {
         tracker.onQuestionResumed()
+        tutor.onQuestionResumed()
         // Only paused, the SDK would play the answer to half a question at the next silence.
         stopAnswer()
       },
@@ -192,7 +193,7 @@ export default defineAgent<ProcessData>({
             durationMs: metrics.durationMs,
             audioDurationMs: metrics.audioDurationMs,
           })
-          tracker.onSttMetrics({ durationMs: metrics.durationMs })
+          if (!questions.isDropping) tracker.onSttMetrics({ durationMs: metrics.durationMs })
           break
         case 'eou_metrics':
           tracker.onEou({ speechId: metrics.speechId })
@@ -285,17 +286,18 @@ export default defineAgent<ProcessData>({
       if (pending > 0) logger.error('Telemetry still pending at shutdown', { sessionId, pending })
     })
 
+    const tutor = new TutorAgent({
+      session,
+      publisher,
+      tracker,
+      questions,
+      onSources: (next) => {
+        sources = next
+      },
+      mouth,
+    })
     await agentSession.start({
-      agent: new TutorAgent({
-        session,
-        publisher,
-        tracker,
-        questions,
-        onSources: (next) => {
-          sources = next
-        },
-        mouth,
-      }),
+      agent: tutor,
       room: ctx.room,
       // A student's client reconnecting (network blip, Element Call re-joining) disconnects them
       // with CLIENT_INITIATED; the SDK default would close the session for good. Keep it open:

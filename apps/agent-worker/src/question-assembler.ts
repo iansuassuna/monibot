@@ -72,6 +72,11 @@ export class QuestionAssembler {
     if (question) this.options.onComplete(question)
   }
 
+  /** Whether the next transcription to arrive is from before `reset`, and will be dropped. */
+  get isDropping(): boolean {
+    return this.stale > 0
+  }
+
   /** The question to answer now, if it is complete. */
   take(): Question | undefined {
     const question = this.complete()

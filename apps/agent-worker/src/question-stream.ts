@@ -54,6 +54,14 @@ export class QuestionStream {
     this.assembler.reset()
   }
 
+  /**
+   * Whether the request in progress transcribes words from before `reset`. The SDK reports the
+   * metrics of a request before its text is handed over, so they can be told apart by this.
+   */
+  get isDropping(): boolean {
+    return this.assembler.isDropping
+  }
+
   /** One final transcript per complete question. */
   listen(
     audio: ReadableStream<AudioFrame> | AsyncIterable<AudioFrame>
