@@ -8,6 +8,20 @@ By default everything runs on one machine: PostgreSQL + pgvector, Ollama, faster
 - **Speech recognition and synthesis** can run on an NVIDIA GPU (*Speech on the GPU* below).
 - **Calls from other computers** go through a test server on a VPN and LiveKit Cloud (*Tests from other computers* below).
 
+The whole system can also run on Railway, for tests over the internet (*On Railway* below).
+
+## Status
+
+As of 2026-12-24. The plan, its open items and every decision are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
+
+- **Working end to end**: a voice call through Element Call in the four conditions, per-turn telemetry, the SUS/TAM questionnaire, metrics and exports. Tested locally and, with two students on different networks, on Railway.
+- **Refactoring**: stages 1 to 5 of 8 are done, among them the external test and the single Matrix call flow. Stages 6 to 8 (call backend, call frontend, ports and adapters) have not started.
+- **Not ready for real student data.** Still open before the data collection:
+  - who can open a session: today, any signed-in account can open any session;
+  - how to identify participants under the LGPD, which depends on the ethics committee;
+  - where the collection runs, and with which LLM and Whisper model;
+  - a database backup with a tested restore, and deleting the test sessions.
+
 ## Architecture
 
 ```
@@ -18,14 +32,18 @@ apps/api           Bun + Hono — typed RPC (AppType), RAG ingestion/retrieval, 
                    MoniBot's MatrixRTC presence), live agent events over SSE, telemetry, analytics, CSV/JSON export
 apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → LLM (Ollama or hosted) → Piper, shared-key E2EE,
                    avatar video track, agent state (sent through the API), telemetry
-packages/db        Drizzle schema (auth, knowledge, sessions, evaluations), pgvector HNSW, migrations
+packages/db        Drizzle schema (auth, knowledge, sessions with their participants and turns, evaluations),
+                   pgvector HNSW, migrations
 packages/types     Zod contracts shared by every app, plus the pedagogical prompts
 packages/auth      Better Auth (email + password, student/researcher roles)
 packages/logger    Structured logger
+packages/tsconfig  Shared TypeScript presets
 docker/            docker-compose.yml (every container) and its GPU variant, monibot.sh (`bun run up` / `down`),
                    synapse-panel.sh (`bun run panel`), Dockerfile, synapse/ (homeserver + appservices),
                    element-call/, external/ (tests from other computers),
                    railway/ (test deployment on Railway; services in .railway/railway.ts)
+docs/              REFATORACAO.md (plan and decisions), relatorio.md, ARCHITECTURE.md (the original specification:
+                   this README describes the current system)
 ```
 
 ### How a tutoring call works
@@ -76,6 +94,8 @@ cp .env.example .env    # fill the secrets, including the MATRIX_ and LIVEKIT_ A
 docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d --build
 ```
 
+**Only partly tested** (2026-12-20): with the apps on the host network, the web and API passed the API suite; on the network Compose gives them, as in this file, they did not. The worker was not tested in this mode. Prefer `bun run up`.
+
 | Service | Port | Notes |
 |---|---|---|
 | web | 3000 | Next.js (built with `API_INTERNAL_URL=http://api:3001`) |
@@ -116,7 +136,18 @@ Browsers only allow the microphone on a secure page, so other people cannot join
 bash docker/external/external.sh start
 ```
 
-It applies pending migrations and writes its log to `docker/data/external.log`. Open the address it prints: `localhost` does not work in this mode. **Do not use it with real student data yet**: anyone on the VPN can sign up, and any signed-in account can open any session.
+It applies pending migrations and writes its log to `docker/data/external.log`. Open the address it prints: `localhost` does not work in this mode. **Do not use it with real student data yet**: any signed-in account can open any session, and anyone on the VPN can sign up unless `AUTH_SIGN_UP_CODE` is set.
+
+### On Railway
+
+[`docker/railway/README.md`](docker/railway/README.md) (in Portuguese) puts the site, API, worker, database, Synapse, embeddings and speech on Railway, open to the internet, with audio and video through LiveKit Cloud and a hosted LLM. Sign-up needs an invitation code. Keep it stopped between tests:
+
+```bash
+bash docker/railway/railway.sh start
+bash docker/railway/railway.sh stop
+```
+
+**For test data only**: speech and transcripts leave Brazil. Its latencies are not comparable with local ones, and transcription time varies a lot between calls there.
 
 ### Presenting
 
@@ -182,10 +213,10 @@ When MoniBot joins, the worker records what it answers with in `tutoring_session
 
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
-bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 55 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
+bun run test                                   # unit specs (question and turn assembly, telemetry, chunking, SUS, CSV, MatrixRTC helpers, call keys, avatar)
+bun run --cwd apps/api test:e2e                # HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
-  bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
+  bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # joins like Element Call, asks, checks answer, avatar video and telemetry, then leaves mid-answer
 ```
 
 Set `E2E_REPORT_PATH=report.json` on either e2e suite for a machine-readable report.
@@ -200,7 +231,9 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 |---|---|---|
 | `BETTER_AUTH_URL` / `WEB_ORIGIN` | `http://localhost:3000` | browser-facing origin |
 | `API_INTERNAL_URL` | `http://localhost:3001` | where the web server reaches the API — **baked in at `next build`** |
-| `AGENT_SECRET` | — | worker ↔ API authentication (`x-agent-secret`) |
+| `AUTH_SIGN_UP_CODE` | — | invitation code (16+ characters) required to sign up; without it, anyone who reaches the site can create a student account |
+| `AUTH_CLIENT_IP_HEADER` | — | header with the client's IP, for the sign-in limits; only behind a proxy that sets it (Railway: `x-real-ip`) |
+| `AGENT_SECRET` | — | worker ↔ API authentication (`x-agent-secret`); it also seals the call passwords, so changing it breaks the calls of open sessions |
 | `MATRIX_WEBHOOK_SECRET` / `MATRIX_AS_TOKEN` | — | appservice `hs_token` / `as_token`; without `MATRIX_AS_TOKEN` the API cannot publish MoniBot's call membership, so Element Call does not show it |
 | `LIVEKIT_AS_TOKEN` / `LIVEKIT_HS_TOKEN` | — | `lk-jwt-service`'s own appservice tokens, used by it and Synapse: random and different from the two above. Required by the containers |
 | `MATRIX_HOMESERVER_URL` | `http://127.0.0.1:8008` | Synapse client-server API, used as the appservice bot |
@@ -271,7 +304,9 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 ## Known limitations
 
 - **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from Synapse. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
-
+- **One student per session**: MoniBot hears only the first person to join the call, researchers included. Several students in one session are planned for after the refactoring.
+- **The first 3 seconds of MoniBot's first speech**: what the student says then is ignored, without warning (LiveKit's echo protection). Ask students to wait for the greeting.
+- **A class on one network** shares one IP, and the sign-in limits count by IP: of 6 simultaneous sign-ins, 3 were refused (measured locally). Space them out.
 - **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS, as `docker/external` does for tests.
 - **E2EE**: only Element Call's shared-key mode is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) would need MoniBot to run a full Matrix crypto device. A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
 - **Sessions from before Matrix became mandatory** (`livekit_web`, or linked to a call started elsewhere) keep their data and can still be evaluated and ended, but no longer joined.
@@ -304,7 +339,7 @@ Demo accounts of the development database. A new database does not have them: si
 > | `call_client` | Como o aluno participou | Avatar (condição `avatarEnabled`) |
 > |---|---|---|
 > | `livekit_web` | Sala LiveKit direta da aplicação web (removida em 2026-12-17) | Era desenhado na página |
-> | `element_call` | Chamada Element Call (embutida na web; até 2026-12-17, também por link colado) | Faixa de vídeo publicada pelo agente na chamada (Fase 5) |
+> | `element_call` | Chamada Element Call (embutida na web; até 2026-12-17, também por link colado) | Faixa de vídeo publicada pelo agente na chamada |
 >
 > - **Atribuição:** definida na criação da sessão e imutável; desde 2026-12-17 é sempre `element_call`. Sessões antigas foram preenchidas pela migração `0003` pela mesma regra: 27 `element_call` e 23 `livekit_web` em 2026-11-10. As sessões Matrix anteriores a essa data usaram o Element Call avulso (link colado pelo pesquisador), sem o avatar em vídeo.
 > - **Por que não comparar diretamente:** a apresentação do avatar muda de natureza (página × vídeo na chamada), o áudio do aluno passa pelo Element Call (criptografia por chave compartilhada, outro processamento de áudio) e a interface é outra. Isso afeta SUS/TAM, a nota de naturalidade do avatar e, potencialmente, as latências.

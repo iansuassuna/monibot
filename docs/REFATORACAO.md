@@ -444,7 +444,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 |---|---|---|
 | 1 | Railway: backup do Postgres, com teste de restauração. Adiado: fazer antes do passo 8 | Serviços ligados |
 | 2 | Teste em duas redes, que fecha a etapa 3 (feito em 2026-12-24) | Outra pessoa, em outra rede |
-| 3 | Levar a `refactor` para a `main` | Passo 2 |
+| 3 | Levar a `refactor` para a `main` (feito em 2026-12-24) | Passo 2 |
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito), só as próprias sessões (S1) e condição escondida do aluno (S2, feito) | Decisões 5 e 9 |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
