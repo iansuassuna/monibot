@@ -28,6 +28,7 @@ export const SESSION_STATUS_LABELS: Record<TutoringSessionStatus, string> = {
 export const AGENT_STATE_LABELS: Record<AgentState, string> = {
   idle: 'Aguardando',
   listening: 'Ouvindo',
+  understanding: 'Entendendo',
   searching_rag: 'Consultando o material',
   thinking: 'Pensando',
   speaking: 'Falando',

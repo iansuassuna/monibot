@@ -9,6 +9,7 @@ const MOUTH: Rgb = [30, 16, 48]
 const FACE: Record<AgentState, Rgb> = {
   idle: [124, 110, 170],
   listening: [72, 170, 120],
+  understanding: [72, 158, 178],
   searching_rag: [214, 158, 60],
   thinking: [92, 120, 210],
   speaking: [140, 96, 220],

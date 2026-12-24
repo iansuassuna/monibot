@@ -184,7 +184,7 @@ Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situaç�
 - [x] O tempo de transcrição no Railway não é estável. Em 2026-12-22, com a mesma configuração, cada fala levou de 2,9 a 7,3 vezes a própria duração em duas chamadas (até 33 s) e, depois de um novo `deploy`, de 0,5 a 1,0 vez na maioria (de 1,7 a 4,6 s). A primeira fala depois de um tempo parado ainda levou de 7 a 10 s. Na fala mais lenta, o speaches usou em média 0,6 núcleo, o que sugere falta de processador na máquina compartilhada; a causa não foi confirmada. Serve para testar a chamada, não para medir latência.
 - [x] Ligar e desligar descarrega os modelos, e a primeira resposta de cada sessão demorava mais: no Railway, 23,8 s contra 11,8 s no turno seguinte, com o speaches recém-iniciado. Desde 2026-12-21, o speaches do Railway aquece o Whisper e o Piper ao iniciar (`docker/railway/speaches/start.sh`, que registra `warm-up done`), como o `bun run up` faz localmente. No `test:voice-e2e` logo depois, o primeiro turno levou 6,3 s. O Ollama ainda não era aquecido: naquele teste, a primeira busca levou de 0,35 a 1,7 s. Desde 2026-12-22, o Ollama do Railway também carrega o modelo de embeddings ao iniciar (`docker/railway/ollama/start.sh`): a carga levou 17,5 s, mais que os 10 s que o worker espera, e a primeira pergunta depois do `deploy` foi descartada.
 - [x] O Railway guarda o stdout dos serviços. Nos logs da chamada de 2026-12-21 (worker, API, speaches, Ollama, site e Synapse), nenhuma fala apareceu: o SDK registra `[redacted]` nos campos `lk.pii.*`, e o speaches, só as requisições. O `docker/data/external.log` não existe no Railway; os motivos de descarte continuam em `discarded_turns`.
-- [ ] Backup do volume do Postgres, com um teste de restauração. O Railway faz os dois no painel (*Backups*): a opção *Restore into new service* cria uma cópia sem tocar no original. Apagar a cópia antes do próximo `plan` ou `apply`, que não a conhecem.
+- [ ] Backup do Postgres, com um teste de restauração. Os backups do painel exigem o plano Pro, que não temos. Alternativa, ainda não testada: `pg_dump` por `railway ssh`, com a cópia em `docker/data/backups/` (fora do Git), restaurada em um banco local temporário. Não inclui o volume do Synapse.
 - [x] Uma chamada de voz no Railway, `test:e2e` e `test:voice-e2e` contra ele. Feitos em 2026-12-21:
   - `test:e2e` com 44 de 44, pelo site e com o banco pelo proxy TCP.
   - Chamada de voz com 4 turnos: 2 válidos, 1 descartado por medições incompletas e 1 por fim de fala desconhecido.
@@ -292,6 +292,17 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
   - As sessões anteriores ficam sem participantes. Com vários alunos na mesma sessão, falta registrar quem falou em cada turno.
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
 - [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
+- [x] Pergunta com pausas virava vários turnos. Achado na chamada do Railway de 2026-12-24 (2 de 4 turnos descartados) e corrigido no mesmo dia. O VAD corta a fala a cada meio segundo de silêncio, e o LiveKit fechava um turno por pedaço, apagando o horário de fim de fala dos que ainda esperavam transcrição. Agora o worker junta os pedaços: responde quando o aluno se cala e tudo está transcrito, e refaz a pergunta inteira se ele voltar a falar antes de a resposta começar. Medido localmente com a mesma pergunta em 3 pedaços:
+
+  | Whisper | Antes | Depois |
+  |---|---|---|
+  | lento (3 s a mais por pedaço) | 1 válido com tempo errado, 2 descartados | 1 válido |
+  | rápido | 3 descartados | 1 válido |
+
+  - Com o Whisper lento, o turno válido de antes gravou 5,2 s de espera; a espera real foi de uns 9,8 s.
+  - **Para a metodologia:** a busca usava só o último pedaço da pergunta, o que prejudicava só a condição com RAG. `sttLatencyMs` soma todos os pedaços, inclusive os transcritos enquanto o aluno ainda falava, e pode passar do total.
+  - Status novo na chamada, igual com e sem RAG: "Entendendo", quando o aluno parou de falar e ainda falta transcrever (só depois de 300 ms, para não piscar). Antes, a tela continuava em "Ouvindo". Ele depende do que falta transcrever, não do Whisper: com um modelo em tempo real quase não aparece. Também corrigido: um ruído deixava a tela em "Ouvindo", e uma resposta interrompida mostrava "Aguardando" durante a pergunta seguinte.
+  - Limite: os pedaços são transcritos em fila, então no Railway uma pergunta com muitas pausas ainda demora.
 - [x] Separar `callClient` no painel e nas agregações (D5): **não será feito**, por decisão do pesquisador em 2026-12-23. Todas as sessões existentes são testes e serão apagadas antes da coleta, que usará um só fluxo de chamada.
 - [x] Resposta que termina depois de o aluno sair: o MoniBot falava até o fim e o turno contava como ouvido por inteiro. Decidido e feito em 2026-12-23: ele para de falar na saída, e só a parte tocada é gravada. A coluna `answer_ending` diz se a resposta foi ouvida inteira, interrompida pelo aluno ou cortada pela saída; fica nula nos turnos anteriores, porque não dá para saber. Quem sai antes de a resposta começar tem o turno descartado, com o motivo `student_left`. **Para a metodologia:** os turnos de antes e de depois dessa data diferem no que `agentResponse` contém quando o aluno saiu.
   - Limites: se a rede do aluno cai de vez, o LiveKit só percebe depois de uns 20 s, e o que tocou nesse tempo entra no registro. Uma reconexão completa do navegador pode ser avisada como saída, e então a resposta é cortada; o aluno pode perguntar de novo.
@@ -495,3 +506,5 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-22 | Vários alunos na mesma sessão e página de montagem do pipeline | Decidido pelo pesquisador; funcionalidades para depois da refatoração |
 | 2026-12-23 | Apagar as sessões de teste antes da coleta, em vez de separá-las no painel (D5) | Decidido pelo pesquisador |
 | 2026-12-23 | Geração antecipada de respostas desligada | Aprovado, depois da medição |
+| 2026-12-24 | Juntar em um só turno a pergunta feita com pausas | Aprovado, depois de reproduzir o problema |
+| 2026-12-24 | Status "Entendendo" na chamada, sem depender do modelo de transcrição | Aprovado |

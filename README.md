@@ -132,6 +132,7 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 - The two conditions differ **only** by one system message: the retrieved course material, placed right before the student's question (`packages/types/src/prompts.ts`). The playground uses the same structure.
 - Telemetry per turn (ms): `sttLatencyMs`, `ragLatencyMs` (0 without RAG), `llmTtftMs`, `llmTotalLatencyMs`, `ttsLatencyMs`, `totalE2eLatencyMs` (student stops speaking → first agent audio). `answerEnding` tells whether the student heard the whole answer (`complete`), talked over it (`interrupted`) or left (`student_left`); in the last two, `agentResponse` is only the part played. Incomplete turns never count as valid or get invented values: they go to `discarded_turns` with the reason and whatever was measured.
 - **Interruptions**: when the student talks over an answer, that turn still counts, with the part of the answer that was played. Before 2026-12-20 each interruption lost two turns, so earlier data under-represents them.
+- **Pauses**: a question said with pauses is one turn. The VAD cuts speech at every silence of about half a second; MoniBot answers once the student is silent and everything said is transcribed. If the student goes on before the answer starts, the answer is dropped and the whole question is asked again, under the same `turnId`. Before 2026-12-24 each piece was a turn of its own: some were discarded, the total of others came out too short, and the search used only the last piece.
 - **No early answers**: the LLM is asked only after the turn is confirmed (`preemptiveGeneration` off since 2026-12-23, on by default in LiveKit Agents). Measured that day with it on: no gain without RAG, and twice the requests with RAG, half of them thrown away. Sessions before that ran with it on.
 - **Keep models resident** (`OLLAMA_KEEP_ALIVE=-1`, `WHISPER__TTL=-1`): a cold model load adds seconds to the first turn and would confound the comparison. Consider a warm-up turn before each session.
 - Embeddings use `nomic-embed-text-v2-moe` (multilingual, 768-d): the English-centric v1 misranked Portuguese questions in testing. Changing the embedding model requires re-indexing every document.
@@ -143,12 +144,12 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 
 | Field | Starts | Ends |
 |---|---|---|
-| `sttLatencyMs` | the worker sends the recorded speech to Whisper | the transcript arrives; adds up when the turn had several stretches of speech |
+| `sttLatencyMs` | the worker sends the recorded speech to Whisper | the transcript arrives; adds up when the turn had several stretches of speech, including those transcribed while the student was still speaking, so it can exceed the total |
 | `ragLatencyMs` | the API gets the question | the passages are found (embedding + `pgvector`). It leaves out the trip between worker and API |
 | `llmTtftMs` | the request goes to the LLM | its first token arrives |
 | `llmTotalLatencyMs` | the request goes to the LLM | its last token arrives |
 | `ttsLatencyMs` | the **first sentence** goes to Piper | all of that sentence's audio has arrived. It is not the synthesis of the whole answer |
-| `totalE2eLatencyMs` | the student stops speaking, according to the VAD | the first audio of the answer starts playing into the call |
+| `totalE2eLatencyMs` | the student stops speaking for the last time in the question, according to the VAD | the first audio of the answer starts playing into the call |
 
 **The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer.
 
