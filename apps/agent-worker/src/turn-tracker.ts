@@ -26,11 +26,14 @@ interface TurnState {
   sttMs: number
   ragMs?: number
   chunks: RetrievedChunkRef[]
-  lastSpeakingTimeMs?: number
+  /** Wall-clock ms when the student stopped speaking. */
+  endedAt: number
   answer: AnswerLatency
   agentSpeakingAt?: number
   /** The student left while the answer was playing. */
   studentLeft?: boolean
+  /** The student went on speaking before the answer started: the question is incomplete. */
+  resumed?: boolean
 }
 
 /**
@@ -60,29 +63,42 @@ export class TurnTracker {
   }
 
   /**
-   * Returns the id of the turn that starts. It is closed already (see `isOpen`) when the student
-   * left before their last words were transcribed.
+   * Returns the id of the turn that starts, or continues when its question was resumed. It is
+   * closed already (see `isOpen`) when the student left before their last words were transcribed.
    */
-  onUserTurnCompleted({ transcript }: { transcript: string }): string {
-    this.discardInterrupted()
-    if (this.turn?.agentSpeakingAt !== undefined) this.interrupted = this.turn
-    else if (this.turn) this.discard(this.turn, 'superseded', null)
-    const id = crypto.randomUUID()
-    this.turn = { id, transcript, sttMs: this.pendingSttMs, chunks: [], answer: {} }
+  onUserTurnCompleted({ transcript, endedAt }: { transcript: string; endedAt: number }): string {
+    const resumed = this.turn?.resumed ? this.turn : undefined
+    if (!resumed) {
+      this.discardInterrupted()
+      if (this.turn?.agentSpeakingAt !== undefined) this.interrupted = this.turn
+      else if (this.turn) this.discard(this.turn, 'superseded', null)
+    }
+    const id = resumed?.id ?? crypto.randomUUID()
+    const sttMs = (resumed?.sttMs ?? 0) + this.pendingSttMs
+    this.turn = { id, transcript, endedAt, sttMs, chunks: [], answer: {} }
     this.pendingSttMs = 0
     if (!this.studentPresent) this.onStudentLeft()
     return id
   }
 
+  /**
+   * The student went on with a question before its answer started. The turn waits for the complete
+   * question, and everything measured for the partial one but its STT is dropped.
+   */
+  onQuestionResumed(): void {
+    if (this.turn && this.turn.agentSpeakingAt === undefined) this.turn.resumed = true
+  }
+
   /** Whether the turn still waits for its answer; if not, the agent must not start one. */
   isOpen(turnId: string): boolean {
-    return this.turn?.id === turnId
+    return this.turn?.id === turnId && !this.turn.resumed
   }
 
   /** Nobody is left to listen: a playing answer ends here, and one not started has no turn. */
   onStudentLeft(): void {
     this.studentPresent = false
-    if (!this.turn) return
+    // The words said before leaving may still be on their way: they complete the turn, or its end does.
+    if (!this.turn || this.turn.resumed) return
     if (this.turn.agentSpeakingAt !== undefined) {
       this.turn.studentLeft = true
       return
@@ -114,10 +130,8 @@ export class TurnTracker {
   }
 
   /** `speechId` is the answer to this turn, possibly one already generated preemptively. */
-  onEou({ lastSpeakingTimeMs, speechId }: { lastSpeakingTimeMs: number; speechId?: string }): void {
-    if (!this.turn || this.turn.lastSpeakingTimeMs !== undefined) return
-    this.turn.lastSpeakingTimeMs = lastSpeakingTimeMs
-    if (speechId === undefined) return
+  onEou({ speechId }: { speechId?: string }): void {
+    if (!this.turn || this.turn.resumed || speechId === undefined) return
     this.turn.answer = this.answers.get(speechId) ?? {}
     this.answers.clear()
     this.answers.set(speechId, this.turn.answer)
@@ -151,13 +165,13 @@ export class TurnTracker {
   onAgentSpeaking(atMs: number): void {
     // The next answer is playing: an interrupted one not reported by now never will be.
     this.discardInterrupted()
-    if (this.turn) this.turn.agentSpeakingAt ??= atMs
+    if (this.turn && !this.turn.resumed) this.turn.agentSpeakingAt ??= atMs
   }
 
   /** Closes the turn it answers and returns its id, if any: the greeting answers none. */
   onAgentResponse(text: string, { interrupted }: { interrupted: boolean }): string | undefined {
     const answered = (interrupted && this.interrupted) || this.turn
-    if (!answered) return undefined
+    if (!answered || answered.resumed) return undefined
     const cutShort = answered.studentLeft ? 'student_left' : 'interrupted'
     this.close(answered, text, interrupted ? cutShort : 'complete')
     if (answered === this.interrupted) this.interrupted = null
@@ -167,7 +181,10 @@ export class TurnTracker {
 
   onSessionEnd(): void {
     for (const turn of [this.interrupted, this.turn])
-      if (turn) this.discard(turn, 'session_ended', null)
+      if (turn) {
+        const left = turn.resumed && !this.studentPresent
+        this.discard(turn, left ? 'student_left' : 'session_ended', null)
+      }
     this.interrupted = null
     this.turn = null
   }
@@ -186,7 +203,7 @@ export class TurnTracker {
   }
 
   private close(turn: TurnState, agentResponse: string, answerEnding: AnswerEnding): void {
-    const { agentSpeakingAt, lastSpeakingTimeMs } = turn
+    const { agentSpeakingAt, endedAt } = turn
     const { llmTtftMs, llmTotalMs, ttsTtfbMs } = turn.answer
     if (
       llmTtftMs === undefined ||
@@ -197,11 +214,7 @@ export class TurnTracker {
       this.discard(turn, 'incomplete_measurements', agentResponse)
       return
     }
-    if (!lastSpeakingTimeMs) {
-      this.discard(turn, 'end_of_speech_unknown', agentResponse)
-      return
-    }
-    const e2e = agentSpeakingAt - lastSpeakingTimeMs
+    const e2e = agentSpeakingAt - endedAt
     if (e2e < 0) {
       this.discard(turn, 'negative_latency', agentResponse)
       return

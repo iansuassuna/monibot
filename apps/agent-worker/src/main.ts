@@ -33,7 +33,9 @@ import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } fr
 import { env, hostedLlm } from './env'
 import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
 import { startMatrixPresence } from './matrix-presence'
+import { QuestionStream } from './question-stream'
 import { redactSdkTranscripts } from './sdk-log-redaction'
+import { SpeechStatus } from './speech-status'
 import { watchStudentPresence } from './student-presence'
 import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
@@ -115,16 +117,19 @@ export default defineAgent<ProcessData>({
     // Avatar condition: MoniBot's face is its video tile in the call.
     const mouth = session.avatarEnabled ? new MouthEnvelope() : undefined
 
+    const { vad } = ctx.proc.userData
+    const speechToText = new openai.STT({
+      baseURL: `${env.SPEACHES_BASE_URL}/v1`,
+      apiKey: 'local',
+      model: env.WHISPER_MODEL,
+      language: env.STT_LANGUAGE,
+      // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
+      useRealtime: false,
+    })
+
     const agentSession = new voice.AgentSession({
-      vad: ctx.proc.userData.vad,
-      stt: new openai.STT({
-        baseURL: `${env.SPEACHES_BASE_URL}/v1`,
-        apiKey: 'local',
-        model: env.WHISPER_MODEL,
-        language: env.STT_LANGUAGE,
-        // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
-        useRealtime: false,
-      }),
+      vad,
+      stt: speechToText,
       llm: createTutorLlm(session.llmModel, { hosted: hostedLlm, ollamaUrl: env.OLLAMA_BASE_URL }),
       tts: new openai.TTS({
         baseURL: `${env.SPEACHES_BASE_URL}/v1`,
@@ -143,6 +148,28 @@ export default defineAgent<ProcessData>({
       },
     })
 
+    /** Stops the answer being played or prepared, if any. */
+    const stopAnswer = () => {
+      try {
+        agentSession.interrupt()
+      } catch (error) {
+        // The voice session closes along with the call when the API ends it.
+        logger.debug('No voice session to interrupt', { sessionId, error })
+      }
+    }
+    const speechStatus = new SpeechStatus(publisher)
+    const questions = new QuestionStream({
+      vad,
+      stt: speechToText,
+      language: env.STT_LANGUAGE,
+      onResumed: () => {
+        tracker.onQuestionResumed()
+        // Only paused, the SDK would play the answer to half a question at the next silence.
+        stopAnswer()
+      },
+      onPhase: (phase) => speechStatus.onPhase(phase),
+    })
+
     agentSession.on(voice.AgentSessionEventTypes.MetricsCollected, ({ metrics }) => {
       switch (metrics.type) {
         case 'stt_metrics':
@@ -153,10 +180,7 @@ export default defineAgent<ProcessData>({
           tracker.onSttMetrics({ durationMs: metrics.durationMs })
           break
         case 'eou_metrics':
-          tracker.onEou({
-            lastSpeakingTimeMs: metrics.lastSpeakingTimeMs,
-            speechId: metrics.speechId,
-          })
+          tracker.onEou({ speechId: metrics.speechId })
           break
         case 'llm_metrics':
           tracker.onLlmMetrics({
@@ -174,13 +198,13 @@ export default defineAgent<ProcessData>({
 
     agentSession.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
       logger.debug('User state changed', { newState })
-      if (newState === 'speaking') publisher.publish({ state: 'listening' })
     })
 
     agentSession.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState, createdAt }) => {
       if (newState === 'speaking') mouth?.startPlayback(Date.now())
       else mouth?.stop()
       if (newState === 'speaking') {
+        questions.release()
         tracker.onAgentSpeaking(createdAt)
         publisher.publish({ state: 'speaking', sources })
       } else if (newState === 'listening' && publisher.state === 'speaking') {
@@ -192,7 +216,9 @@ export default defineAgent<ProcessData>({
       if (item.type !== 'message' || item.role !== 'assistant') return
       const agentResponse = item.textContent ?? ''
       const turnId = tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
-      publisher.publish({ state: 'idle', turnId, agentResponse })
+      // An interrupted answer is reported after the next question starts, whose status stays.
+      const state = publisher.state === 'speaking' ? 'idle' : publisher.state
+      publisher.publish({ state, turnId, agentResponse })
     })
 
     agentSession.on(
@@ -226,6 +252,7 @@ export default defineAgent<ProcessData>({
         session,
         publisher,
         tracker,
+        questions,
         onSources: (next) => {
           sources = next
         },
@@ -245,12 +272,8 @@ export default defineAgent<ProcessData>({
       onLeft: () => {
         logger.info('Student left the call', { sessionId })
         tracker.onStudentLeft()
-        try {
-          agentSession.interrupt()
-        } catch (error) {
-          // The voice session closes along with the call when the API ends it.
-          logger.debug('No voice session to interrupt', { sessionId, error })
-        }
+        questions.release()
+        stopAnswer()
         publisher.publish({ state: 'idle' })
       },
       onReturned: () => {

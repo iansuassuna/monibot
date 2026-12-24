@@ -16,8 +16,8 @@ export const agentSourceSchema = z.object({
 export type AgentSource = z.infer<typeof agentSourceSchema>
 
 /**
- * `studentTranscript` accompanies the first event after Whisper finishes (`searching_rag` or
- * `thinking`); `agentResponse` and `sources` accompany `speaking`.
+ * `studentTranscript` accompanies the first event of a complete question (`searching_rag` or
+ * `thinking`); `sources` accompany `speaking`; `agentResponse` comes once the answer ends.
  */
 export const agentStateEventSchema = z.object({
   state: agentStateSchema,

@@ -23,8 +23,18 @@ export const CALL_CLIENTS = ['livekit_web', 'element_call'] as const
 
 export const TUTORING_SESSION_STATUSES = ['scheduled', 'active', 'ended'] as const
 
-/** States the agent reports, shown on the session page and driving its avatar. */
-export const AGENT_STATES = ['idle', 'listening', 'searching_rag', 'thinking', 'speaking'] as const
+/**
+ * States the agent reports, shown on the session page and driving its avatar. `understanding`: the
+ * student stopped speaking and part of the question is not transcribed yet.
+ */
+export const AGENT_STATES = [
+  'idle',
+  'listening',
+  'understanding',
+  'searching_rag',
+  'thinking',
+  'speaking',
+] as const
 
 /** Name the agent shows in LiveKit and, as its Matrix display name, in Element Call. */
 export const AGENT_DISPLAY_NAME = 'MoniBot'
@@ -53,7 +63,7 @@ export const ANSWER_ENDINGS = [
 
 /** Why a voice turn is missing from `interaction_logs`. */
 export const TURN_DISCARD_REASONS = [
-  /** The SDK did not report when the student stopped speaking, so there is no total latency. */
+  /** Only in rows from before 2026-12-24: the SDK lost the end of speech of split questions. */
   'end_of_speech_unknown',
   /** The agent started speaking before the student stopped, according to the two clocks. */
   'negative_latency',
