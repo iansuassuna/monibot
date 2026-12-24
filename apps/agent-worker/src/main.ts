@@ -115,6 +115,7 @@ export default defineAgent<ProcessData>({
       },
     })
     let sources: AgentSource[] = []
+    let greeting: voice.SpeechHandle | undefined
     // Avatar condition: MoniBot's face is its video tile in the call.
     const mouth = session.avatarEnabled ? new MouthEnvelope() : undefined
 
@@ -236,7 +237,13 @@ export default defineAgent<ProcessData>({
     agentSession.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
       if (item.type !== 'message' || item.role !== 'assistant') return
       const agentResponse = item.textContent ?? ''
-      const turnId = tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
+      // Speeches are reported before they are done, one at a time. A question spoken before the
+      // greeting cancels it, and its report then comes with the turn of that question already open.
+      const isGreeting = greeting?.done() === false
+      if (isGreeting) greeting = undefined
+      const turnId = isGreeting
+        ? undefined
+        : tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
       // An interrupted answer is reported after the next question starts, whose status stays.
       const state = publisher.state === 'speaking' ? 'idle' : publisher.state
       publisher.publish({ state, turnId, agentResponse })
@@ -319,7 +326,7 @@ export default defineAgent<ProcessData>({
       })
       ctx.addShutdownCallback(stopAvatar)
     }
-    agentSession.say(GREETING)
+    greeting = agentSession.say(GREETING)
   },
 })
 
