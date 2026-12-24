@@ -19,6 +19,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { users } from './auth'
 
 export const tutoringSessionStatusEnum = pgEnum(
   'tutoring_session_status',
@@ -64,6 +65,25 @@ export const tutoringSessions = pgTable(
   (table) => [
     index('tutoring_sessions_matrix_room_id_idx').on(table.matrixRoomId),
     index('tutoring_sessions_condition_idx').on(table.ragEnabled, table.avatarEnabled),
+  ]
+)
+
+/** Who joined each session's call, and when. Opening the session page is not joining. */
+export const sessionParticipants = pgTable(
+  'session_participants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    /** Null once the account is deleted: someone still took part. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** First time only; joining again does not change it. */
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('session_participants_session_user_unique').on(table.sessionId, table.userId),
+    index('session_participants_user_id_idx').on(table.userId),
   ]
 )
 
@@ -126,6 +146,7 @@ export const discardedTurns = pgTable(
 
 export type TutoringSessionRow = typeof tutoringSessions.$inferSelect
 export type NewTutoringSessionRow = typeof tutoringSessions.$inferInsert
+export type SessionParticipantRow = typeof sessionParticipants.$inferSelect
 export type InteractionLogRow = typeof interactionLogs.$inferSelect
 export type NewInteractionLogRow = typeof interactionLogs.$inferInsert
 export type DiscardedTurnRow = typeof discardedTurns.$inferSelect

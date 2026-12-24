@@ -5,6 +5,7 @@ import { rpc, unwrap } from '@/lib/rpc'
 export const sessionKeys = {
   all: ['sessions'] as const,
   list: (status?: TutoringSessionStatus) => [...sessionKeys.all, 'list', status ?? 'all'] as const,
+  participants: () => [...sessionKeys.all, 'participants'] as const,
   detail: (id: string) => [...sessionKeys.all, 'detail', id] as const,
 }
 
@@ -15,6 +16,15 @@ export function useSessions(status?: TutoringSessionStatus) {
       unwrap(
         await rpc.api.sessions.$get({ query: status ? { status } : {} }, { init: { signal } })
       ),
+  })
+}
+
+/** Who joined each session's call. Researchers only. */
+export function useSessionParticipants() {
+  return useQuery({
+    queryKey: sessionKeys.participants(),
+    queryFn: async ({ signal }) =>
+      unwrap(await rpc.api.sessions.participants.$get({}, { init: { signal } })),
   })
 }
 

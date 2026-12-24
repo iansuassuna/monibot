@@ -88,7 +88,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 |---|---|---|---|---|
 | D1 | P0 | **Resolvido.** O turno não tinha identificador único, e o worker reenvia após timeout de 10 s | Um turno já gravado podia ser duplicado e distorcer as latências | [`api-client.ts:32`](../apps/agent-worker/src/api-client.ts), [`telemetry-reporter.ts`](../apps/agent-worker/src/telemetry-reporter.ts), [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
 | D2 | P0 | **Resolvido.** As respostas individuais do TAM eram descartadas; só a média era salva | Impossível calcular a confiabilidade da escala (alfa de Cronbach) depois | [`evaluations.service.ts:37`](../apps/api/src/services/evaluations.service.ts) |
-| D3 | P0 | Não há registro de quem participou de cada sessão | Turnos não são atribuíveis a um aluno; abandono e ordem das condições não são auditáveis | [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
+| D3 | P0 | **Resolvido.** Não havia registro de quem participou de cada sessão | Turnos não eram atribuíveis a um aluno; abandono e ordem das condições não eram auditáveis | [`sessions.ts`](../packages/db/src/schema/sessions.ts) |
 | D4 | P0 | Turnos descartados ou com falha só vão para o log | As latências refletem só os turnos que deram certo (viés de sobrevivência) | [`main.ts:162`](../apps/agent-worker/src/main.ts) |
 | D5 | P0 | O painel mistura `livekit_web` e `element_call` | Compara condições não equivalentes (pendência já descrita no README) | [`analytics.service.ts:42`](../apps/api/src/services/analytics.service.ts) |
 | D6 | P1 | **Resolvido.** A avaliação única por aluno era garantida só por consulta prévia, sem restrição no banco | Dois envios simultâneos criavam duplicata | [`evaluations.service.ts:22`](../apps/api/src/services/evaluations.service.ts) |
@@ -286,7 +286,10 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 - [x] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único por sessão em `interaction_logs` e `discarded_turns`; reenvio não cria outra linha (D1, T4). Feito em 2026-12-23. Testado com a resposta da API presa por 12 s: o worker reenviou, e ficou uma linha. Os turnos anteriores ficam com `turn_id` nulo; no banco local, nenhum dos 68 estava repetido.
 - [x] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2). Feito em 2026-12-23. A API também passou a exigir as 4 respostas de cada construto; antes, aceitava qualquer quantidade.
-- [ ] Criar `session_participants` (sessão, usuário, entrada) (D3).
+- [x] Criar `session_participants` (sessão, usuário, entrada) (D3). Feito em 2026-12-23. O sistema registra a conta de quem entra na chamada e a hora da primeira entrada; abrir a página não conta. O pesquisador vê os nomes em *Sessões*, e a exportação de participantes traz só o identificador da conta, o mesmo da exportação de avaliações.
+  - A sessão continua aberta a qualquer aluno com conta: o registro não bloqueia ninguém. O tipo de acesso (pública, privada ou por convite) vai para reunião.
+  - Como identificar os participantes diante da LGPD também vai para reunião. O código no lugar do nome foi desenhado, mas não implementado.
+  - As sessões anteriores ficam sem participantes. Com vários alunos na mesma sessão, falta registrar quem falou em cada turno.
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
 - [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
 - [x] Separar `callClient` no painel e nas agregações (D5): **não será feito**, por decisão do pesquisador em 2026-12-23. Todas as sessões existentes são testes e serão apagadas antes da coleta, que usará um só fluxo de chamada.
@@ -316,7 +319,7 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 #### Fase 2 — Acesso e ciclo de vida da sessão na API (G)
 
-- [ ] Autorizar o aluno por participação na sessão em leitura, token, credenciais, SSE e avaliação (S1; depende de D3).
+- [ ] Autorizar o aluno por participação na sessão em leitura, token, credenciais, SSE e avaliação (S1; depende da decisão 5).
 - [ ] Criar um contrato de sessão para o aluno, sem condições experimentais (S2). A interface ainda precisa saber se há avatar: ver decisão 3.
 - [ ] Concentrar em um único serviço as transições `scheduled → active → ended`, a adoção da sala e o despacho do agente (A1).
 - [ ] Substituir o prefixo `monibot-` por estado explícito no banco (A2).
@@ -416,7 +419,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 2 | Teste em duas redes, que fecha a etapa 3 | Outra pessoa, em outra rede |
 | 3 | Levar a `refactor` para a `main` | Passo 2 |
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
-| 5 | Acesso: quem participou (D3), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisão 5 |
+| 5 | Acesso: quem participou (D3, feito), só as próprias sessões (S1) e condição escondida do aluno (S2) | Decisões 5 e 9 |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
 | 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência e começar a coleta | Decisões 1, 2, 7 e 8 |
@@ -438,10 +441,11 @@ Decididas em 2026-12-22 e só iniciadas depois da etapa 8. Falta definir se vêm
 | 2 | O que fazer com os dados `livekit_web`? | Tratá-los como piloto, analisados à parte |
 | 3 | O modo LiveKit direto continua? | **Decidido:** sai na etapa 5 |
 | 4 | Cada sessão tem um ou vários alunos? | **Decidido:** vários, como funcionalidade depois da refatoração ([seção 5.3](#53-próximos-passos-até-a-coleta)). Até lá, um por sessão |
-| 5 | Como o aluno é associado à sessão? | O pesquisador atribui, o que também permite controlar a ordem das condições |
+| 5 | Como o aluno é associado à sessão? Ela é pública, privada ou por convite? | Em reunião. Por enquanto, qualquer aluno com conta entra e fica registrado (decidido em 2026-12-23). A recomendação para a coleta continua: o pesquisador atribui, o que também permite controlar a ordem das condições |
 | 6 | Vincular chamadas externas ainda é necessário? | **Decidido:** sai na etapa 5 |
 | 7 | Reduzir a latência do LLM (modelo menor, histórico ou resposta limitados)? | Decidir antes da coleta e fora da refatoração: muda o que está sendo medido |
 | 8 | Onde roda a coleta: Railway ou laboratório? | Decidir com o comitê de ética, porque o Railway guarda os dados nos EUA. Até lá, o Railway recebe só dados de teste. A coleta inteira usa um só ambiente, porque o processador e a rede mudam as latências |
+| 9 | Como identificar os participantes, diante da LGPD? | Em reunião, e a palavra final é do comitê de ética. Proposta desenhada: código no lugar do nome, exclusão a pedido e corte da ligação com a conta no fim da coleta |
 
 ## 7. Regras de execução
 

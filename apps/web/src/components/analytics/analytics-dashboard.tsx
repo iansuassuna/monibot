@@ -53,6 +53,10 @@ const EXPORTS = [
     label: 'Descartados (CSV)',
     href: evaluationExportHref({ dataset: 'discarded-turns', format: 'csv' }),
   },
+  {
+    label: 'Participantes (CSV)',
+    href: evaluationExportHref({ dataset: 'participants', format: 'csv' }),
+  },
 ] as const
 
 export function AnalyticsDashboard() {

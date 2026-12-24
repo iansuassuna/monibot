@@ -71,6 +71,13 @@
       "when": 1798051555647,
       "tag": "0009_sour_catseye",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798076367673,
+      "tag": "0010_sparkling_bushwacker",
+      "breakpoints": true
     }
   ]
 }

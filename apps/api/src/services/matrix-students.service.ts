@@ -9,6 +9,7 @@ import {
   sessionDeviceId,
   sessionDeviceName,
   studentMatrixLocalpart,
+  studentMatrixUserId,
 } from '../lib/matrix-rtc'
 import { ensureAgentDispatched } from './livekit.service'
 import {
@@ -53,8 +54,7 @@ export async function issueCallCredentials(
   }
 
   const localpart = studentMatrixLocalpart(participant.id)
-  const server = env.MATRIX_BOT_USER_ID.slice(env.MATRIX_BOT_USER_ID.indexOf(':') + 1)
-  const userId = `@${localpart}:${server}`
+  const userId = studentMatrixUserId(participant.id, env.MATRIX_BOT_USER_ID)
   await registerAppserviceUser(localpart)
   await ensureDisplayName(participant.name, userId)
   await inviteToRoom(roomId, userId)

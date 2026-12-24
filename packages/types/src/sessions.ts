@@ -47,6 +47,17 @@ export const tutoringSessionSchema = z.object({
 })
 export type TutoringSession = z.infer<typeof tutoringSessionSchema>
 
+/** Researchers only: someone who joined a session's call. */
+export const sessionParticipantSchema = z.object({
+  sessionId: uuidSchema,
+  /** Null, like `name`, once the account is deleted. */
+  userId: z.string().nullable(),
+  name: z.string().nullable(),
+  /** When they first joined; joining again does not change it. */
+  joinedAt: isoDateTimeSchema,
+})
+export type SessionParticipant = z.infer<typeof sessionParticipantSchema>
+
 /** Agent-only: the session's Element Call E2EE key, or null once the session has ended. */
 export const agentE2eeKeySchema = z.object({ sharedKey: z.string().min(1).nullable() })
 export type AgentE2eeKey = z.infer<typeof agentE2eeKeySchema>

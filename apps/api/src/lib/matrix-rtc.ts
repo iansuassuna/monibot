@@ -202,6 +202,11 @@ export function studentMatrixLocalpart(webUserId: string): string {
   return `aluno-${createHash('sha256').update(webUserId).digest('hex').slice(0, 20)}`
 }
 
+/** Full Matrix id of a web user's account, on the homeserver of the agent's own. */
+export function studentMatrixUserId(webUserId: string, botUserId: string): string {
+  return `@${studentMatrixLocalpart(webUserId)}${botUserId.slice(botUserId.indexOf(':'))}`
+}
+
 const SESSION_DEVICE_PREFIX = 'MoniBot · '
 
 /** Display name of the device a student's call credentials are issued on, one per session. */

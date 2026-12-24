@@ -344,6 +344,13 @@ const rowOf = (event: AgentStateEvent | undefined) =>
 const row = rowOf(studentEvent)
 const cutRow = rowOf(cutAnswer)
 
+const participants = (await apiJson('/api/sessions/participants', researcherCookie)) as {
+  sessionId: string
+  userId: string | null
+  joinedAt: string
+}[]
+const joined = participants.filter((item) => item.sessionId === sessionId)
+
 const checks = [
   { name: 'agent was present in the room', ok: agentSeenAt !== undefined },
   {
@@ -351,6 +358,10 @@ const checks = [
       ? 'avatar condition: the agent published its face as video'
       : 'audio-only condition: no agent video',
     ok: agentVideoSeen === session.avatarEnabled,
+  },
+  {
+    name: 'the student is recorded as the only participant',
+    ok: joined.length === 1 && Boolean(joined[0]?.userId),
   },
   { name: 'agent heard the student (listening)', ok: states.includes('listening') },
   { name: 'student speech was transcribed', ok: Boolean(studentEvent?.studentTranscript) },

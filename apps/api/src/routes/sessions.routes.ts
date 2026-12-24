@@ -23,6 +23,7 @@ import {
 import { publishAgentEvent, subscribeAgentEvents } from '../services/agent-events.service'
 import { handleCallMemberEvent, updateAgentPresence } from '../services/matrix.service'
 import { issueCallCredentials } from '../services/matrix-students.service'
+import { listParticipants } from '../services/session-participants.service'
 import {
   createSession,
   endSession,
@@ -42,6 +43,9 @@ export const sessionsRoutes = new Hono()
   )
   .get('/', requireSession, validate('query', listTutoringSessionsQuerySchema), async (c) =>
     c.json(success(await listSessions(c.req.valid('query'))), 200)
+  )
+  .get('/participants', requireResearcher, async (c) =>
+    c.json(success(await listParticipants()), 200)
   )
   .post(
     '/matrix-webhook',
