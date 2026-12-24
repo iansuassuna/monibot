@@ -29,7 +29,7 @@ apps/web/src/
 
 ## Server/Client boundary
 
-- Pages and layouts are **React Server Components** by default. Add `'use client'` only to the leaf that needs state, effects, event handlers, or browser APIs (LiveKit room, avatar canvas, forms).
+- Pages and layouts are **React Server Components** by default. Add `'use client'` only to the leaf that needs state, effects, event handlers, or browser APIs (Element Call frame, event stream, forms).
 - A server module may *render* a client component but never *call* a function exported from a `'use client'` file. Keep query-key factories, fetchers, and constants in non-client modules.
 - Never import `@monibot/db`, `@monibot/auth` (server), or anything reading secrets into client code. Only `NEXT_PUBLIC_*` env reaches the browser.
 
@@ -99,9 +99,8 @@ export function useSessions() {
 
 - Never put `NODE_ENV` in `.env`: `next build` with `NODE_ENV=development` fails prerendering (`useContext` of null).
 - Next runs on Node, not the Bun runtime (`bun --bun next build` breaks prerendering).
-- Third-party CSS whose package `exports` lacks a `style` condition (e.g. `@livekit/components-styles`) is imported from the client component that needs it, not from `globals.css`.
 
 ## Styling
 
-- Tailwind CSS + shadcn/ui (`src/components/ui/`). `cn()` for conditional classes. No inline `style` except for genuinely dynamic values (audio-reactive avatar scale).
+- Tailwind CSS + shadcn/ui (`src/components/ui/`). `cn()` for conditional classes. No inline `style` except for genuinely dynamic values (a progress bar width, a chart series color).
 - Text is in Brazilian Portuguese for participant-facing screens.

@@ -25,7 +25,7 @@ packages/db/
     │   ├── index.ts          # re-exports every table + relations
     │   ├── auth.ts           # users, authSessions, accounts, verifications (Better Auth)
     │   ├── knowledge.ts      # knowledgeDocuments, knowledgeChunks
-    │   ├── sessions.ts       # tutoringSessions, interactionLogs
+    │   ├── sessions.ts       # tutoringSessions, sessionParticipants, interactionLogs, discardedTurns
     │   └── evaluations.ts    # userEvaluations (SUS + TAM)
     └── queries/
         └── knowledge.ts      # searchSimilarChunks (cosine similarity)
