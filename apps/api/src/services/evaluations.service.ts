@@ -2,8 +2,10 @@ import {
   discardedTurns,
   getDb,
   interactionLogs,
+  sessionParticipants,
   tutoringSessions,
   userEvaluations,
+  users,
 } from '@monibot/db'
 import {
   type CreateUserEvaluation,
@@ -281,4 +283,49 @@ export const DISCARDED_TURN_EXPORT_COLUMNS = [
   'ttsLatencyMs',
   ...INFERENCE_COLUMNS,
   'createdAt',
+] as const
+
+/**
+ * One row per person who joined a session's call. The account id is the same as in the evaluations
+ * export; the name stays out. The role tells a researcher's test from a student.
+ */
+export async function exportParticipantRows() {
+  const rows = await getDb()
+    .select({
+      participantId: sessionParticipants.id,
+      sessionId: tutoringSessions.id,
+      sessionTitle: tutoringSessions.title,
+      ragEnabled: tutoringSessions.ragEnabled,
+      avatarEnabled: tutoringSessions.avatarEnabled,
+      llmModel: tutoringSessions.llmModel,
+      callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
+      userId: sessionParticipants.userId,
+      userRole: users.role,
+      joinedAt: sessionParticipants.joinedAt,
+    })
+    .from(sessionParticipants)
+    .innerJoin(tutoringSessions, eq(sessionParticipants.sessionId, tutoringSessions.id))
+    .leftJoin(users, eq(sessionParticipants.userId, users.id))
+    .orderBy(asc(sessionParticipants.joinedAt))
+
+  return rows.map(({ inferenceConfig, joinedAt, ...row }) => ({
+    ...row,
+    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    joinedAt: joinedAt.toISOString(),
+  }))
+}
+
+export const PARTICIPANT_EXPORT_COLUMNS = [
+  'participantId',
+  'sessionId',
+  'sessionTitle',
+  'ragEnabled',
+  'avatarEnabled',
+  'llmModel',
+  'callClient',
+  'userId',
+  'userRole',
+  ...INFERENCE_COLUMNS,
+  'joinedAt',
 ] as const

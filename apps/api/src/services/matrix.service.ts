@@ -33,6 +33,7 @@ import {
   putState,
   updateDelayedEvent,
 } from './matrix-client.service'
+import { recordParticipant } from './session-participants.service'
 import { findSessionsByMatrixRoom, getSessionRow, markSessionActive } from './sessions.service'
 
 const logger = createLogger('MatrixService')
@@ -118,6 +119,13 @@ export async function handleCallMemberEvent(
       sessionId: session.id,
       reason: 'Call member is not connected to LiveKit',
     }
+  }
+  // The student is in the call either way: a failure here must not leave them without the agent.
+  try {
+    const recorded = await recordParticipant(session.id, event)
+    if (!recorded) logger.warn('Call member has no web account', { sessionId: session.id })
+  } catch (error) {
+    logger.error('Could not record who joined the call', { sessionId: session.id, error })
   }
   let target = session
   if (callRoom.kind === 'found' && callRoom.roomName !== session.livekitRoomName) {

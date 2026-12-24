@@ -11,7 +11,9 @@ import {
   exportDiscardedTurnRows,
   exportEvaluationRows,
   exportInteractionRows,
+  exportParticipantRows,
   INTERACTION_EXPORT_COLUMNS,
+  PARTICIPANT_EXPORT_COLUMNS,
 } from '../services/evaluations.service'
 
 export const evaluationsRoutes = new Hono()
@@ -35,6 +37,15 @@ export const evaluationsRoutes = new Hono()
       const rows = await exportDiscardedTurnRows()
       if (format === 'json') return c.json(success(rows), 200)
       return c.body(toCsv(rows, DISCARDED_TURN_EXPORT_COLUMNS), 200, {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="${filename}.csv"`,
+      })
+    }
+
+    if (dataset === 'participants') {
+      const rows = await exportParticipantRows()
+      if (format === 'json') return c.json(success(rows), 200)
+      return c.body(toCsv(rows, PARTICIPANT_EXPORT_COLUMNS), 200, {
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': `attachment; filename="${filename}.csv"`,
       })

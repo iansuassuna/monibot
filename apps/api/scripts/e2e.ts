@@ -905,6 +905,64 @@ await check('a student gets a working Matrix login for the call room, never cach
   return status
 })
 
+interface Participant {
+  sessionId: string
+  userId: string | null
+  name: string | null
+  joinedAt: string
+}
+
+await check('whoever joins the call is recorded once, at the time they first joined', async () => {
+  const join = (joinedAt: number) => {
+    const event = memberEvent(matrixRoomId)
+    // No device: a member that cannot be looked up in LiveKit counts as connected.
+    return call('/api/sessions/matrix-webhook', {
+      headers: { authorization: `Bearer ${matrixSecret}` },
+      body: {
+        ...event,
+        sender: callMember.userId,
+        origin_server_ts: joinedAt,
+        content: { ...event.content, device_id: undefined },
+      },
+    })
+  }
+  const firstJoin = Date.now() - 60_000
+  await join(firstJoin)
+  await join(Date.now())
+
+  const { status, json } = await call('/api/sessions/participants', { cookie: researcher })
+  assert(status === 200, `status ${status}`)
+  const participants = dataOf<Participant[]>(json)
+  const joined = participants.filter((row) => row.sessionId === ragSessionId)
+  assert(joined.length === 1, `${joined.length} participants for one student`)
+  assert(joined[0]?.name === 'E2E student', `name ${joined[0]?.name}`)
+  assert(Date.parse(joined[0].joinedAt) === firstJoin, `joined at ${joined[0].joinedAt}`)
+  assert(
+    !participants.some((row) => row.sessionId === callSessionId),
+    'asking for credentials is not joining the call'
+  )
+
+  const read = async (dataset: string) => {
+    const response = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+      cookie: researcher,
+    })
+    return dataOf<Record<string, unknown>[]>(response.json).find(
+      (row) => row.sessionId === ragSessionId
+    )
+  }
+  const [exported, evaluation] = [await read('participants'), await read('evaluations')]
+  assert(exported?.userId && exported.userId === evaluation?.userId, 'same student in both exports')
+  assert(!JSON.stringify(exported).includes('E2E student'), 'the export carries the name')
+  return status
+})
+
+await check('students cannot see who took part in the sessions (403)', async () => {
+  const { status, json } = await call('/api/sessions/participants', { cookie: student })
+  assert(status === 403, `status ${status}`)
+  expectEnvelopeError(json, 'FORBIDDEN')
+  return status
+})
+
 /** The student's own Matrix API call, as Element Call makes it. */
 function asStudent(path: string, body: unknown) {
   return fetch(new URL(path, homeserverUrl), {

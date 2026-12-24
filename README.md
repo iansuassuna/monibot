@@ -96,7 +96,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 2. **Researcher** → *Sessões*: create a session and choose the condition (RAG on/off, avatar on/off). The API creates the session's own Matrix call room (invite-only, encrypted with a generated call password).
 3. **Student**: open the session from the home page, click *Entrar na monitoria*, join the call and talk. The page embeds **Element Call** as a widget: the student gets their own Matrix account and the call starts audio-only; MoniBot appears as a call member (its avatar, in the avatar condition, is its video tile). The agent greets, listens, searches the material (RAG condition), thinks, and answers; the side panel shows the transcript and the sources.
 4. **Student** → after leaving the room: the SUS/TAM questionnaire.
-5. **Researcher** → *Métricas*: latency per pipeline stage (mean, p50, p95), SUS and TAM per condition, with the number of valid and discarded turns; export evaluations, interactions and discarded turns as CSV (interactions also as JSON).
+5. **Researcher** → *Métricas*: latency per pipeline stage (mean, p50, p95), SUS and TAM per condition, with the number of valid and discarded turns; export evaluations, interactions, discarded turns and participants as CSV (interactions also as JSON).
 
 ### Through Matrix / Element Call
 
@@ -152,6 +152,16 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 
 **The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer.
 
+### Who took part in each session
+
+Any signed-in user can join an open session, and `session_participants` records who did: session, account and the time they **first** joined the call. Opening the page is not joining, and leaving and coming back changes nothing.
+
+- *Sessões* shows the names, to researchers only. The *Participantes (CSV)* export carries the account id, the same `userId` as the evaluations export, and never the name.
+- A researcher who joins to test is recorded too: filter by `userRole`.
+- To link a conversation to a student, join the exports by `sessionId`. This holds with one student per session; turns do not record who spoke.
+- Someone who joined and has no row in the evaluations export left without answering the questionnaire.
+- Deleting an account keeps the row without the person. Sessions from before 2026-12-23 have no participants.
+
 ### Configuration recorded with each session
 
 When MoniBot joins, the worker records what it answers with in `tutoring_sessions.inference_config`: code version, LiveKit Agents version, a hash of the prompts, where the LLM runs, temperature, reasoning effort, preemptive generation, Whisper model and language, voice, embedding model, `topK` and `minScore`. The LLM itself stays in `llmModel`. No key is recorded.
@@ -165,7 +175,7 @@ When MoniBot joins, the worker records what it answers with in `tutoring_session
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 51 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
+bun run --cwd apps/api test:e2e                # 53 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
   bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```
