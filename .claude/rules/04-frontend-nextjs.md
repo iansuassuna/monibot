@@ -29,7 +29,7 @@ apps/web/src/
 
 ## Server/Client boundary
 
-- Pages and layouts are **React Server Components** by default. Add `'use client'` only to the leaf that needs state, effects, event handlers, or browser APIs (LiveKit room, avatar canvas, forms).
+- Pages and layouts are **React Server Components** by default. Add `'use client'` only to the leaf that needs state, effects, event handlers, or browser APIs (Element Call frame, event stream, forms).
 - A server module may *render* a client component but never *call* a function exported from a `'use client'` file. Keep query-key factories, fetchers, and constants in non-client modules.
 - Never import `@monibot/db`, `@monibot/auth` (server), or anything reading secrets into client code. Only `NEXT_PUBLIC_*` env reaches the browser.
 
@@ -37,7 +37,7 @@ apps/web/src/
 
 - The browser never calls apps/api cross-origin. `next.config.ts` rewrites `/api/*` to `API_INTERNAL_URL`, so Better Auth cookies are first-party on the web origin. Rewrites are baked in at **build time**: `API_INTERNAL_URL` must be set when running `next build` (the `build` script loads the root `.env`; a Docker image needs it as a build arg).
 - The **only** way to call the backend is the typed Hono client in `src/lib/rpc.ts` (`hc<AppType>`, same-origin in the browser, `API_INTERNAL_URL` on the server), unwrapped with `unwrap()`.
-- Server Components read the session with `getServerSession()` / `requireServerSession()` / `requireResearcherSession()` from `src/lib/server-session.ts` (forwards cookies, bypasses the cookie cache). Client code uses `authClient` from `src/lib/auth-client.ts`.
+- Server Components read the session with `getServerSession()` / `requireServerSession()` / `requireResearcherSession()` from `src/lib/server-session.ts` (forwards the cookies and the visitor's `x-real-ip`, which Better Auth's rate limits count by; bypasses the cookie cache). Client code uses `authClient` from `src/lib/auth-client.ts`.
 
 - `import type` only — the API runtime never enters the web bundle.
 - No raw `fetch` to our API, no hand-written response types. Infer with `InferResponseType<typeof rpc.api.sessions.$get>` when a type is needed. Download links use `rpc...$url()` (see `evaluationExportHref`).
@@ -70,7 +70,7 @@ export function useSessions() {
 
 - Synchronous UI, room controls, and real-time voice/avatar state live in `src/stores/`:
   - `room-store.ts`: layout of the room page (side panel).
-  - `agent-state-store.ts`: `AgentState` (`idle | listening | searching_rag | thinking | speaking`), live transcript, last retrieved sources — from the API's SSE stream (`AgentEventsListener`, `EventSource` on `rpc…['agent-events'].$url()`).
+  - `agent-state-store.ts`: `AgentState` (`idle | listening | understanding | searching_rag | thinking | speaking`), live transcript, last retrieved sources — from the API's SSE stream (`AgentEventsListener`, `EventSource` on `rpc…['agent-events'].$url()`).
 - Select narrowly: `useRoomStore((s) => s.sidePanelOpen)`. Never subscribe to the whole store.
 - Stores hold no server data (that is Query's job).
 - Use `devtools`; `persist` only with an explicit `partialize` whitelist.
@@ -78,7 +78,7 @@ export function useSessions() {
 ## Element Call room
 
 - `TutoringRoom` renders `ElementCallRoom` for every open session (an older `livekit_web` one gets an explanation instead): *Entrar na monitoria* calls `useMatrixCallCredentials` (a mutation — each call is a login, never cache or refetch it), then `ElementCallFrame` hosts Element Call as a **widget** (`src/lib/element-call/`: `widget-url.ts` puts every parameter, the call password included, in the fragment and starts audio-only; `widget-driver.ts` carries out Element Call's widget API requests with the student's Matrix client; `widget-host.ts` loads `matrix-js-sdk`/`matrix-widget-api` on demand). Element Call's hang-up navigates to the evaluation.
-- The driver returns an empty transport list (Element Call then uses its `config.json` focus), rejects sticky events asynchronously (the base class throws synchronously and Element Call would never get an answer), and refuses encrypted to-device (the call uses a shared key; Element Call only logs it).
+- The driver asks the homeserver for the LiveKit transport, the token and the delegated leave (`getRTCTransports`, `getLivekitToken`, `delegateDelayedLeave`) and relays its error codes (`processError`). There is no fallback: without a transport, Element Call shows `MISSING_MATRIX_RTC_TRANSPORT`. It rejects sticky events asynchronously (the base class throws synchronously and Element Call would never get an answer), and refuses encrypted to-device (the call uses a shared key; Element Call only logs it).
 - The iframe needs `allow="microphone; camera; display-capture; autoplay; clipboard-write; speaker-selection; screen-wake-lock"`. `ClientWidgetApi.stop()` neither removes its iframe `load` listener nor clears its `contentLoaded` timer, so a host must never be attached to an iframe it no longer owns: `startElementCallHost` takes an `AbortSignal` and quits before attaching (React StrictMode's double effect would otherwise attach a second, stopped host that logs "timed out waiting for contentLoaded" and syncs a Matrix client for nothing), and new credentials remount the iframe (`key`).
 - The avatar condition lives in the call (the agent's video track), not in the page.
 
@@ -88,7 +88,7 @@ export function useSessions() {
 
 ## Experimental controls in the UI
 
-- Never let participants see which experimental condition they are in beyond what the condition itself shows.
+- Never let participants see which experimental condition they are in beyond what the condition itself shows. In the call, the *Consultando o material* status and the sources panel stay visible with RAG, by decision (README, *What the student can tell about the condition*).
 
 ## Charts
 
@@ -99,9 +99,8 @@ export function useSessions() {
 
 - Never put `NODE_ENV` in `.env`: `next build` with `NODE_ENV=development` fails prerendering (`useContext` of null).
 - Next runs on Node, not the Bun runtime (`bun --bun next build` breaks prerendering).
-- Third-party CSS whose package `exports` lacks a `style` condition (e.g. `@livekit/components-styles`) is imported from the client component that needs it, not from `globals.css`.
 
 ## Styling
 
-- Tailwind CSS + shadcn/ui (`src/components/ui/`). `cn()` for conditional classes. No inline `style` except for genuinely dynamic values (audio-reactive avatar scale).
+- Tailwind CSS + shadcn/ui (`src/components/ui/`). `cn()` for conditional classes. No inline `style` except for genuinely dynamic values (a progress bar width, a chart series color).
 - Text is in Brazilian Portuguese for participant-facing screens.

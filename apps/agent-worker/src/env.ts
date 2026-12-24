@@ -14,6 +14,8 @@ const envSchema = z.object({
   WHISPER_MODEL: z.string().min(1).default('Systran/faster-whisper-small'),
   STT_LANGUAGE: z.string().min(2).default('pt'),
   TTS_MODEL: z.string().min(1).default('speaches-ai/piper-pt_BR-faber-medium'),
+  /** Commit being run, recorded with each session; the scripts that start the worker set it. */
+  APP_COMMIT: z.preprocess((value) => (value === '' ? undefined : value), z.string().optional()),
 })
 
 export type WorkerEnv = z.infer<typeof envSchema>

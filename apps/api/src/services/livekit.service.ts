@@ -1,11 +1,12 @@
 import { createLogger } from '@monibot/logger'
 import type { AgentDispatchMetadata } from '@monibot/types'
-import { AgentDispatchClient, RoomServiceClient } from 'livekit-server-sdk'
+import { AgentDispatchClient, RoomServiceClient, TwirpError } from 'livekit-server-sdk'
 import { env } from '../env'
 import {
   DISPATCH_JOIN_GRACE_MS,
   dispatchSessionId,
   isOrphanedDispatch,
+  isSameDispatch,
   MAX_DISPATCH_ATTEMPTS,
   nextArrivalCheck,
 } from '../lib/agent-dispatch'
@@ -41,12 +42,10 @@ const dispatchClient = new AgentDispatchClient(
  */
 async function retireAgents(
   roomName: string,
-  shouldRetire: (sessionId: string | undefined) => boolean
+  shouldRetire: (metadata: string) => boolean
 ): Promise<void> {
   const dispatches = (await dispatchClient.listDispatch(roomName)).filter(
-    (dispatch) =>
-      dispatch.agentName === env.LIVEKIT_AGENT_NAME &&
-      shouldRetire(dispatchSessionId(dispatch.metadata))
+    (dispatch) => dispatch.agentName === env.LIVEKIT_AGENT_NAME && shouldRetire(dispatch.metadata)
   )
   if (dispatches.length === 0) return
   for (const dispatch of dispatches) await dispatchClient.deleteDispatch(dispatch.id, roomName)
@@ -62,6 +61,7 @@ async function retireAgents(
  * dispatch already exists, so repeated credential requests and Matrix events never add a second
  * agent. Element Call reuses one LiveKit room per Matrix room, so an agent left over from an
  * earlier session is retired first: it would otherwise log this session's turns under that one.
+ * So is one with another identity, which the call would no longer show.
  */
 export function ensureAgentDispatched(
   roomName: string,
@@ -80,8 +80,7 @@ async function dispatchAgent(
     await roomClient.createRoom({ name: roomName, emptyTimeout: ROOM_EMPTY_TIMEOUT_S })
     const existing = (await dispatchClient.listDispatch(roomName)).find(
       (dispatch) =>
-        dispatch.agentName === env.LIVEKIT_AGENT_NAME &&
-        dispatchSessionId(dispatch.metadata) === metadata.sessionId
+        dispatch.agentName === env.LIVEKIT_AGENT_NAME && isSameDispatch(dispatch.metadata, metadata)
     )
     if (existing) {
       const agentInRoom = (await roomClient.listParticipants(roomName)).some(
@@ -102,7 +101,7 @@ async function dispatchAgent(
       })
       await dispatchClient.deleteDispatch(existing.id, roomName)
     }
-    await retireAgents(roomName, (sessionId) => sessionId !== metadata.sessionId)
+    await retireAgents(roomName, (existing) => !isSameDispatch(existing, metadata))
     await dispatchClient.createDispatch(roomName, env.LIVEKIT_AGENT_NAME, {
       metadata: JSON.stringify(metadata),
     })
@@ -170,20 +169,31 @@ export async function retireSessionAgent(roomName: string, sessionId: string): P
     // A closed room has no agent left, and dispatch RPCs on a missing room time out.
     const [room] = await roomClient.listRooms([roomName])
     if (!room) return
-    await retireAgents(roomName, (dispatchSession) => dispatchSession === sessionId)
+    await retireAgents(roomName, (metadata) => dispatchSessionId(metadata) === sessionId)
   } catch (error) {
     logger.warn('Could not retire the agent of an ended session', { roomName, sessionId, error })
   }
 }
 
+/** A room listed a moment ago may close before its participants are read: it then has none. */
+async function participantsOfOpenRoom(roomName: string) {
+  try {
+    return await roomClient.listParticipants(roomName)
+  } catch (error) {
+    if (error instanceof TwirpError && error.status === 404) return []
+    throw error
+  }
+}
+
 /**
- * Name of the LiveKit room where a participant with `identity` is connected, if any. Element Call
- * participants join rooms named by lk-jwt-service, so this is how the agent finds their room.
+ * Name of the LiveKit room where the participant `identity` is connected, if any.
+ * Element Call participants join rooms named by lk-jwt-service, so this is how the agent finds
+ * their room.
  */
 export async function findRoomWithParticipant(identity: string): Promise<string | undefined> {
   try {
     for (const room of await roomClient.listRooms()) {
-      const participants = await roomClient.listParticipants(room.name)
+      const participants = await participantsOfOpenRoom(room.name)
       if (participants.some((participant) => participant.identity === identity)) return room.name
     }
     return undefined

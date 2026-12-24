@@ -1,7 +1,7 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
-import { createUserEvaluationSchema } from '@monibot/types'
+import { type createUserEvaluationSchema, evaluationSchemaFor } from '@monibot/types'
 import { CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
@@ -13,8 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { useCreateEvaluation } from '@/hooks/queries/evaluations'
-import { useSession } from '@/hooks/queries/sessions'
+import { useCreateEvaluation, useQuestionnaire } from '@/hooks/queries/evaluations'
 import { describeError } from '@/lib/errors'
 import {
   AVATAR_NATURALNESS_ITEM,
@@ -104,11 +103,14 @@ function LikertGroup({ form, field, items, numbered }: LikertGroupProps) {
 }
 
 export function EvaluationForm({ sessionId }: { sessionId: string }) {
-  const session = useSession(sessionId)
+  const questionnaire = useQuestionnaire(sessionId)
   const createEvaluation = useCreateEvaluation()
   const [stepIndex, setStepIndex] = useState(0)
   const form = useForm<FormInput, unknown, FormOutput>({
-    resolver: zodResolver(createUserEvaluationSchema),
+    // The form only renders once the questionnaire is loaded.
+    resolver: zodResolver(
+      evaluationSchemaFor({ avatarEnabled: questionnaire.data?.avatarRated ?? false })
+    ),
     defaultValues: {
       sessionId,
       susAnswers: [],
@@ -119,8 +121,10 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
     },
   })
 
-  if (session.isPending) return <Skeleton className="h-96 w-full" />
-  if (session.error) return <Alert variant="destructive">{describeError(session.error)}</Alert>
+  if (questionnaire.isPending) return <Skeleton className="h-96 w-full" />
+  if (questionnaire.error) {
+    return <Alert variant="destructive">{describeError(questionnaire.error)}</Alert>
+  }
 
   if (createEvaluation.isSuccess) {
     return (
@@ -141,7 +145,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
     )
   }
 
-  const steps = session.data.avatarEnabled
+  const steps = questionnaire.data.avatarRated
     ? BASE_STEPS
     : BASE_STEPS.filter((step) => step.id !== 'avatar')
   const step = steps[stepIndex] ?? steps[0]
@@ -193,12 +197,16 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
             <Controller
               control={form.control}
               name="avatarNaturalnessScore"
-              render={({ field }) => (
+              render={({ field, fieldState }) => (
                 <LikertScale
                   name="avatarNaturalnessScore"
                   statement={AVATAR_NATURALNESS_ITEM}
                   value={field.value ?? undefined}
-                  onChange={field.onChange}
+                  onChange={(value) => {
+                    field.onChange(value)
+                    if (fieldState.invalid) void form.trigger(field.name)
+                  }}
+                  invalid={fieldState.invalid}
                 />
               )}
             />
@@ -228,12 +236,14 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
             >
               Voltar
             </Button>
+            {/* Distinct keys: reused, the button clicked to continue turns into the submit one during
+                that same click, which then sends the form and skips the last step. */}
             {isLast ? (
-              <Button type="submit" disabled={createEvaluation.isPending}>
+              <Button key="submit" type="submit" disabled={createEvaluation.isPending}>
                 {createEvaluation.isPending ? 'Enviando…' : 'Enviar avaliação'}
               </Button>
             ) : (
-              <Button type="button" onClick={next}>
+              <Button key="next" type="button" onClick={next}>
                 Continuar
               </Button>
             )}

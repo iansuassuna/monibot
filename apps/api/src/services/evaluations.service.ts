@@ -2,14 +2,28 @@ import {
   discardedTurns,
   getDb,
   interactionLogs,
+  sessionParticipants,
   tutoringSessions,
   userEvaluations,
+  users,
 } from '@monibot/db'
-import type { CreateUserEvaluation, UserEvaluation } from '@monibot/types'
-import { and, asc, eq } from 'drizzle-orm'
+import {
+  type CreateUserEvaluation,
+  evaluationSchemaFor,
+  type InferenceConfig,
+  inferenceConfigSchema,
+  type Questionnaire,
+  type UserEvaluation,
+} from '@monibot/types'
+import { asc, eq } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
 import { getSessionRow } from './sessions.service'
 import { calculateSusScore, meanLikert } from './sus-scoring.service'
+
+export async function getQuestionnaire(sessionId: string): Promise<Questionnaire> {
+  const { avatarEnabled } = await getSessionRow(sessionId)
+  return { avatarRated: avatarEnabled }
+}
 
 export async function createEvaluation(
   input: CreateUserEvaluation,
@@ -17,20 +31,15 @@ export async function createEvaluation(
 ): Promise<UserEvaluation> {
   const db = getDb()
   const session = await getSessionRow(input.sessionId)
-  if (!session.avatarEnabled && input.avatarNaturalnessScore !== null) {
+  const accepted = evaluationSchemaFor(session).safeParse(input)
+  if (!accepted.success) {
+    const { issues } = accepted.error
     throw new HttpError(
       422,
       'VALIDATION_ERROR',
-      'avatarNaturalnessScore must be null for an audio-only session'
+      issues[0]?.message ?? 'Evaluation does not match the session',
+      issues
     )
-  }
-
-  const [existing] = await db
-    .select({ id: userEvaluations.id })
-    .from(userEvaluations)
-    .where(and(eq(userEvaluations.sessionId, session.id), eq(userEvaluations.userId, userId)))
-  if (existing) {
-    throw new HttpError(409, 'CONFLICT', 'You have already evaluated this session')
   }
 
   const [row] = await db
@@ -40,17 +49,39 @@ export async function createEvaluation(
       userId,
       susAnswers: input.susAnswers,
       susCalculatedScore: calculateSusScore(input.susAnswers),
+      tamPerceivedUsefulnessAnswers: input.tamPerceivedUsefulnessAnswers,
+      tamPerceivedEaseOfUseAnswers: input.tamPerceivedEaseOfUseAnswers,
       tamPerceivedUsefulness: meanLikert(input.tamPerceivedUsefulnessAnswers),
       tamPerceivedEaseOfUse: meanLikert(input.tamPerceivedEaseOfUseAnswers),
       avatarNaturalnessScore: input.avatarNaturalnessScore,
       comments: input.comments,
     })
+    .onConflictDoNothing({ target: [userEvaluations.sessionId, userEvaluations.userId] })
     .returning()
-  if (!row) throw new Error('Insert into user_evaluations returned no row')
+  if (!row) throw new HttpError(409, 'CONFLICT', 'You have already evaluated this session')
   return { ...row, createdAt: row.createdAt.toISOString() }
 }
 
-/** One row per evaluation, with the session's experimental condition and each SUS item. */
+const INFERENCE_COLUMNS = inferenceConfigSchema.keyof().options
+
+/** For sessions without a recorded configuration: the columns are there, empty. */
+const UNKNOWN_INFERENCE: Record<keyof InferenceConfig, null> = {
+  codeVersion: null,
+  agentsVersion: null,
+  promptVersion: null,
+  llmProvider: null,
+  temperature: null,
+  reasoningEffort: null,
+  preemptiveGeneration: null,
+  sttModel: null,
+  sttLanguage: null,
+  ttsModel: null,
+  retrievalTopK: null,
+  retrievalMinScore: null,
+  embeddingModel: null,
+}
+
+/** One row per evaluation, with the session's experimental condition and each SUS and TAM item. */
 export async function exportEvaluationRows() {
   const rows = await getDb()
     .select({
@@ -61,9 +92,12 @@ export async function exportEvaluationRows() {
       avatarEnabled: tutoringSessions.avatarEnabled,
       llmModel: tutoringSessions.llmModel,
       callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
       userId: userEvaluations.userId,
       susAnswers: userEvaluations.susAnswers,
       susScore: userEvaluations.susCalculatedScore,
+      tamUsefulnessAnswers: userEvaluations.tamPerceivedUsefulnessAnswers,
+      tamEaseOfUseAnswers: userEvaluations.tamPerceivedEaseOfUseAnswers,
       tamPerceivedUsefulness: userEvaluations.tamPerceivedUsefulness,
       tamPerceivedEaseOfUse: userEvaluations.tamPerceivedEaseOfUse,
       avatarNaturalnessScore: userEvaluations.avatarNaturalnessScore,
@@ -74,20 +108,38 @@ export async function exportEvaluationRows() {
     .innerJoin(tutoringSessions, eq(userEvaluations.sessionId, tutoringSessions.id))
     .orderBy(asc(userEvaluations.createdAt))
 
-  return rows.map(({ susAnswers, createdAt, ...row }) => ({
-    ...row,
-    sus1: susAnswers[0] ?? null,
-    sus2: susAnswers[1] ?? null,
-    sus3: susAnswers[2] ?? null,
-    sus4: susAnswers[3] ?? null,
-    sus5: susAnswers[4] ?? null,
-    sus6: susAnswers[5] ?? null,
-    sus7: susAnswers[6] ?? null,
-    sus8: susAnswers[7] ?? null,
-    sus9: susAnswers[8] ?? null,
-    sus10: susAnswers[9] ?? null,
-    createdAt: createdAt.toISOString(),
-  }))
+  return rows.map(
+    ({
+      susAnswers,
+      tamUsefulnessAnswers,
+      tamEaseOfUseAnswers,
+      inferenceConfig,
+      createdAt,
+      ...row
+    }) => ({
+      ...row,
+      ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+      sus1: susAnswers[0] ?? null,
+      sus2: susAnswers[1] ?? null,
+      sus3: susAnswers[2] ?? null,
+      sus4: susAnswers[3] ?? null,
+      sus5: susAnswers[4] ?? null,
+      sus6: susAnswers[5] ?? null,
+      sus7: susAnswers[6] ?? null,
+      sus8: susAnswers[7] ?? null,
+      sus9: susAnswers[8] ?? null,
+      sus10: susAnswers[9] ?? null,
+      tamUsefulness1: tamUsefulnessAnswers?.[0] ?? null,
+      tamUsefulness2: tamUsefulnessAnswers?.[1] ?? null,
+      tamUsefulness3: tamUsefulnessAnswers?.[2] ?? null,
+      tamUsefulness4: tamUsefulnessAnswers?.[3] ?? null,
+      tamEaseOfUse1: tamEaseOfUseAnswers?.[0] ?? null,
+      tamEaseOfUse2: tamEaseOfUseAnswers?.[1] ?? null,
+      tamEaseOfUse3: tamEaseOfUseAnswers?.[2] ?? null,
+      tamEaseOfUse4: tamEaseOfUseAnswers?.[3] ?? null,
+      createdAt: createdAt.toISOString(),
+    })
+  )
 }
 
 export const EVALUATION_EXPORT_COLUMNS = [
@@ -110,10 +162,19 @@ export const EVALUATION_EXPORT_COLUMNS = [
   'sus9',
   'sus10',
   'susScore',
+  'tamUsefulness1',
+  'tamUsefulness2',
+  'tamUsefulness3',
+  'tamUsefulness4',
+  'tamEaseOfUse1',
+  'tamEaseOfUse2',
+  'tamEaseOfUse3',
+  'tamEaseOfUse4',
   'tamPerceivedUsefulness',
   'tamPerceivedEaseOfUse',
   'avatarNaturalnessScore',
   'comments',
+  ...INFERENCE_COLUMNS,
   'createdAt',
 ] as const
 
@@ -122,13 +183,16 @@ export async function exportInteractionRows() {
   const rows = await getDb()
     .select({
       interactionId: interactionLogs.id,
+      turnId: interactionLogs.turnId,
       sessionId: tutoringSessions.id,
       ragEnabled: tutoringSessions.ragEnabled,
       avatarEnabled: tutoringSessions.avatarEnabled,
       llmModel: tutoringSessions.llmModel,
       callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
       studentTranscript: interactionLogs.studentTranscript,
       agentResponse: interactionLogs.agentResponse,
+      answerEnding: interactionLogs.answerEnding,
       retrievedChunks: interactionLogs.retrievedChunks,
       sttLatencyMs: interactionLogs.sttLatencyMs,
       ragLatencyMs: interactionLogs.ragLatencyMs,
@@ -142,8 +206,9 @@ export async function exportInteractionRows() {
     .innerJoin(tutoringSessions, eq(interactionLogs.sessionId, tutoringSessions.id))
     .orderBy(asc(interactionLogs.createdAt))
 
-  return rows.map(({ retrievedChunks, createdAt, ...row }) => ({
+  return rows.map(({ retrievedChunks, inferenceConfig, createdAt, ...row }) => ({
     ...row,
+    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
     retrievedChunkCount: retrievedChunks.length,
     topChunkScore: retrievedChunks[0]?.score ?? null,
     createdAt: createdAt.toISOString(),
@@ -152,6 +217,7 @@ export async function exportInteractionRows() {
 
 export const INTERACTION_EXPORT_COLUMNS = [
   'interactionId',
+  'turnId',
   'sessionId',
   'ragEnabled',
   'avatarEnabled',
@@ -159,6 +225,7 @@ export const INTERACTION_EXPORT_COLUMNS = [
   'callClient',
   'studentTranscript',
   'agentResponse',
+  'answerEnding',
   'retrievedChunkCount',
   'topChunkScore',
   'sttLatencyMs',
@@ -167,6 +234,7 @@ export const INTERACTION_EXPORT_COLUMNS = [
   'llmTotalLatencyMs',
   'ttsLatencyMs',
   'totalE2eLatencyMs',
+  ...INFERENCE_COLUMNS,
   'createdAt',
 ] as const
 
@@ -175,11 +243,13 @@ export async function exportDiscardedTurnRows() {
   const rows = await getDb()
     .select({
       discardedTurnId: discardedTurns.id,
+      turnId: discardedTurns.turnId,
       sessionId: tutoringSessions.id,
       ragEnabled: tutoringSessions.ragEnabled,
       avatarEnabled: tutoringSessions.avatarEnabled,
       llmModel: tutoringSessions.llmModel,
       callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
       reason: discardedTurns.reason,
       studentTranscript: discardedTurns.studentTranscript,
       agentResponse: discardedTurns.agentResponse,
@@ -194,11 +264,16 @@ export async function exportDiscardedTurnRows() {
     .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
     .orderBy(asc(discardedTurns.createdAt))
 
-  return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }))
+  return rows.map(({ inferenceConfig, createdAt, ...row }) => ({
+    ...row,
+    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    createdAt: createdAt.toISOString(),
+  }))
 }
 
 export const DISCARDED_TURN_EXPORT_COLUMNS = [
   'discardedTurnId',
+  'turnId',
   'sessionId',
   'ragEnabled',
   'avatarEnabled',
@@ -212,5 +287,51 @@ export const DISCARDED_TURN_EXPORT_COLUMNS = [
   'llmTtftMs',
   'llmTotalLatencyMs',
   'ttsLatencyMs',
+  ...INFERENCE_COLUMNS,
   'createdAt',
+] as const
+
+/**
+ * One row per person who joined a session's call. The account id is the same as in the evaluations
+ * export; the name stays out. The role tells a researcher's test from a student.
+ */
+export async function exportParticipantRows() {
+  const rows = await getDb()
+    .select({
+      participantId: sessionParticipants.id,
+      sessionId: tutoringSessions.id,
+      sessionTitle: tutoringSessions.title,
+      ragEnabled: tutoringSessions.ragEnabled,
+      avatarEnabled: tutoringSessions.avatarEnabled,
+      llmModel: tutoringSessions.llmModel,
+      callClient: tutoringSessions.callClient,
+      inferenceConfig: tutoringSessions.inferenceConfig,
+      userId: sessionParticipants.userId,
+      userRole: users.role,
+      joinedAt: sessionParticipants.joinedAt,
+    })
+    .from(sessionParticipants)
+    .innerJoin(tutoringSessions, eq(sessionParticipants.sessionId, tutoringSessions.id))
+    .leftJoin(users, eq(sessionParticipants.userId, users.id))
+    .orderBy(asc(sessionParticipants.joinedAt))
+
+  return rows.map(({ inferenceConfig, joinedAt, ...row }) => ({
+    ...row,
+    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    joinedAt: joinedAt.toISOString(),
+  }))
+}
+
+export const PARTICIPANT_EXPORT_COLUMNS = [
+  'participantId',
+  'sessionId',
+  'sessionTitle',
+  'ragEnabled',
+  'avatarEnabled',
+  'llmModel',
+  'callClient',
+  'userId',
+  'userRole',
+  ...INFERENCE_COLUMNS,
+  'joinedAt',
 ] as const

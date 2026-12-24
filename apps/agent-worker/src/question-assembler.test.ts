@@ -1,0 +1,177 @@
+import { describe, expect, test } from 'bun:test'
+import { type Question, QuestionAssembler, type SpeechPhase } from './question-assembler'
+
+function createAssembler() {
+  const complete: Question[] = []
+  const phases: SpeechPhase[] = []
+  let resumed = 0
+  const assembler = new QuestionAssembler({
+    onComplete: (question) => complete.push(question),
+    onResumed: () => {
+      resumed++
+    },
+    onPhase: (phase) => phases.push(phase),
+  })
+  const speak = () => {
+    assembler.onSpeechStart()
+    assembler.onSpeechEnd()
+  }
+  return { assembler, complete, phases, speak, resumedCount: () => resumed }
+}
+
+describe('QuestionAssembler', () => {
+  test('a question without pauses is complete as soon as it is transcribed', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    expect(assembler.take()).toBeUndefined()
+    assembler.onTranscribed({ text: 'O que é um laço?', endedAt: 1_000 })
+    expect(complete).toEqual([{ transcript: 'O que é um laço?', endedAt: 1_000 }])
+    expect(assembler.take()).toEqual({ transcript: 'O que é um laço?', endedAt: 1_000 })
+  })
+
+  test('slow transcription: pieces still queued hold the question, which ends with the last one', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    speak()
+    speak()
+    assembler.onTranscribed({ text: 'Tenho uma dúvida', endedAt: 1_000 })
+    assembler.onTranscribed({ text: 'sobre o while', endedAt: 3_000 })
+    expect(complete).toEqual([])
+    assembler.onTranscribed({ text: 'que nunca termina', endedAt: 5_000 })
+    expect(complete).toEqual([
+      { transcript: 'Tenho uma dúvida sobre o while que nunca termina', endedAt: 5_000 },
+    ])
+  })
+
+  test('a piece transcribed while the student is speaking again waits for the rest', () => {
+    const { assembler, complete } = createAssembler()
+    assembler.onSpeechStart()
+    assembler.onSpeechEnd()
+    assembler.onSpeechStart()
+    assembler.onTranscribed({ text: 'Tenho uma dúvida', endedAt: 1_000 })
+    expect(complete).toEqual([])
+    expect(assembler.take()).toBeUndefined()
+    assembler.onSpeechEnd()
+    assembler.onTranscribed({ text: 'sobre o while', endedAt: 3_000 })
+    expect(complete.map((question) => question.transcript)).toEqual([
+      'Tenho uma dúvida sobre o while',
+    ])
+  })
+
+  test('speaking again before the answer starts takes the question back and completes it', () => {
+    const { assembler, complete, speak, resumedCount } = createAssembler()
+    speak()
+    assembler.onTranscribed({ text: 'Tenho uma dúvida', endedAt: 1_000 })
+    assembler.take()
+    speak()
+    expect(resumedCount()).toBe(1)
+    assembler.onTranscribed({ text: 'sobre o while', endedAt: 3_000 })
+    expect(complete.at(-1)).toEqual({
+      transcript: 'Tenho uma dúvida sobre o while',
+      endedAt: 3_000,
+    })
+  })
+
+  test('a noise that took the question back still gets it answered, timed from the real speech', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    assembler.onTranscribed({ text: 'O que é um laço?', endedAt: 1_000 })
+    assembler.take()
+    speak()
+    assembler.onTranscribed(undefined)
+    expect(complete).toHaveLength(2)
+    expect(complete.at(-1)).toEqual({ transcript: 'O que é um laço?', endedAt: 1_000 })
+  })
+
+  test('noise alone is no question', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    assembler.onTranscribed(undefined)
+    expect(complete).toEqual([])
+    expect(assembler.take()).toBeUndefined()
+  })
+
+  test('talking over an answer that already started is a new question', () => {
+    const { assembler, complete, speak, resumedCount } = createAssembler()
+    speak()
+    assembler.onTranscribed({ text: 'O que é um laço?', endedAt: 1_000 })
+    assembler.take()
+    assembler.release()
+    speak()
+    assembler.onTranscribed({ text: 'E uma função?', endedAt: 9_000 })
+    expect(resumedCount()).toBe(0)
+    expect(complete.at(-1)).toEqual({ transcript: 'E uma função?', endedAt: 9_000 })
+  })
+
+  test('an older answer playing again does not lose the question being spoken over it', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    speak()
+    assembler.onTranscribed({ text: 'Tenho uma dúvida', endedAt: 1_000 })
+    assembler.release()
+    assembler.onTranscribed({ text: 'sobre o while', endedAt: 3_000 })
+    expect(complete.map((question) => question.transcript)).toEqual([
+      'Tenho uma dúvida sobre o while',
+    ])
+  })
+
+  test('words said before the student left do not join the question asked on return', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    assembler.onSpeechStart()
+    assembler.onTranscribed({ text: 'Professor, no meu código', endedAt: 1_000 })
+    assembler.release()
+    assembler.reset()
+    // The call's audio only ends that speech once it is back.
+    assembler.onSpeechEnd()
+    assembler.onTranscribed({ text: 'tem um', endedAt: 2_000 })
+    expect(complete).toEqual([])
+    speak()
+    assembler.onTranscribed({ text: 'O que é uma lista?', endedAt: 90_000 })
+    expect(complete.map((question) => question.transcript)).toEqual(['O que é uma lista?'])
+  })
+
+  test('a transcription still queued when the student returns is dropped, not the next one', () => {
+    const { assembler, complete, resumedCount, speak } = createAssembler()
+    speak()
+    assembler.reset()
+    speak()
+    assembler.onTranscribed({ text: 'Professor, no meu código', endedAt: 1_000 })
+    assembler.onTranscribed({ text: 'O que é uma lista?', endedAt: 9_000 })
+    expect(resumedCount()).toBe(0)
+    expect(complete.map((question) => question.transcript)).toEqual(['O que é uma lista?'])
+  })
+
+  test('phases follow the student: pieces still queued keep the question being transcribed', () => {
+    const { assembler, phases, speak } = createAssembler()
+    speak()
+    speak()
+    assembler.onTranscribed({ text: 'Tenho uma dúvida', endedAt: 1_000 })
+    expect(phases).toEqual(['speaking', 'transcribing', 'speaking', 'transcribing'])
+    assembler.onTranscribed({ text: 'sobre o while', endedAt: 3_000 })
+    expect(phases.at(-1)).toBe('asked')
+  })
+
+  test('phases: a piece transcribed while the student speaks changes nothing', () => {
+    const { assembler, phases, speak } = createAssembler()
+    speak()
+    assembler.onSpeechStart()
+    assembler.onTranscribed(undefined)
+    expect(phases).toEqual(['speaking', 'transcribing', 'speaking'])
+  })
+
+  test('phases: noise alone ends in silence, noise after a question does not', () => {
+    const noise = createAssembler()
+    noise.speak()
+    noise.assembler.onTranscribed(undefined)
+    expect(noise.phases.at(-1)).toBe('silent')
+
+    const question = createAssembler()
+    question.speak()
+    question.assembler.onTranscribed({ text: 'O que é um laço?', endedAt: 1_000 })
+    question.assembler.take()
+    question.speak()
+    question.assembler.onTranscribed(undefined)
+    expect(question.phases.at(-1)).toBe('asked')
+  })
+})

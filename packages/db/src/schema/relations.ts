@@ -2,11 +2,12 @@ import { relations } from 'drizzle-orm'
 import { accounts, authSessions, users } from './auth'
 import { userEvaluations } from './evaluations'
 import { knowledgeChunks, knowledgeDocuments } from './knowledge'
-import { interactionLogs, tutoringSessions } from './sessions'
+import { interactionLogs, sessionParticipants, tutoringSessions } from './sessions'
 
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(authSessions),
   accounts: many(accounts),
+  participations: many(sessionParticipants),
   evaluations: many(userEvaluations),
 }))
 
@@ -30,8 +31,17 @@ export const knowledgeChunksRelations = relations(knowledgeChunks, ({ one }) => 
 }))
 
 export const tutoringSessionsRelations = relations(tutoringSessions, ({ many }) => ({
+  participants: many(sessionParticipants),
   interactionLogs: many(interactionLogs),
   evaluations: many(userEvaluations),
+}))
+
+export const sessionParticipantsRelations = relations(sessionParticipants, ({ one }) => ({
+  session: one(tutoringSessions, {
+    fields: [sessionParticipants.sessionId],
+    references: [tutoringSessions.id],
+  }),
+  user: one(users, { fields: [sessionParticipants.userId], references: [users.id] }),
 }))
 
 export const interactionLogsRelations = relations(interactionLogs, ({ one }) => ({

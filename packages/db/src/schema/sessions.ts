@@ -1,6 +1,8 @@
 import {
+  ANSWER_ENDINGS,
   CALL_CLIENTS,
   DEFAULT_LLM_MODEL,
+  type InferenceConfig,
   type RetrievedChunkRef,
   TURN_DISCARD_REASONS,
   TUTORING_SESSION_STATUSES,
@@ -14,8 +16,10 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { users } from './auth'
 
 export const tutoringSessionStatusEnum = pgEnum(
   'tutoring_session_status',
@@ -23,6 +27,8 @@ export const tutoringSessionStatusEnum = pgEnum(
 )
 
 export const callClientEnum = pgEnum('call_client', CALL_CLIENTS)
+
+export const answerEndingEnum = pgEnum('answer_ending', ANSWER_ENDINGS)
 
 export const turnDiscardReasonEnum = pgEnum('turn_discard_reason', TURN_DISCARD_REASONS)
 
@@ -46,6 +52,11 @@ export const tutoringSessions = pgTable(
     e2eeKeyCiphertext: text('e2ee_key_ciphertext'),
     /** Methodology flag: `element_call` for every new session (see `CALL_CLIENTS`). */
     callClient: callClientEnum('call_client').notNull().default('livekit_web'),
+    /**
+     * What the agent answered with, reported when it joins and fixed from then on. Null while no
+     * agent has joined, and in sessions from before it was recorded.
+     */
+    inferenceConfig: jsonb('inference_config').$type<InferenceConfig>(),
     status: tutoringSessionStatusEnum('status').notNull().default('scheduled'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
@@ -57,6 +68,25 @@ export const tutoringSessions = pgTable(
   ]
 )
 
+/** Who joined each session's call, and when. Opening the session page is not joining. */
+export const sessionParticipants = pgTable(
+  'session_participants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    /** Null once the account is deleted: someone still took part. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** First time only; joining again does not change it. */
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('session_participants_session_user_unique').on(table.sessionId, table.userId),
+    index('session_participants_user_id_idx').on(table.userId),
+  ]
+)
+
 export const interactionLogs = pgTable(
   'interaction_logs',
   {
@@ -64,9 +94,13 @@ export const interactionLogs = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    /** Chosen by the worker, so a resent turn is recorded once. Null only for older turns. */
+    turnId: uuid('turn_id'),
     studentTranscript: text('student_transcript').notNull(),
     retrievedChunks: jsonb('retrieved_chunks').$type<RetrievedChunkRef[]>().notNull().default([]),
     agentResponse: text('agent_response').notNull(),
+    /** Null only for turns recorded before endings were: how they ended is unknown. */
+    answerEnding: answerEndingEnum('answer_ending'),
     sttLatencyMs: integer('stt_latency_ms').notNull(),
     ragLatencyMs: integer('rag_latency_ms').notNull(),
     llmTtftMs: integer('llm_ttft_ms').notNull(),
@@ -75,7 +109,10 @@ export const interactionLogs = pgTable(
     totalE2eLatencyMs: integer('total_e2e_latency_ms').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('interaction_logs_session_id_idx').on(table.sessionId, table.createdAt)]
+  (table) => [
+    index('interaction_logs_session_id_idx').on(table.sessionId, table.createdAt),
+    unique('interaction_logs_session_turn_unique').on(table.sessionId, table.turnId),
+  ]
 )
 
 /**
@@ -89,6 +126,8 @@ export const discardedTurns = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => tutoringSessions.id, { onDelete: 'cascade' }),
+    /** See `interaction_logs.turn_id`. */
+    turnId: uuid('turn_id'),
     reason: turnDiscardReasonEnum('reason').notNull(),
     studentTranscript: text('student_transcript').notNull(),
     agentResponse: text('agent_response'),
@@ -99,11 +138,15 @@ export const discardedTurns = pgTable(
     ttsLatencyMs: integer('tts_latency_ms'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('discarded_turns_session_id_idx').on(table.sessionId, table.createdAt)]
+  (table) => [
+    index('discarded_turns_session_id_idx').on(table.sessionId, table.createdAt),
+    unique('discarded_turns_session_turn_unique').on(table.sessionId, table.turnId),
+  ]
 )
 
 export type TutoringSessionRow = typeof tutoringSessions.$inferSelect
 export type NewTutoringSessionRow = typeof tutoringSessions.$inferInsert
+export type SessionParticipantRow = typeof sessionParticipants.$inferSelect
 export type InteractionLogRow = typeof interactionLogs.$inferSelect
 export type NewInteractionLogRow = typeof interactionLogs.$inferInsert
 export type DiscardedTurnRow = typeof discardedTurns.$inferSelect

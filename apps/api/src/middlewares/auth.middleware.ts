@@ -47,7 +47,7 @@ export const requireResearcher = createMiddleware<{ Variables: AuthVariables }>(
 
 /**
  * Explicitly accepts either the agent worker (`x-agent-secret`) or a signed-in user, for the
- * few read endpoints both need (session flags, retrieval).
+ * read endpoint both need (retrieval).
  */
 export const requireUserOrAgent = createMiddleware<{ Variables: CallerVariables }>(
   async (c, next) => {

@@ -1,5 +1,5 @@
 import { type ReadableStream, TransformStream } from 'node:stream/web'
-import { type llm, voice } from '@livekit/agents'
+import { type llm, type stt, voice } from '@livekit/agents'
 import type { AudioFrame } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
 import {
@@ -13,6 +13,8 @@ import {
 import type { AgentStatePublisher } from './agent-state-publisher'
 import { retrieveChunks } from './api-client'
 import type { MouthEnvelope } from './avatar/mouth-envelope'
+import type { QuestionStream } from './question-stream'
+import { isHearingStudent } from './speech-status'
 import type { TurnTracker } from './turn-tracker'
 
 const logger = createLogger('TutorAgent')
@@ -22,6 +24,7 @@ interface TutorAgentOptions {
   session: TutoringSession
   publisher: AgentStatePublisher
   tracker: TurnTracker
+  questions: QuestionStream
   onSources: (sources: AgentSource[]) => void
   /** Set when the avatar video is on: records each reply's loudness to drive the mouth. */
   mouth?: MouthEnvelope
@@ -34,10 +37,27 @@ interface TutorAgentOptions {
  */
 export class TutorAgent extends voice.Agent {
   private readonly options: TutorAgentOptions
+  private lastMessageId: string | undefined
+  /** Messages with part of a question, completed afterwards or abandoned. The SDK keeps them. */
+  private readonly partialMessageIds = new Set<string>()
 
   constructor(options: TutorAgentOptions) {
     super({ instructions: buildTutorSystemPrompt() })
     this.options = options
+  }
+
+  /**
+   * The last question was only part of one. The LLM never sees it again: what completes it comes
+   * in a message with the whole question, or never, when the student leaves.
+   */
+  onQuestionResumed(): void {
+    if (this.lastMessageId) this.partialMessageIds.add(this.lastMessageId)
+  }
+
+  override async sttNode(
+    audio: ReadableStream<AudioFrame> | AsyncIterable<AudioFrame>
+  ): Promise<ReadableStream<stt.SpeechEvent | string> | null> {
+    return this.options.questions.listen(audio)
   }
 
   override async ttsNode(
@@ -62,17 +82,24 @@ export class TutorAgent extends voice.Agent {
     turnCtx: llm.ChatContext,
     newMessage: llm.ChatMessage
   ): Promise<void> {
-    const { session, publisher, tracker, onSources } = this.options
-    const transcript = newMessage.textContent?.trim() ?? ''
-    tracker.onUserTurnCompleted({ transcript })
+    const { session, publisher, tracker, questions, onSources } = this.options
+    const question = questions.take()
+    // The student spoke again meanwhile; the SDK calls back with the complete question.
+    if (!question) throw new voice.StopResponse()
+    const { transcript } = question
+    const turnId = tracker.onUserTurnCompleted(question)
+    this.stopIfClosed(turnId)
+    newMessage.content = [transcript]
+    this.lastMessageId = newMessage.id
+    turnCtx.items = turnCtx.items.filter(({ id }) => !this.partialMessageIds.has(id))
 
     if (!session.ragEnabled) {
       onSources([])
-      publisher.publish({ state: 'thinking', studentTranscript: transcript })
+      publisher.publish({ state: 'thinking', turnId, studentTranscript: transcript })
       return
     }
 
-    publisher.publish({ state: 'searching_rag', studentTranscript: transcript })
+    publisher.publish({ state: 'searching_rag', turnId, studentTranscript: transcript })
     try {
       const retrieval = await retrieveChunks({
         query: transcript,
@@ -103,12 +130,25 @@ export class TutorAgent extends voice.Agent {
         createdAt: newMessage.createdAt - 1,
       })
     } catch (error) {
+      this.stopIfClosed(turnId)
       // The RAG condition must never silently answer without retrieval: skip this reply.
       logger.error('Retrieval failed; turn skipped', { sessionId: session.id, error })
       tracker.onRetrievalFailed()
+      questions.release()
       publisher.publish({ state: 'idle' })
       throw new voice.StopResponse()
     }
+    this.stopIfClosed(turnId)
     publisher.publish({ state: 'thinking' })
+  }
+
+  /** Interrupting the session only reaches an answer that already exists, not one about to. */
+  private stopIfClosed(turnId: string): void {
+    const { publisher, tracker, questions } = this.options
+    if (tracker.isOpen(turnId)) return
+    questions.release()
+    // Unless the student went on with the question, nobody is there to listen.
+    if (!isHearingStudent(publisher.state)) publisher.publish({ state: 'idle' })
+    throw new voice.StopResponse()
   }
 }

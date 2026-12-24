@@ -6,12 +6,14 @@
  * Env: API_BASE_URL (default http://localhost:$API_PORT), AGENT_SECRET, MATRIX_WEBHOOK_SECRET,
  * DATABASE_URL, WEB_ORIGIN, E2E_REPORT_PATH (optional JSON report path), MATRIX_BOT_USER_ID
  * (default @monibot:localhost), MATRIX_AS_TOKEN and MATRIX_HOMESERVER_URL (default
- * http://127.0.0.1:8008).
+ * http://127.0.0.1:8008), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
  *
- * Ollama and LiveKit may be offline: the endpoints that need them must then fail with
- * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path.
+ * Ollama and LiveKit may be offline: the API endpoints that need them must then fail with
+ * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call token checks do
+ * need LiveKit, where lk-jwt-service creates the room.
  */
-import { createDb, tutoringSessions, users } from '@monibot/db'
+import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
+import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import { eq } from 'drizzle-orm'
 
@@ -28,6 +30,7 @@ const agentSecret = required('AGENT_SECRET')
 const matrixSecret = required('MATRIX_WEBHOOK_SECRET')
 const botUserId = process.env.MATRIX_BOT_USER_ID ?? '@monibot:localhost'
 const webOrigin = required('WEB_ORIGIN')
+const signUpCode = process.env.AUTH_SIGN_UP_CODE || undefined
 const db = createDb(required('DATABASE_URL'), { max: 1 })
 
 interface CheckResult {
@@ -105,6 +108,7 @@ async function signUp(role: 'student' | 'researcher') {
   const email = `e2e-${role}-${crypto.randomUUID()}@monibot.test`
   const { response, status, text } = await call('/api/auth/sign-up/email', {
     body: { email, password: 'e2e-password-123', name: `E2E ${role}` },
+    headers: signUpCode ? { [SIGN_UP_CODE_HEADER]: signUpCode } : {},
   })
   assert(status === 200, `sign-up returned ${status}: ${text}`)
   const cookie = response.headers
@@ -145,6 +149,22 @@ await check('protected route without a session returns 401 UNAUTHORIZED', async 
   expectEnvelopeError(json, 'UNAUTHORIZED')
   return status
 })
+
+if (signUpCode) {
+  await check('sign-up without the invitation code is refused (403)', async () => {
+    const { status, json } = await call('/api/auth/sign-up/email', {
+      body: {
+        email: `e2e-uninvited-${crypto.randomUUID()}@monibot.test`,
+        password: 'e2e-password-123',
+        name: 'E2E uninvited',
+      },
+      headers: { [SIGN_UP_CODE_HEADER]: 'not-the-invitation-code' },
+    })
+    assert(status === 403, `status ${status}`)
+    assert((json as { code?: unknown })?.code === SIGN_UP_CODE_INVALID, 'error code')
+    return status
+  })
+}
 
 await check('Better Auth sign-up issues sessions for a student and a researcher', async () => {
   student = await signUp('student')
@@ -208,12 +228,44 @@ await check('researcher creates sessions with explicit experimental flags', asyn
   return audio.status
 })
 
-await check('student lists sessions', async () => {
-  const { status, json } = await call('/api/sessions', { cookie: student })
+await check('student lists the open sessions', async () => {
+  const { status, json } = await call('/api/sessions/open', { cookie: student })
   assert(status === 200, `status ${status}`)
   const ids = dataOf<{ id: string }[]>(json).map((s) => s.id)
   assert(ids.includes(ragSessionId) && ids.includes(audioOnlySessionId), 'created sessions listed')
   return status
+})
+
+await check('a student never receives the condition of a session, only its call data', async () => {
+  const full = await call('/api/sessions', { cookie: student })
+  assert(full.status === 403, `full list: ${full.status}`)
+  const detail = await call(`/api/sessions/${ragSessionId}`, { cookie: student })
+  assert(detail.status === 401, `full session: ${detail.status}`)
+
+  const open = await call('/api/sessions/open', { cookie: student })
+  const listed = dataOf<{ id: string }[]>(open.json).find(({ id }) => id === ragSessionId)
+  const summary = await call(`/api/sessions/${ragSessionId}/summary`, { cookie: student })
+  assert(summary.status === 200, `summary: ${summary.status}`)
+  for (const session of [listed, dataOf<object>(summary.json)]) {
+    const fields = Object.keys(session ?? {}).sort()
+    assert(fields.join() === 'callClient,id,status,title', `fields: ${fields}`)
+  }
+  return detail.status
+})
+
+await check('the questionnaire says whether to rate the avatar, and nothing else', async () => {
+  for (const [sessionId, avatarRated] of [
+    [ragSessionId, true],
+    [audioOnlySessionId, false],
+  ] as const) {
+    const { status, json } = await call(`/api/evaluations/questionnaire/${sessionId}`, {
+      cookie: student,
+    })
+    assert(status === 200, `status ${status}`)
+    const received = JSON.stringify(dataOf(json))
+    assert(received === JSON.stringify({ avatarRated }), received)
+  }
+  return 200
 })
 
 await check('agent reads session flags with x-agent-secret', async () => {
@@ -243,10 +295,43 @@ await check('missing session returns 404 NOT_FOUND', async () => {
   return status
 })
 
+const inferenceConfig = {
+  codeVersion: 'abc1234',
+  agentsVersion: '1.9.3',
+  promptVersion: 'e2e',
+  llmProvider: 'ollama',
+  temperature: 0.4,
+  reasoningEffort: null,
+  preemptiveGeneration: false,
+  sttModel: 'whisper-e2e',
+  sttLanguage: 'pt',
+  ttsModel: 'piper-e2e',
+  retrievalTopK: 4,
+  retrievalMinScore: 0.35,
+}
+
+await check('a session keeps the configuration its first agent answered with', async () => {
+  const report = (body: object, secret = agentSecret) =>
+    call(`/api/sessions/${ragSessionId}/inference-config`, {
+      headers: { 'x-agent-secret': secret },
+      body,
+    })
+  const wrongSecret = await report(inferenceConfig, 'wrong-secret')
+  assert(wrongSecret.status === 401, `wrong secret: ${wrongSecret.status}`)
+  const responses = [await report(inferenceConfig), await report(inferenceConfig)]
+  const statuses = responses.map(({ status }) => status).join()
+  assert(statuses === '200,200', `same configuration twice: ${statuses}`)
+  const changed = await report({ ...inferenceConfig, sttModel: 'whisper-other' })
+  assert(changed.status === 409, `another configuration: ${changed.status}`)
+  return 409
+})
+
 const turn = (sessionId: string, ragLatencyMs: number) => ({
+  turnId: crypto.randomUUID(),
   sessionId,
   studentTranscript: 'Como funciona um laço for?',
   agentResponse: 'O que você acha que acontece a cada repetição?',
+  answerEnding: 'complete',
   retrievedChunks: [],
   sttLatencyMs: 310,
   ragLatencyMs,
@@ -292,6 +377,7 @@ await check('telemetry enforces ragLatencyMs = 0 when RAG is disabled (422)', as
 })
 
 const discardedTurn = {
+  turnId: crypto.randomUUID(),
   reason: 'end_of_speech_unknown',
   studentTranscript: 'E o while?',
   agentResponse: null,
@@ -319,16 +405,58 @@ await check(
   }
 )
 
+await check('a resent turn is recorded once, even while the first request is running', async () => {
+  const post = (path: string, body: object) =>
+    call(`/api/telemetry/${path}`, { headers: { 'x-agent-secret': agentSecret }, body })
+  const resent = turn(ragSessionId, 50)
+  for (const [path, body] of [
+    ['logs', resent],
+    ['discarded-turns', { ...discardedTurn, sessionId: ragSessionId }],
+  ] as const) {
+    const responses = await Promise.all([post(path, body), post(path, body)])
+    responses.push(await post(path, body))
+    const statuses = responses.map(({ status }) => status)
+    assert(
+      statuses.every((status) => status === 201),
+      `${path}: ${statuses}`
+    )
+    const ids = new Set(responses.map(({ json }) => dataOf<{ id: string }>(json).id))
+    assert(ids.size === 1, `${path}: ${ids.size} rows for one turn`)
+  }
+
+  const { status } = await post('logs', { ...resent, turnId: undefined })
+  assert(status === 400, `without turnId: ${status}`)
+
+  const rows = await db
+    .select({ id: interactionLogs.id })
+    .from(interactionLogs)
+    .where(eq(interactionLogs.turnId, resent.turnId))
+  assert(rows.length === 1, `${rows.length} rows in the database`)
+  return 201
+})
+
+const evaluationAnswers = {
+  susAnswers: [4, 2, 4, 2, 4, 2, 4, 2, 4, 2],
+  tamPerceivedUsefulnessAnswers: [5, 4, 5, 4],
+  tamPerceivedEaseOfUseAnswers: [3, 4, 5, 4],
+}
+const evaluate = (body: object) => call('/api/evaluations', { cookie: student, body })
+
+await check('an evaluation with a missing answer is refused, not stored with a gap', async () => {
+  const complete = { ...evaluationAnswers, sessionId: ragSessionId, avatarNaturalnessScore: 4 }
+  const shortTam = await evaluate({ ...complete, tamPerceivedEaseOfUseAnswers: [3, 4, 5] })
+  assert(shortTam.status === 400, `TAM with 3 of 4 answers: ${shortTam.status}`)
+  const noAvatarScore = await evaluate({ ...complete, avatarNaturalnessScore: undefined })
+  assert(noAvatarScore.status === 422, `avatar session without score: ${noAvatarScore.status}`)
+  expectEnvelopeError(noAvatarScore.json, 'VALIDATION_ERROR')
+  return 422
+})
+
 await check('student submits SUS/TAM evaluation and gets the official SUS score', async () => {
-  const { status, json, text } = await call('/api/evaluations', {
-    cookie: student,
-    body: {
-      sessionId: ragSessionId,
-      susAnswers: [4, 2, 4, 2, 4, 2, 4, 2, 4, 2],
-      tamPerceivedUsefulnessAnswers: [5, 4],
-      tamPerceivedEaseOfUseAnswers: [3, 4, 5],
-      avatarNaturalnessScore: 4,
-    },
+  const { status, json, text } = await evaluate({
+    ...evaluationAnswers,
+    sessionId: ragSessionId,
+    avatarNaturalnessScore: 4,
   })
   assert(status === 201, `status ${status}: ${text}`)
   const evaluation = dataOf<{ susCalculatedScore: number; tamPerceivedUsefulness: number }>(json)
@@ -337,15 +465,19 @@ await check('student submits SUS/TAM evaluation and gets the official SUS score'
   return status
 })
 
+await check('evaluations sent at the same time are recorded once', async () => {
+  const body = { ...evaluationAnswers, sessionId: audioOnlySessionId }
+  const responses = await Promise.all(Array.from({ length: 5 }, () => evaluate(body)))
+  const statuses = responses.map(({ status }) => status).sort()
+  assert(statuses.join() === '201,409,409,409,409', statuses.join())
+  return 201
+})
+
 await check('duplicate evaluation by the same student returns 409 CONFLICT', async () => {
-  const { status, json } = await call('/api/evaluations', {
-    cookie: student,
-    body: {
-      sessionId: ragSessionId,
-      susAnswers: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
-      tamPerceivedUsefulnessAnswers: [3],
-      tamPerceivedEaseOfUseAnswers: [3],
-    },
+  const { status, json } = await evaluate({
+    ...evaluationAnswers,
+    sessionId: ragSessionId,
+    avatarNaturalnessScore: 2,
   })
   assert(status === 409, `status ${status}`)
   expectEnvelopeError(json, 'CONFLICT')
@@ -353,15 +485,10 @@ await check('duplicate evaluation by the same student returns 409 CONFLICT', asy
 })
 
 await check('avatar score on an audio-only session returns 422', async () => {
-  const { status, json } = await call('/api/evaluations', {
-    cookie: student,
-    body: {
-      sessionId: audioOnlySessionId,
-      susAnswers: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
-      tamPerceivedUsefulnessAnswers: [3],
-      tamPerceivedEaseOfUseAnswers: [3],
-      avatarNaturalnessScore: 5,
-    },
+  const { status, json } = await evaluate({
+    ...evaluationAnswers,
+    sessionId: audioOnlySessionId,
+    avatarNaturalnessScore: 5,
   })
   assert(status === 422, `status ${status}`)
   expectEnvelopeError(json, 'VALIDATION_ERROR')
@@ -422,6 +549,40 @@ await check(
   }
 )
 
+await check('each TAM answer is exported, in questionnaire order', async () => {
+  const { status, json } = await call('/api/evaluations/export?dataset=evaluations&format=json', {
+    cookie: researcher,
+  })
+  const row = dataOf<Record<string, unknown>[]>(json).find(
+    (item) => item.sessionId === ragSessionId
+  )
+  const answers = [1, 2, 3, 4].flatMap((item) => [
+    row?.[`tamUsefulness${item}`],
+    row?.[`tamEaseOfUse${item}`],
+  ])
+  assert(answers.join() === '5,3,4,4,5,5,4,4', answers.join())
+  return status
+})
+
+await check('every export carries the configuration, empty where none was recorded', async () => {
+  for (const dataset of ['evaluations', 'interactions', 'discarded-turns']) {
+    const { json } = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+      cookie: researcher,
+    })
+    const rows = dataOf<Record<string, unknown>[]>(json)
+    const recorded = rows.find((row) => row.sessionId === ragSessionId)
+    assert(recorded?.sttModel === 'whisper-e2e', `${dataset}: STT ${recorded?.sttModel}`)
+    assert(recorded.embeddingModel, `${dataset}: no embedding model`)
+    const unknown = rows.find((row) => row.sessionId === audioOnlySessionId)
+    assert(!unknown || unknown.sttModel === null, `${dataset}: STT ${unknown?.sttModel}`)
+    const csv = await call(`/api/evaluations/export?dataset=${dataset}&format=csv`, {
+      cookie: researcher,
+    })
+    assert(csv.text.split('\n')[0]?.includes(',promptVersion,'), `${dataset}: CSV header`)
+  }
+  return 200
+})
+
 await check('export returns CSV evaluations and JSON interactions', async () => {
   const csv = await call('/api/evaluations/export?dataset=evaluations&format=csv', {
     cookie: researcher,
@@ -458,7 +619,7 @@ const memberEvent = (roomId: string) => ({
     call_id: '',
     device_id: 'DEVICE',
     focus_active: { type: 'livekit', focus_selection: 'oldest_membership' },
-    foci_preferred: [{ type: 'livekit', livekit_service_url: 'https://lk-jwt.monibot.test' }],
+    foci_preferred: [{ type: 'livekit', url: 'wss://sfu.monibot.test' }],
   },
 })
 
@@ -559,12 +720,16 @@ await check(
       .returning()
     assert(row, 'legacy row inserted')
     legacySessionId = row.id
-    const read = await call(`/api/sessions/${legacySessionId}`, { cookie: researcher })
+    const read = await call(`/api/sessions/${legacySessionId}`, {
+      headers: { 'x-agent-secret': agentSecret },
+    })
     assert(read.status === 200, `status ${read.status}`)
     assert(
       dataOf<{ callClient: string }>(read.json).callClient === 'livekit_web',
       'call client kept'
     )
+    const open = await call('/api/sessions/open', { cookie: student })
+    assert(open.status === 200 && !open.text.includes(legacySessionId), 'listed as joinable')
     const credentials = await call(`/api/sessions/${legacySessionId}/matrix-credentials`, {
       cookie: student,
       method: 'POST',
@@ -604,7 +769,7 @@ await check(
 )
 
 await check(
-  'matrix webhook dispatches the agent into the call’s LiveKit room (or 503 if LiveKit is down)',
+  'matrix webhook accepts a membership without focus_active and does not trust livekit_alias',
   async () => {
     const event = memberEvent(matrixRoomId)
     const { status, json } = await call('/api/sessions/matrix-webhook', {
@@ -613,15 +778,30 @@ await check(
         ...event,
         content: {
           ...event.content,
+          focus_active: undefined,
           foci_preferred: [
-            {
-              type: 'livekit',
-              livekit_service_url: 'https://lk-jwt.monibot.test',
-              livekit_alias: `e2e-call-${crypto.randomUUID().slice(0, 8)}`,
-            },
+            { type: 'livekit', url: 'wss://sfu.monibot.test', livekit_alias: matrixRoomId },
           ],
         },
       },
+    })
+    if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
+    else {
+      const result = dataOf<{ action: string; reason?: string }>(json)
+      assert(result.action === 'ignored', `action ${result.action}`)
+      assert(result.reason === 'Call member is not connected to LiveKit', `reason ${result.reason}`)
+    }
+    return status
+  }
+)
+
+await check(
+  'matrix webhook dispatches the agent for a member without identity (or 503 if LiveKit is down)',
+  async () => {
+    const event = memberEvent(matrixRoomId)
+    const { status, json } = await call('/api/sessions/matrix-webhook', {
+      headers: { authorization: `Bearer ${matrixSecret}` },
+      body: { ...event, content: { ...event.content, device_id: undefined } },
     })
     if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
     else assert(dataOf<{ action: string }>(json).action === 'dispatched', 'action dispatched')
@@ -671,6 +851,7 @@ let callSessionId = ''
 let callRoomId = ''
 let callKey = ''
 let issuedAccessToken = ''
+let callMember = { userId: '', deviceId: '' }
 
 /** Room state as the appservice bot, to check what the API created. */
 async function botRoomState(roomId: string) {
@@ -747,6 +928,7 @@ await check('a student gets a working Matrix login for the call room, never cach
   const credentials = dataOf<{
     userId: string
     accessToken: string
+    deviceId: string
     roomId: string
     callPassword: string
   }>(json)
@@ -755,7 +937,115 @@ await check('a student gets a working Matrix login for the call room, never cach
   assert(credentials.callPassword === callKey, 'student and agent share the call key')
   assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
   issuedAccessToken = credentials.accessToken
+  callMember = { userId: credentials.userId, deviceId: credentials.deviceId }
   return status
+})
+
+interface Participant {
+  sessionId: string
+  userId: string | null
+  name: string | null
+  joinedAt: string
+}
+
+await check('whoever joins the call is recorded once, at the time they first joined', async () => {
+  const join = (joinedAt: number) => {
+    const event = memberEvent(matrixRoomId)
+    // No device: a member that cannot be looked up in LiveKit counts as connected.
+    return call('/api/sessions/matrix-webhook', {
+      headers: { authorization: `Bearer ${matrixSecret}` },
+      body: {
+        ...event,
+        sender: callMember.userId,
+        origin_server_ts: joinedAt,
+        content: { ...event.content, device_id: undefined },
+      },
+    })
+  }
+  const firstJoin = Date.now() - 60_000
+  await join(firstJoin)
+  await join(Date.now())
+
+  const { status, json } = await call('/api/sessions/participants', { cookie: researcher })
+  assert(status === 200, `status ${status}`)
+  const participants = dataOf<Participant[]>(json)
+  const joined = participants.filter((row) => row.sessionId === ragSessionId)
+  assert(joined.length === 1, `${joined.length} participants for one student`)
+  assert(joined[0]?.name === 'E2E student', `name ${joined[0]?.name}`)
+  assert(Date.parse(joined[0].joinedAt) === firstJoin, `joined at ${joined[0].joinedAt}`)
+  assert(
+    !participants.some((row) => row.sessionId === callSessionId),
+    'asking for credentials is not joining the call'
+  )
+
+  const read = async (dataset: string) => {
+    const response = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+      cookie: researcher,
+    })
+    return dataOf<Record<string, unknown>[]>(response.json).find(
+      (row) => row.sessionId === ragSessionId
+    )
+  }
+  const [exported, evaluation] = [await read('participants'), await read('evaluations')]
+  assert(exported?.userId && exported.userId === evaluation?.userId, 'same student in both exports')
+  assert(!JSON.stringify(exported).includes('E2E student'), 'the export carries the name')
+  return status
+})
+
+await check('students cannot see who took part in the sessions (403)', async () => {
+  const { status, json } = await call('/api/sessions/participants', { cookie: student })
+  assert(status === 403, `status ${status}`)
+  expectEnvelopeError(json, 'FORBIDDEN')
+  return status
+})
+
+/** The student's own Matrix API call, as Element Call makes it. */
+function asStudent(path: string, body: unknown) {
+  return fetch(new URL(path, homeserverUrl), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${issuedAccessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+/** The SFU address Synapse advertises, which token requests must repeat. */
+async function advertisedLivekitUrl() {
+  const response = await fetch(new URL('/_matrix/client/v1/rtc/transports', homeserverUrl), {
+    headers: { authorization: `Bearer ${issuedAccessToken}` },
+  })
+  assert(response.status === 200, `transports status ${response.status}`)
+  const { transports } = (await response.json()) as {
+    transports: { type: string; url?: string }[]
+  }
+  const url = transports.find((transport) => transport.type === 'm.livekit')?.url
+  assert(url, 'Synapse advertises an m.livekit transport')
+  return url
+}
+
+/** Asks Synapse for a LiveKit token, a request it forwards to lk-jwt-service. */
+function homeserverCallToken(roomId: string, livekitUrl: string) {
+  return asStudent('/_matrix/client/v1/rtc/livekit/get_token', {
+    server_name: botUserId.slice(botUserId.indexOf(':') + 1),
+    url: livekitUrl,
+    room_id: roomId,
+    slot_id: 'm.call#ROOM',
+    member_id: `${callMember.userId}:${callMember.deviceId}`,
+  })
+}
+
+await check('only members of the call room get a LiveKit token', async () => {
+  const url = await advertisedLivekitUrl()
+  const member = await homeserverCallToken(callRoomId, url)
+  assert(member.status === 200, `member: status ${member.status}`)
+
+  const { json } = await call(`/api/sessions/${audioOnlySessionId}`, {
+    headers: { 'x-agent-secret': agentSecret },
+  })
+  const otherRoomId = dataOf<{ matrixRoomId: string }>(json).matrixRoomId
+  assert(otherRoomId && otherRoomId !== callRoomId, 'another session with its own room')
+  const outsider = await homeserverCallToken(otherRoomId, url)
+  assert(outsider.status === 403, `outsider: status ${outsider.status}`)
+  return outsider.status
 })
 
 await check('ending a session closes the call room the API created', async () => {

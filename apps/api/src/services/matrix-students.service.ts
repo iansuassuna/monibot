@@ -3,13 +3,15 @@ import type { MatrixCallCredentials } from '@monibot/types'
 import { env } from '../env'
 import { HttpError } from '../lib/http-error'
 import {
+  agentLivekitIdentity,
+  callFocusFromRoomState,
   roomCreatedBy,
   sessionDeviceId,
   sessionDeviceName,
   studentMatrixLocalpart,
+  studentMatrixUserId,
 } from '../lib/matrix-rtc'
 import { ensureAgentDispatched } from './livekit.service'
-import { AGENT_IDENTITY } from './matrix.service'
 import {
   ensureDisplayName,
   getRoomState,
@@ -46,13 +48,13 @@ export async function issueCallCredentials(
     throw new HttpError(409, 'CONFLICT', 'Tutoring session has no Matrix call room')
   }
   const roomId = row.matrixRoomId
-  if (!roomCreatedBy(await getRoomState(roomId), env.MATRIX_BOT_USER_ID)) {
+  const roomState = await getRoomState(roomId)
+  if (!roomCreatedBy(roomState, env.MATRIX_BOT_USER_ID)) {
     throw new HttpError(409, 'CONFLICT', 'The call room was linked, not created by MoniBot')
   }
 
   const localpart = studentMatrixLocalpart(participant.id)
-  const server = env.MATRIX_BOT_USER_ID.slice(env.MATRIX_BOT_USER_ID.indexOf(':') + 1)
-  const userId = `@${localpart}:${server}`
+  const userId = studentMatrixUserId(participant.id, env.MATRIX_BOT_USER_ID)
   await registerAppserviceUser(localpart)
   await ensureDisplayName(participant.name, userId)
   await inviteToRoom(roomId, userId)
@@ -65,10 +67,12 @@ export async function issueCallCredentials(
   if (!sharedKey) throw new HttpError(409, 'CONFLICT', 'Tutoring session has no call key')
   // A rejoin from the same device republishes an identical membership, which Synapse drops: no
   // event, no dispatch. The student is about to join, so make sure the agent will be there.
-  if (hasAdoptedCallRoom(row)) {
+  // That membership is still in the room state.
+  const wasInCall = callFocusFromRoomState(roomState, env.MATRIX_BOT_USER_ID) !== undefined
+  if (wasInCall && hasAdoptedCallRoom(row)) {
     await ensureAgentDispatched(row.livekitRoomName, {
       sessionId,
-      participantIdentity: AGENT_IDENTITY,
+      participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
     }).catch((error: unknown) =>
       logger.warn('Could not ensure the agent before the student joins', { sessionId, error })
     )

@@ -47,6 +47,29 @@ export const tutoringSessionSchema = z.object({
 })
 export type TutoringSession = z.infer<typeof tutoringSessionSchema>
 
+/**
+ * What a student's page knows about a session. Never the experimental condition: sessions are open
+ * to every student, who could otherwise choose one by it.
+ */
+export const studentSessionSchema = tutoringSessionSchema.pick({
+  id: true,
+  title: true,
+  status: true,
+  callClient: true,
+})
+export type StudentSession = z.infer<typeof studentSessionSchema>
+
+/** Researchers only: someone who joined a session's call. */
+export const sessionParticipantSchema = z.object({
+  sessionId: uuidSchema,
+  /** Null, like `name`, once the account is deleted. */
+  userId: z.string().nullable(),
+  name: z.string().nullable(),
+  /** When they first joined; joining again does not change it. */
+  joinedAt: isoDateTimeSchema,
+})
+export type SessionParticipant = z.infer<typeof sessionParticipantSchema>
+
 /** Agent-only: the session's Element Call E2EE key, or null once the session has ended. */
 export const agentE2eeKeySchema = z.object({ sharedKey: z.string().min(1).nullable() })
 export type AgentE2eeKey = z.infer<typeof agentE2eeKeySchema>
@@ -56,11 +79,16 @@ export const listTutoringSessionsQuerySchema = z.object({
 })
 export type ListTutoringSessionsQuery = z.infer<typeof listTutoringSessionsQuerySchema>
 
-/** MSC4195 LiveKit focus advertised in a MatrixRTC membership. */
+/** `m.livekit` is the stable name (MSC4195); Element Call still writes `livekit` in state events. */
+export const LIVEKIT_FOCUS_TYPES = ['livekit', 'm.livekit'] as const
+
+/**
+ * LiveKit focus advertised in a MatrixRTC membership (MSC4195): `url` is the SFU's address, for
+ * which members ask their homeserver for a token.
+ */
 export const livekitFocusSchema = z.looseObject({
-  type: z.literal('livekit'),
-  livekit_service_url: z.string(),
-  livekit_alias: z.string().optional(),
+  type: z.enum(LIVEKIT_FOCUS_TYPES),
+  url: z.string().min(1),
 })
 export type LivekitFocus = z.infer<typeof livekitFocusSchema>
 
@@ -89,7 +117,7 @@ export const matrixCallMemberEventSchema = z.object({
     application: z.string().optional(),
     call_id: z.string().optional(),
     device_id: z.string().optional(),
-    /** LiveKit participant identity the member connects with (Element Call, `multi_sfu`). */
+    /** Id of this membership; the member's LiveKit identity is a hash of it. */
     membershipID: z.string().optional(),
     focus_active: z.looseObject({ type: z.string() }).optional(),
     foci_preferred: z

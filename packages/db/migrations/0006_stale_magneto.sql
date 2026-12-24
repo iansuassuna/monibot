@@ -1,0 +1,1 @@
+ALTER TYPE "public"."turn_discard_reason" ADD VALUE 'student_left' BEFORE 'session_ended';

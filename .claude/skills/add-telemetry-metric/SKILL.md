@@ -31,7 +31,7 @@ Confirm the definition with the user if it is ambiguous.
 
 ## 3. Instrumentation — `apps/agent-worker`
 
-- Mark start/end on the turn's `TurnTimer` with `performance.now()`.
+- Measure it in `TurnTracker` (`src/turn-tracker.ts`), which assembles each turn, and cover it in `turn-tracker.test.ts`.
 - Include it in the telemetry POST.
 
 ## 4. Ingestion & analytics — `apps/api`

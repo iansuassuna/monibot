@@ -34,11 +34,6 @@ call.{$DOMAIN} {
 	reverse_proxy 127.0.0.1:8090
 }
 
-rtc.{$DOMAIN} {
-	import certificate
-	reverse_proxy 127.0.0.1:8080
-}
-
 # The site, through the SSH tunnel from the researcher's machine: 502 while it is down.
 monibot.{$DOMAIN} {
 	import certificate

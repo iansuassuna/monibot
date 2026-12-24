@@ -1,0 +1,1 @@
+ALTER TABLE "tutoring_sessions" ADD COLUMN "inference_config" jsonb;

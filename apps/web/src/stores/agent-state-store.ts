@@ -37,12 +37,17 @@ export const useAgentStateStore = create<AgentStateStore>()(
           const transcript = [...current.transcript]
           const turnId = event.turnId ?? String(event.at)
           if (event.studentTranscript) {
-            transcript.push({
-              id: `${turnId}-student`,
+            const id = `${turnId}-student`
+            const entry = {
+              id,
               role: 'student',
               text: event.studentTranscript,
               at: event.at,
-            })
+            } as const
+            // A question the student went on with comes again, complete, under the same turn.
+            const partial = transcript.findIndex((shown) => shown.id === id)
+            if (partial === -1) transcript.push(entry)
+            else transcript[partial] = entry
           }
           if (event.agentResponse) {
             transcript.push({

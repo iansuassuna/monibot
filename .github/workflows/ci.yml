@@ -76,14 +76,15 @@ jobs:
       # The same containers as everywhere else; every session needs its Matrix room. Ollama is not
       # here: the suite asserts that the endpoints needing it fail with 503 UPSTREAM_UNAVAILABLE.
       # The voice suite needs the models and stays local.
-      - name: Start Synapse and LiveKit
+      - name: Start Synapse, LiveKit and lk-jwt-service
         run: |
-          docker compose -f docker/docker-compose.yml --env-file .env up -d synapse livekit
+          docker compose -f docker/docker-compose.yml --env-file .env up -d synapse livekit lk-jwt-service
           for _ in $(seq 1 60); do
-            curl -fsS -o /dev/null http://127.0.0.1:8008/_matrix/client/versions && exit 0
+            curl -fsS -o /dev/null http://127.0.0.1:8008/_matrix/client/versions \
+              && curl -fsS -o /dev/null http://127.0.0.1:8080/healthz && exit 0
             sleep 1
           done
-          docker compose -f docker/docker-compose.yml --env-file .env logs synapse
+          docker compose -f docker/docker-compose.yml --env-file .env logs synapse lk-jwt-service
           exit 1
       - name: HTTP suite
         env:

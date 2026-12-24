@@ -1,12 +1,25 @@
-import { agentDispatchMetadataSchema } from '@monibot/types'
+import { type AgentDispatchMetadata, agentDispatchMetadataSchema } from '@monibot/types'
 
-/** Session a LiveKit agent dispatch belongs to, read from the metadata the API attached to it. */
-export function dispatchSessionId(metadata: string): string | undefined {
+function parseDispatchMetadata(metadata: string): AgentDispatchMetadata | undefined {
   try {
-    return agentDispatchMetadataSchema.safeParse(JSON.parse(metadata)).data?.sessionId
+    return agentDispatchMetadataSchema.safeParse(JSON.parse(metadata)).data
   } catch {
     return undefined
   }
+}
+
+/** Session a LiveKit agent dispatch belongs to, read from the metadata the API attached to it. */
+export function dispatchSessionId(metadata: string): string | undefined {
+  return parseDispatchMetadata(metadata)?.sessionId
+}
+
+/** Whether a dispatch brings in the wanted agent: same session, under the same LiveKit identity. */
+export function isSameDispatch(metadata: string, wanted: AgentDispatchMetadata): boolean {
+  const existing = parseDispatchMetadata(metadata)
+  return (
+    existing?.sessionId === wanted.sessionId &&
+    existing.participantIdentity === wanted.participantIdentity
+  )
 }
 
 /** Time a worker gets between a dispatch and its agent showing up in the room. */

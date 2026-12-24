@@ -6,22 +6,18 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useSessions } from '@/hooks/queries/sessions'
+import { useOpenSessions } from '@/hooks/queries/sessions'
 import { describeError } from '@/lib/errors'
 import { SessionStatusBadge } from './session-badges'
 
-/** Open sessions a student can join; the experimental condition is deliberately not shown. */
+/** Open sessions a student can join. The API does not send their experimental condition. */
 export function StudentSessionList() {
-  const sessions = useSessions()
+  const sessions = useOpenSessions()
 
   if (sessions.isPending) return <Skeleton className="h-40 w-full" />
   if (sessions.error) return <Alert variant="destructive">{describeError(sessions.error)}</Alert>
 
-  // Sessions from before every one had an Element Call call can no longer be joined.
-  const open = sessions.data.filter(
-    (session) => session.status !== 'ended' && session.callClient === 'element_call'
-  )
-  if (open.length === 0) {
+  if (sessions.data.length === 0) {
     return (
       <p className="rounded-xl border border-dashed py-12 text-center text-muted-foreground text-sm">
         Nenhuma monitoria disponível agora. Volte no horário combinado com a turma.
@@ -31,7 +27,7 @@ export function StudentSessionList() {
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {open.map((session) => (
+      {sessions.data.map((session) => (
         <Card key={session.id}>
           <CardHeader>
             <div className="flex items-start justify-between gap-2">

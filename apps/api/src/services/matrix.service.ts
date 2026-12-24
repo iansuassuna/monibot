@@ -5,7 +5,7 @@ import {
   AGENT_PRESENCE_HEARTBEAT_MS,
   type AgentPresenceResult,
   type AgentPresenceState,
-  livekitFocusSchema,
+  LIVEKIT_FOCUS_TYPES,
   type MatrixCallMemberEvent,
   type MatrixWebhookResult,
 } from '@monibot/types'
@@ -18,6 +18,7 @@ import {
   agentMembershipStateKey,
   callFocusFromRoomState,
   isReplayedMembership,
+  livekitFocusOf,
   livekitIdentityOf,
   pendingMembershipLeaves,
   pollUntil,
@@ -32,6 +33,7 @@ import {
   putState,
   updateDelayedEvent,
 } from './matrix-client.service'
+import { recordParticipant } from './session-participants.service'
 import { findSessionsByMatrixRoom, getSessionRow, markSessionActive } from './sessions.service'
 
 const logger = createLogger('MatrixService')
@@ -56,13 +58,12 @@ const PARTICIPANT_ROOM_POLL_MS = 250
  * MSC4143: a membership whose content advertises a LiveKit focus (MSC4195) means the sender
  * joined the call; empty content means they left.
  */
-function readMembership(event: MatrixCallMemberEvent) {
-  const { content } = event
-  const livekitFocus = (content.foci_preferred ?? [])
-    .map((focus) => livekitFocusSchema.safeParse(focus))
-    .find((result) => result.success)?.data
-  const joined = livekitFocus !== undefined || content.focus_active?.type === 'livekit'
-  return { joined, livekitAlias: livekitFocus?.livekit_alias }
+function hasJoinedCall({ content }: MatrixCallMemberEvent): boolean {
+  const activeType = content.focus_active?.type
+  return (
+    livekitFocusOf(content.foci_preferred) !== undefined ||
+    LIVEKIT_FOCUS_TYPES.some((type) => type === activeType)
+  )
 }
 
 type CallRoom =
@@ -71,16 +72,12 @@ type CallRoom =
   | { kind: 'not_connected' }
 
 /**
- * LiveKit room the member's call runs in: the focus alias when the client sends one (older
- * Element Call), else the room where the member's participant is connected (lk-jwt-service names
- * it itself). A replayed membership gets a single lookup: its member has long since connected, or
- * has left.
+ * LiveKit room the member's call runs in: the one where their participant is connected, as
+ * lk-jwt-service names it. A focus may carry a `livekit_alias`, but Element Call fills it with the
+ * Matrix room id, which is not that name. A replayed membership gets a single lookup: its member
+ * has long since connected, or has left.
  */
-async function resolveCallRoom(
-  event: MatrixCallMemberEvent,
-  livekitAlias: string | undefined
-): Promise<CallRoom> {
-  if (livekitAlias) return { kind: 'found', roomName: livekitAlias }
+async function resolveCallRoom(event: MatrixCallMemberEvent): Promise<CallRoom> {
   const identity = livekitIdentityOf(event)
   if (!identity) return { kind: 'unknown' }
   const replayed = isReplayedMembership(event.origin_server_ts, Date.now())
@@ -94,12 +91,6 @@ async function resolveCallRoom(
 }
 
 /**
- * LiveKit identity the agent joins every call with: the one its MatrixRTC membership announces.
- * With any other, Element Call would hide it.
- */
-export const AGENT_IDENTITY = agentLivekitIdentity(env.MATRIX_BOT_USER_ID)
-
-/**
  * Reacts to a MatrixRTC call membership by dispatching MoniBot into the LiveKit room of the
  * newest non-ended tutoring session of that Matrix room.
  */
@@ -110,25 +101,31 @@ export async function handleCallMemberEvent(
   if (event.sender === env.MATRIX_BOT_USER_ID) {
     return { action: 'ignored', sessionId: null, reason: 'Own MatrixRTC membership' }
   }
-  const { joined, livekitAlias } = readMembership(event)
   const sessions = await findSessionsByMatrixRoom(event.room_id)
   const session = sessions.find((row) => row.status !== 'ended')
 
   if (!session) {
     return { action: 'ignored', sessionId: null, reason: 'No open tutoring session for this room' }
   }
-  if (!joined) return { action: 'member_left', sessionId: session.id }
+  if (!hasJoinedCall(event)) return { action: 'member_left', sessionId: session.id }
 
   // The agent must join the participants' room, not the one minted at session creation. A member
   // without a LiveKit identity (older clients) falls back to the session's own room; one with an
   // identity but no connection has left, so dispatching would only open an empty room.
-  const callRoom = await resolveCallRoom(event, livekitAlias)
+  const callRoom = await resolveCallRoom(event)
   if (callRoom.kind === 'not_connected') {
     return {
       action: 'ignored',
       sessionId: session.id,
       reason: 'Call member is not connected to LiveKit',
     }
+  }
+  // The student is in the call either way: a failure here must not leave them without the agent.
+  try {
+    const recorded = await recordParticipant(session.id, event)
+    if (!recorded) logger.warn('Call member has no web account', { sessionId: session.id })
+  } catch (error) {
+    logger.error('Could not record who joined the call', { sessionId: session.id, error })
   }
   let target = session
   if (callRoom.kind === 'found' && callRoom.roomName !== session.livekitRoomName) {
@@ -143,7 +140,7 @@ export async function handleCallMemberEvent(
   const active = await markSessionActive(target)
   await ensureAgentDispatched(active.livekitRoomName, {
     sessionId: active.id,
-    participantIdentity: AGENT_IDENTITY,
+    participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
   })
   logger.info('Agent dispatched from MatrixRTC membership', {
     sessionId: active.id,

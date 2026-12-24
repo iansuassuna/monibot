@@ -12,21 +12,33 @@ import {
 import * as openai from '@livekit/agents-plugin-openai'
 import * as silero from '@livekit/agents-plugin-silero'
 import { createLogger } from '@monibot/logger'
-import { AGENT_DISPLAY_NAME, type AgentSource, agentDispatchMetadataSchema } from '@monibot/types'
+import {
+  AGENT_DISPLAY_NAME,
+  type AgentSource,
+  agentDispatchMetadataSchema,
+  type WorkerInferenceConfig,
+} from '@monibot/types'
+import { APIUserAbortError } from 'openai'
 import { AgentStatePublisher } from './agent-state-publisher'
+import { AnswerPause } from './answer-pause'
 import {
   fetchE2eeKey,
   fetchSession,
   sendAgentEvent,
   sendDiscardedTurn,
+  sendInferenceConfig,
   sendInteractionLog,
 } from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
 import { env, hostedLlm } from './env'
+import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
 import { startMatrixPresence } from './matrix-presence'
+import { QuestionStream } from './question-stream'
 import { redactSdkTranscripts } from './sdk-log-redaction'
+import { SpeechStatus } from './speech-status'
+import { watchStudentPresence } from './student-presence'
 import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
@@ -68,6 +80,20 @@ export default defineAgent<ProcessData>({
     await ctx.connect(sharedKeyE2eeOptions(sharedKey))
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
     const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
+    const configReporter = new TelemetryReporter(
+      (config: WorkerInferenceConfig) => sendInferenceConfig(sessionId, config),
+      {
+        onDropped: (_config, error) =>
+          logger.error('Session configuration rejected; its turns may mix two configurations', {
+            sessionId,
+            status: error.status,
+            error,
+          }),
+        onStillPending: (_config, error) =>
+          logger.error('Session configuration not recorded yet', { sessionId, error }),
+      }
+    )
+    configReporter.report(describeInference(session.llmModel, { env, hosted: hostedLlm }))
     const onUploadFailure = {
       onDropped: (_turn: unknown, error: TelemetryRejectedError) =>
         logger.error('Telemetry rejected by the API; turn dropped', {
@@ -90,19 +116,23 @@ export default defineAgent<ProcessData>({
       },
     })
     let sources: AgentSource[] = []
+    let greeting: voice.SpeechHandle | undefined
     // Avatar condition: MoniBot's face is its video tile in the call.
     const mouth = session.avatarEnabled ? new MouthEnvelope() : undefined
 
+    const { vad } = ctx.proc.userData
+    const speechToText = new openai.STT({
+      baseURL: `${env.SPEACHES_BASE_URL}/v1`,
+      apiKey: 'local',
+      model: env.WHISPER_MODEL,
+      language: env.STT_LANGUAGE,
+      // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
+      useRealtime: false,
+    })
+
     const agentSession = new voice.AgentSession({
-      vad: ctx.proc.userData.vad,
-      stt: new openai.STT({
-        baseURL: `${env.SPEACHES_BASE_URL}/v1`,
-        apiKey: 'local',
-        model: env.WHISPER_MODEL,
-        language: env.STT_LANGUAGE,
-        // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
-        useRealtime: false,
-      }),
+      vad,
+      stt: speechToText,
       llm: createTutorLlm(session.llmModel, { hosted: hostedLlm, ollamaUrl: env.OLLAMA_BASE_URL }),
       tts: new openai.TTS({
         baseURL: `${env.SPEACHES_BASE_URL}/v1`,
@@ -114,7 +144,46 @@ export default defineAgent<ProcessData>({
       // turn, and three in a row fail it.
       connOptions: { llmConnOptions: { timeoutMs: LLM_TIMEOUT_MS } },
       // Local: VAD end-of-turn and VAD-based interruptions (the adaptive detector is a hosted model).
-      turnHandling: { turnDetection: 'vad', interruption: { mode: 'vad' } },
+      turnHandling: {
+        turnDetection: 'vad',
+        interruption: { mode: 'vad' },
+        preemptiveGeneration: { enabled: PREEMPTIVE_GENERATION },
+      },
+    })
+
+    /** Stops the answer being played or prepared, if any. */
+    const stopAnswer = () => {
+      try {
+        agentSession.interrupt()
+      } catch (error) {
+        // The voice session closes along with the call when the API ends it.
+        logger.debug('No voice session to interrupt', { sessionId, error })
+      }
+    }
+    const showAnswerPlaying = () => {
+      mouth?.startPlayback(Date.now())
+      publisher.publish({ state: 'speaking', sources })
+    }
+    const answerPause = new AnswerPause({
+      output: () => agentSession.output.audio,
+      onPlaying: showAnswerPlaying,
+    })
+    const speechStatus = new SpeechStatus(publisher)
+    const questions = new QuestionStream({
+      vad,
+      stt: speechToText,
+      language: env.STT_LANGUAGE,
+      onResumed: () => {
+        tracker.onQuestionResumed()
+        tutor.onQuestionResumed()
+        // Only paused, the SDK would play the answer to half a question at the next silence.
+        stopAnswer()
+      },
+      onPhase: (phase) => {
+        // First: an answer that goes on after a noise is `speaking`, not `idle`.
+        answerPause.onPhase(phase)
+        speechStatus.onPhase(phase)
+      },
     })
 
     agentSession.on(voice.AgentSessionEventTypes.MetricsCollected, ({ metrics }) => {
@@ -124,13 +193,10 @@ export default defineAgent<ProcessData>({
             durationMs: metrics.durationMs,
             audioDurationMs: metrics.audioDurationMs,
           })
-          tracker.onSttMetrics({ durationMs: metrics.durationMs })
+          if (!questions.isDropping) tracker.onSttMetrics({ durationMs: metrics.durationMs })
           break
         case 'eou_metrics':
-          tracker.onEou({
-            lastSpeakingTimeMs: metrics.lastSpeakingTimeMs,
-            speechId: metrics.speechId,
-          })
+          tracker.onEou({ speechId: metrics.speechId })
           break
         case 'llm_metrics':
           tracker.onLlmMetrics({
@@ -148,25 +214,41 @@ export default defineAgent<ProcessData>({
 
     agentSession.on(voice.AgentSessionEventTypes.UserStateChanged, ({ newState }) => {
       logger.debug('User state changed', { newState })
-      if (newState === 'speaking') publisher.publish({ state: 'listening' })
     })
 
     agentSession.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState, createdAt }) => {
-      if (newState === 'speaking') mouth?.startPlayback(Date.now())
-      else mouth?.stop()
       if (newState === 'speaking') {
+        questions.release()
         tracker.onAgentSpeaking(createdAt)
-        publisher.publish({ state: 'speaking', sources })
-      } else if (newState === 'listening' && publisher.state === 'speaking') {
-        publisher.publish({ state: 'idle' })
+        if (!answerPause.isTranscriptPending) return showAnswerPlaying()
+        // `AgentFalseInterruption` follows in the same tick, and may pause the answer again.
+        queueMicrotask(() => {
+          if (!answerPause.isHeld) showAnswerPlaying()
+        })
+        return
       }
+      mouth?.stop()
+      if (newState === 'listening' && publisher.state === 'speaking')
+        publisher.publish({ state: 'idle' })
+    })
+
+    agentSession.on(voice.AgentSessionEventTypes.AgentFalseInterruption, ({ resumed }) => {
+      if (resumed) answerPause.onResumed()
     })
 
     agentSession.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
       if (item.type !== 'message' || item.role !== 'assistant') return
       const agentResponse = item.textContent ?? ''
-      publisher.publish({ state: 'idle', agentResponse })
-      tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
+      // Speeches are reported before they are done, one at a time. A question spoken before the
+      // greeting cancels it, and its report then comes with the turn of that question already open.
+      const isGreeting = greeting?.done() === false
+      if (isGreeting) greeting = undefined
+      const turnId = isGreeting
+        ? undefined
+        : tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
+      // An interrupted answer is reported after the next question starts, whose status stays.
+      const state = publisher.state === 'speaking' ? 'idle' : publisher.state
+      publisher.publish({ state, turnId, agentResponse })
     })
 
     agentSession.on(
@@ -177,7 +259,16 @@ export default defineAgent<ProcessData>({
     )
 
     agentSession.on(voice.AgentSessionEventTypes.Error, ({ error }) => {
+      // Cutting an answer short aborts its synthesis, which the SDK also reports as an error.
+      if ('error' in error && error.error instanceof APIUserAbortError) return
       logger.error('Agent session error', { sessionId, error })
+      const gaveUp =
+        (error.type === 'llm_error' || error.type === 'tts_error') && !error.recoverable
+      if (!gaveUp || !tracker.onAnswerFailed()) return
+      questions.release()
+      // The part generated before the failure must not play: its turn is closed.
+      stopAnswer()
+      publisher.publish({ state: 'idle' })
     })
 
     // A closed voice session must not leave the job in the room: the agent would stay visible in
@@ -189,21 +280,24 @@ export default defineAgent<ProcessData>({
 
     ctx.addShutdownCallback(async () => {
       tracker.onSessionEnd()
-      await Promise.all([reporter.flush(), discardReporter.flush()])
-      const pending = reporter.pending + discardReporter.pending
+      const reporters = [reporter, discardReporter, configReporter]
+      await Promise.all(reporters.map((pendingReporter) => pendingReporter.flush()))
+      const pending = reporters.reduce((total, { pending }) => total + pending, 0)
       if (pending > 0) logger.error('Telemetry still pending at shutdown', { sessionId, pending })
     })
 
+    const tutor = new TutorAgent({
+      session,
+      publisher,
+      tracker,
+      questions,
+      onSources: (next) => {
+        sources = next
+      },
+      mouth,
+    })
     await agentSession.start({
-      agent: new TutorAgent({
-        session,
-        publisher,
-        tracker,
-        onSources: (next) => {
-          sources = next
-        },
-        mouth,
-      }),
+      agent: tutor,
       room: ctx.room,
       // A student's client reconnecting (network blip, Element Call re-joining) disconnects them
       // with CLIENT_INITIATED; the SDK default would close the session for good. Keep it open:
@@ -213,6 +307,21 @@ export default defineAgent<ProcessData>({
       // Unset, the LiveKit Cloud project's settings would decide whether students' audio and
       // transcripts are uploaded there.
       record: false,
+    })
+    watchStudentPresence(ctx.room, {
+      onLeft: () => {
+        logger.info('Student left the call', { sessionId })
+        tracker.onStudentLeft()
+        questions.release()
+        answerPause.reset()
+        stopAnswer()
+        publisher.publish({ state: 'idle' })
+      },
+      onReturned: () => {
+        logger.info('Student returned to the call', { sessionId })
+        questions.reset()
+        tracker.onStudentReturned()
+      },
     })
     logger.info('MoniBot joined the room', {
       sessionId,
@@ -230,7 +339,7 @@ export default defineAgent<ProcessData>({
       })
       ctx.addShutdownCallback(stopAvatar)
     }
-    agentSession.say(GREETING)
+    greeting = agentSession.say(GREETING)
   },
 })
 

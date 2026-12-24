@@ -3,6 +3,7 @@ import {
   DISPATCH_JOIN_GRACE_MS,
   dispatchSessionId,
   isOrphanedDispatch,
+  isSameDispatch,
   MAX_DISPATCH_ATTEMPTS,
   nextArrivalCheck,
 } from './agent-dispatch'
@@ -26,6 +27,25 @@ describe('dispatchSessionId', () => {
   test('returns undefined when the metadata does not carry a valid session id', () => {
     expect(dispatchSessionId(JSON.stringify({ sessionId: 'not-a-uuid' }))).toBeUndefined()
     expect(dispatchSessionId(JSON.stringify({ other: SESSION_ID }))).toBeUndefined()
+  })
+})
+
+describe('isSameDispatch', () => {
+  const wanted = { sessionId: SESSION_ID, participantIdentity: '@monibot:localhost:MONIBOT' }
+
+  test('recognizes the dispatch of the same agent, so it is never doubled', () => {
+    expect(isSameDispatch(JSON.stringify(wanted), wanted)).toBe(true)
+  })
+
+  test('an agent under another identity must be replaced: the call would not show it', () => {
+    const hashed = { ...wanted, participantIdentity: 'Rry1ojzjgj' }
+    expect(isSameDispatch(JSON.stringify(hashed), wanted)).toBe(false)
+  })
+
+  test('an agent of another session, or without metadata, is not the same', () => {
+    const other = { ...wanted, sessionId: '0ebf6030-9571-492d-95de-74482e78087c' }
+    expect(isSameDispatch(JSON.stringify(other), wanted)).toBe(false)
+    expect(isSameDispatch('', wanted)).toBe(false)
   })
 })
 

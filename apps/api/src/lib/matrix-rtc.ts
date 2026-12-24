@@ -13,9 +13,25 @@ const MEMBERSHIP_EXPIRES_MS = 4 * 60 * 60 * 1000
 
 export const AGENT_CALL_MEMBER_EVENT_TYPE = 'org.matrix.msc3401.call.member'
 
-/** LiveKit identity of the agent in a Matrix call; it is also its MatrixRTC `membershipID`. */
-export function agentLivekitIdentity(botUserId: string): string {
+/** MatrixRTC `membershipID` of the agent, in the format Element Call uses for its own members. */
+export function agentMembershipId(botUserId: string): string {
   return `${botUserId}:${AGENT_MATRIX_DEVICE_ID}`
+}
+
+/**
+ * LiveKit identity (MSC4195) of a call member. Element Call and lk-jwt-service derive the same value
+ * from the membership.
+ */
+export function hashedLivekitIdentity(userId: string, membershipId: string): string {
+  return createHash('sha256')
+    .update(JSON.stringify([userId, membershipId]))
+    .digest('base64')
+    .replace(/=+$/, '')
+}
+
+/** LiveKit identity the agent joins with: Element Call hides a participant with any other. */
+export function agentLivekitIdentity(botUserId: string): string {
+  return hashedLivekitIdentity(botUserId, agentMembershipId(botUserId))
 }
 
 /** State key of the agent's membership, in the format Element Call uses for its own members. */
@@ -46,7 +62,7 @@ export function agentMembership({ userId, focus, createdTs }: AgentMembershipInp
       call_id: '',
       scope: 'm.room',
       device_id: AGENT_MATRIX_DEVICE_ID,
-      membershipID: agentLivekitIdentity(userId),
+      membershipID: agentMembershipId(userId),
       expires: MEMBERSHIP_EXPIRES_MS,
       created_ts: createdTs,
       foci_preferred: [focus],
@@ -54,6 +70,16 @@ export function agentMembership({ userId, focus, createdTs }: AgentMembershipInp
       'm.call.intent': 'audio',
     },
   }
+}
+
+/** First LiveKit focus of a membership's `foci_preferred`. */
+export function livekitFocusOf(foci: unknown): LivekitFocus | undefined {
+  if (!Array.isArray(foci)) return undefined
+  for (const focus of foci) {
+    const parsed = livekitFocusSchema.safeParse(focus)
+    if (parsed.success) return parsed.data
+  }
+  return undefined
 }
 
 /**
@@ -66,25 +92,20 @@ export function callFocusFromRoomState(
 ): LivekitFocus | undefined {
   for (const event of state) {
     if (!CALL_MEMBER_EVENT_TYPES.has(event.type) || event.sender === botUserId) continue
-    const foci = event.content.foci_preferred
-    if (!Array.isArray(foci)) continue
-    for (const focus of foci) {
-      const parsed = livekitFocusSchema.safeParse(focus)
-      if (parsed.success) return parsed.data
-    }
+    const focus = livekitFocusOf(event.content.foci_preferred)
+    if (focus) return focus
   }
   return undefined
 }
 
 /**
- * LiveKit participant identity a MatrixRTC member connects with: Element Call publishes it as
- * `membershipID`; older memberships imply `<user id>:<device id>`. Null when neither is present.
+ * LiveKit identity a MatrixRTC member connects with, from its `membershipID` (or `<user id>:<device
+ * id>` in memberships without one). Undefined when the membership names neither.
  */
-export function livekitIdentityOf(event: MatrixCallMemberEvent): string | null {
+export function livekitIdentityOf(event: MatrixCallMemberEvent): string | undefined {
   const { membershipID, device_id: deviceId } = event.content
-  if (membershipID) return membershipID
-  if (deviceId) return `${event.sender}:${deviceId}`
-  return null
+  const membershipId = membershipID || (deviceId ? `${event.sender}:${deviceId}` : undefined)
+  return membershipId && hashedLivekitIdentity(event.sender, membershipId)
 }
 
 /**
@@ -179,6 +200,11 @@ export function membersToRemove(state: MatrixStateEvent[], botUserId: string): s
  */
 export function studentMatrixLocalpart(webUserId: string): string {
   return `aluno-${createHash('sha256').update(webUserId).digest('hex').slice(0, 20)}`
+}
+
+/** Full Matrix id of a web user's account, on the homeserver of the agent's own. */
+export function studentMatrixUserId(webUserId: string, botUserId: string): string {
+  return `@${studentMatrixLocalpart(webUserId)}${botUserId.slice(botUserId.indexOf(':'))}`
 }
 
 const SESSION_DEVICE_PREFIX = 'MoniBot · '

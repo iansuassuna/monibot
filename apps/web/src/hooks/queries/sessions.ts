@@ -5,9 +5,12 @@ import { rpc, unwrap } from '@/lib/rpc'
 export const sessionKeys = {
   all: ['sessions'] as const,
   list: (status?: TutoringSessionStatus) => [...sessionKeys.all, 'list', status ?? 'all'] as const,
-  detail: (id: string) => [...sessionKeys.all, 'detail', id] as const,
+  open: () => [...sessionKeys.all, 'open'] as const,
+  participants: () => [...sessionKeys.all, 'participants'] as const,
+  summary: (id: string) => [...sessionKeys.all, 'summary', id] as const,
 }
 
+/** Every session, with its experimental condition. Researchers only. */
 export function useSessions(status?: TutoringSessionStatus) {
   return useQuery({
     queryKey: sessionKeys.list(status),
@@ -18,11 +21,30 @@ export function useSessions(status?: TutoringSessionStatus) {
   })
 }
 
-export function useSession(id: string) {
+/** Who joined each session's call. Researchers only. */
+export function useSessionParticipants() {
   return useQuery({
-    queryKey: sessionKeys.detail(id),
+    queryKey: sessionKeys.participants(),
     queryFn: async ({ signal }) =>
-      unwrap(await rpc.api.sessions[':id'].$get({ param: { id } }, { init: { signal } })),
+      unwrap(await rpc.api.sessions.participants.$get({}, { init: { signal } })),
+  })
+}
+
+/** Sessions a student can join, without their condition. */
+export function useOpenSessions() {
+  return useQuery({
+    queryKey: sessionKeys.open(),
+    queryFn: async ({ signal }) =>
+      unwrap(await rpc.api.sessions.open.$get({}, { init: { signal } })),
+  })
+}
+
+/** One session as a student sees it, without its condition. */
+export function useSessionSummary(id: string) {
+  return useQuery({
+    queryKey: sessionKeys.summary(id),
+    queryFn: async ({ signal }) =>
+      unwrap(await rpc.api.sessions[':id'].summary.$get({ param: { id } }, { init: { signal } })),
   })
 }
 

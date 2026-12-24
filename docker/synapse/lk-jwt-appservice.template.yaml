@@ -1,0 +1,22 @@
+# lk-jwt-service application service: it asks Synapse whether a student is in the room before
+# issuing a LiveKit token, and sends the leave a student delegated to it. Rendered by
+# render-lk-jwt-appservice.sh.
+id: lk-jwt-service
+# It receives no events.
+url: null
+as_token: "__LIVEKIT_AS_TOKEN__"
+hs_token: "__LIVEKIT_HS_TOKEN__"
+sender_localpart: _lk_jwt_service
+rate_limited: false
+namespaces:
+  users:
+    # Whom it may act as, to send their leave. The upstream example takes every user; only students
+    # join calls here. Not exclusive: these accounts belong to MoniBot's appservice.
+    - exclusive: false
+      regex: '@aluno-[a-z0-9-]+:__SERVER_NAME_REGEX__'
+  rooms: []
+  aliases: []
+io.element.msc4502.scopes: ["urn:matrix:client:io.element.msc4502:rooms:is_joined"]
+# Synapse forwards /rtc/livekit/* here, with the caller already authenticated.
+io.element.msc4512.proxy_prefix: "rtc/livekit"
+io.element.msc4512.proxy_url: "__LK_JWT_URL__"

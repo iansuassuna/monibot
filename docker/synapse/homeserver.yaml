@@ -1,4 +1,5 @@
 # Local development homeserver for MoniBot (MatrixRTC: MSC4143 call membership, MSC4195 LiveKit foci).
+# start.sh fills in __LIVEKIT_URL__ and runs Synapse with the result, /data/homeserver.yaml.
 server_name: "localhost"
 public_baseurl: "http://localhost:8008/"
 pid_file: /data/homeserver.pid
@@ -9,7 +10,7 @@ listeners:
     x_forwarded: true
     bind_addresses: ["0.0.0.0"]
     resources:
-      - names: [client, federation, openid]
+      - names: [client]
         compress: false
 database:
   name: sqlite3
@@ -30,12 +31,19 @@ registration_shared_secret_path: /data/registration_shared_secret
 
 app_service_config_files:
   - /data/monibot-appservice.yaml
+  - /data/lk-jwt-appservice.yaml
 
-# MatrixRTC requirements (Element Call): room summaries, state_after, delayed events.
+# lk-jwt-service as an application service: room membership lookups and the /rtc/livekit proxy.
 experimental_features:
-  msc3266_enabled: true
-  msc4222_enabled: true
-  msc4140_enabled: true
+  msc4502_enabled: true
+  msc4512_enabled: true
+matrix_rtc:
+  transports:
+    # The same text as lk-jwt-service's LIVEKIT_URL, which refuses any other.
+    - type: m.livekit
+      url: "__LIVEKIT_URL__"
+  advertise_msc4195_stable: true
+# Turns on delayed events (MSC4140), which withdraw a call membership left behind.
 max_event_delay_duration: 24h
 # Room v12 rejects the creator in power_levels.users, which Element Call's createRoom sends.
 default_room_version: "11"
@@ -45,10 +53,3 @@ rc_message:
 rc_delayed_event_mgmt:
   per_second: 1
   burst_count: 20
-
-# Advertise the LiveKit focus (lk-jwt-service) to MatrixRTC clients.
-serve_server_wellknown: true
-extra_well_known_client_content:
-  org.matrix.msc4143.rtc_foci:
-    - type: livekit
-      livekit_service_url: "http://localhost:8080"

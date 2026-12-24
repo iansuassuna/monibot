@@ -1,19 +1,22 @@
 import {
   EventTimeline,
   type MatrixClient,
+  MatrixError,
   type MatrixEvent,
   type StateEvents,
   type TimelineEvents,
 } from 'matrix-js-sdk'
 import {
   type Capability,
-  type IOpenIDUpdate,
   type IRoomEvent,
+  type IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData,
+  type IRtcLivekitDelegateDelayedLeaveFromWidgetResponseData,
+  type IRtcLivekitGetTokenFromWidgetRequestData,
+  type IRtcLivekitGetTokenFromWidgetResponseData,
   type IRtcTransportsResult,
   type ISendDelayedEventDetails,
   type ISendEventDetails,
-  OpenIDRequestState,
-  type SimpleObservable,
+  type IWidgetApiErrorResponseDataDetails,
   WidgetDriver,
 } from 'matrix-widget-api'
 
@@ -170,12 +173,29 @@ export class ElementCallWidgetDriver extends WidgetDriver {
       .map(rawEvent)
   }
 
-  /**
-   * Synapse 1.163 has no MSC4143 transports endpoint. An empty list (not an error, which Element
-   * Call retries forever) makes it fall back to the LiveKit focus in its own config.json.
-   */
+  /** The homeserver's LiveKit. A transport with `url` makes Element Call ask it for the token too. */
   override async getRtcTransports(): Promise<IRtcTransportsResult> {
-    return { rtc_transports: [] }
+    return { rtc_transports: await this.client.getRTCTransports() }
+  }
+
+  override async getRtcLivekitToken(
+    data: IRtcLivekitGetTokenFromWidgetRequestData
+  ): Promise<IRtcLivekitGetTokenFromWidgetResponseData> {
+    return { ...(await this.client.getLivekitToken(data)) }
+  }
+
+  /** The server sends the leave once the student is off LiveKit, even if the tab closed. */
+  override async delegateRtcLivekitDelayedLeave(
+    data: IRtcLivekitDelegateDelayedLeaveFromWidgetRequestData
+  ): Promise<IRtcLivekitDelegateDelayedLeaveFromWidgetResponseData> {
+    return { ...(await this.client.delegateDelayedLeave(data)) }
+  }
+
+  /** Relays the homeserver's error code, which Element Call reads to tell what went wrong. */
+  override processError(error: unknown): IWidgetApiErrorResponseDataDetails | undefined {
+    return error instanceof MatrixError
+      ? { matrix_api_error: error.asWidgetApiErrorData() }
+      : undefined
   }
 
   /** Sticky events (MSC4354) are unused in Element Call's compatibility mode. */
@@ -183,21 +203,13 @@ export class ElementCallWidgetDriver extends WidgetDriver {
     return []
   }
 
-  // Synapse 1.163 has no sticky events. The base class throws synchronously, so Element Call
-  // would get no answer at all; a rejected promise becomes an error reply it can handle.
+  // Unused in compatibility mode, so not implemented. The base class throws synchronously, so
+  // Element Call would get no answer at all; a rejected promise becomes an error reply.
   override async sendStickyEvent(): Promise<ISendEventDetails> {
-    throw new Error('Sticky events (MSC4354) are not supported by this homeserver')
+    throw new Error('Sticky events (MSC4354) are not supported by this widget host')
   }
 
   override async sendDelayedStickyEvent(): Promise<ISendDelayedEventDetails> {
-    throw new Error('Sticky events (MSC4354) are not supported by this homeserver')
-  }
-
-  /** The OpenID token lets lk-jwt-service issue Element Call's LiveKit token. */
-  override askOpenID(observer: SimpleObservable<IOpenIDUpdate>): void {
-    this.client.getOpenIdToken().then(
-      (token) => observer.update({ state: OpenIDRequestState.Allowed, token }),
-      () => observer.update({ state: OpenIDRequestState.Blocked })
-    )
+    throw new Error('Sticky events (MSC4354) are not supported by this widget host')
   }
 }

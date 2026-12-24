@@ -23,8 +23,18 @@ export const CALL_CLIENTS = ['livekit_web', 'element_call'] as const
 
 export const TUTORING_SESSION_STATUSES = ['scheduled', 'active', 'ended'] as const
 
-/** States the agent reports, shown on the session page and driving its avatar. */
-export const AGENT_STATES = ['idle', 'listening', 'searching_rag', 'thinking', 'speaking'] as const
+/**
+ * States the agent reports, shown on the session page and driving its avatar. `understanding`: the
+ * student stopped speaking and part of the question is not transcribed yet.
+ */
+export const AGENT_STATES = [
+  'idle',
+  'listening',
+  'understanding',
+  'searching_rag',
+  'thinking',
+  'speaking',
+] as const
 
 /** Name the agent shows in LiveKit and, as its Matrix display name, in Element Call. */
 export const AGENT_DISPLAY_NAME = 'MoniBot'
@@ -42,9 +52,18 @@ export const AGENT_MATRIX_MEMBERSHIP_OUTCOMES = [
   'not_applicable',
 ] as const
 
+/** How the answer of a turn ended, i.e. whether the student heard all of it. */
+export const ANSWER_ENDINGS = [
+  'complete',
+  /** The student talked over it. */
+  'interrupted',
+  /** The student left the call while it was playing. */
+  'student_left',
+] as const
+
 /** Why a voice turn is missing from `interaction_logs`. */
 export const TURN_DISCARD_REASONS = [
-  /** The SDK did not report when the student stopped speaking, so there is no total latency. */
+  /** Only in rows from before 2026-12-24: the SDK lost the end of speech of split questions. */
   'end_of_speech_unknown',
   /** The agent started speaking before the student stopped, according to the two clocks. */
   'negative_latency',
@@ -54,6 +73,10 @@ export const TURN_DISCARD_REASONS = [
   'superseded',
   /** Retrieval failed, so the agent did not answer (RAG condition). */
   'retrieval_failed',
+  /** The LLM or the TTS failed before any audio, so the agent did not answer. */
+  'answer_failed',
+  /** The student left before hearing any of the answer. */
+  'student_left',
   /** The call ended before the agent answered. */
   'session_ended',
 ] as const
@@ -69,6 +92,8 @@ export const RETRIEVAL_MAX_TOP_K = 20
 export const RETRIEVAL_DEFAULT_MIN_SCORE = 0.35
 
 export const SUS_ITEM_COUNT = 10
+/** Items of each TAM construct: usefulness and ease of use. */
+export const TAM_ITEM_COUNT = 4
 export const LIKERT_MIN = 1
 export const LIKERT_MAX = 5
 

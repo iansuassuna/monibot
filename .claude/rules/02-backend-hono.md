@@ -10,7 +10,8 @@ paths:
 
 ```
 apps/api/src/
-├── index.ts                    # composes routers, exports AppType, Bun.serve entry
+├── index.ts                    # composes routers, exports AppType
+├── server.ts                   # Bun.serve entry
 ├── env.ts                      # Zod-parsed process.env (single read site)
 ├── routes/<domain>.routes.ts   # HTTP surface only
 ├── services/<domain>.service.ts# business logic
@@ -88,7 +89,8 @@ Every error response is:
 
 - Student/researcher endpoints: `requireSession` / `requireResearcher` from `auth.middleware.ts`, applied **per route** (one router mixes user, researcher, agent, and webhook routes). They set `c.var.user`.
 - Role checks must bypass Better Auth's cookie cache (`query: { disableCookieCache: true }`) — the cached cookie holds a copy of `role` for up to five minutes.
-- Endpoints both the worker and users read (session flags, retrieval) use the explicit `requireUserOrAgent`.
+- Endpoints both the worker and users read (retrieval) use the explicit `requireUserOrAgent`.
+- A session's condition (`ragEnabled`, `avatarEnabled`, `llmModel`) goes only to researchers (`GET /sessions`) and the worker (`GET /sessions/:id`). Students get `studentSessionSchema` (`/sessions/open`, `/sessions/:id/summary`) and, for the form, `questionnaireSchema` (`/evaluations/questionnaire/:id`). Never add a condition field to those. The live events of the call are the decided exception: they show the search and its sources.
 - Worker endpoints (`POST /telemetry/logs`, RAG retrieval called by the worker): `requireAgentSecret` compares `x-agent-secret` against `env.AGENT_SECRET` with a timing-safe comparison. Never accept both auth modes on the same route implicitly.
 - Matrix webhook: verify the homeserver/appservice token before parsing the body.
 

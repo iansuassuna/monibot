@@ -36,6 +36,55 @@
       "when": 1797786144170,
       "tag": "0004_shiny_exiles",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798042638640,
+      "tag": "0005_open_northstar",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798047929299,
+      "tag": "0006_stale_magneto",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798047929597,
+      "tag": "0007_cheerful_shotgun",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798049435760,
+      "tag": "0008_lying_roulette",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798051555647,
+      "tag": "0009_sour_catseye",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798076367673,
+      "tag": "0010_sparkling_bushwacker",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798152235999,
+      "tag": "0011_motionless_wrecker",
+      "breakpoints": true
     }
   ]
 }
