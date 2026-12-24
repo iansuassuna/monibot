@@ -7,15 +7,23 @@ const serverAuthClient = createMoniBotAuthClient(
 )
 
 /**
+ * Header the proxy in front of the site sets with the visitor's IP. The browser's calls to the API
+ * carry it already; without it here, every visitor's page loads would share one rate limit.
+ */
+const CLIENT_IP_HEADER = 'x-real-ip'
+
+/**
  * Reads the Better Auth session in a Server Component by forwarding the request cookies to
  * apps/api. The cookie cache is bypassed so a role change takes effect immediately.
  */
 export async function getServerSession() {
-  const cookie = (await headers()).get('cookie') ?? ''
+  const incoming = await headers()
+  const cookie = incoming.get('cookie') ?? ''
   if (!cookie) return null
+  const clientIp = incoming.get(CLIENT_IP_HEADER)
   const { data } = await serverAuthClient.getSession({
     query: { disableCookieCache: true },
-    fetchOptions: { headers: { cookie } },
+    fetchOptions: { headers: { cookie, ...(clientIp && { [CLIENT_IP_HEADER]: clientIp }) } },
   })
   return data
 }
