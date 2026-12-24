@@ -11,11 +11,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
-import {
-  requireResearcher,
-  requireSession,
-  requireUserOrAgent,
-} from '../middlewares/auth.middleware'
+import { requireResearcher, requireSession } from '../middlewares/auth.middleware'
 import {
   requireAgentSecret,
   requireMatrixWebhookSecret,
@@ -30,6 +26,8 @@ import {
   getAgentE2eeKey,
   getSession,
   getSessionRow,
+  getStudentSession,
+  listOpenSessions,
   listSessions,
   recordInferenceConfig,
 } from '../services/sessions.service'
@@ -41,9 +39,10 @@ export const sessionsRoutes = new Hono()
   .post('/', requireResearcher, validate('json', createTutoringSessionSchema), async (c) =>
     c.json(success(await createSession(c.req.valid('json'))), 201)
   )
-  .get('/', requireSession, validate('query', listTutoringSessionsQuerySchema), async (c) =>
+  .get('/', requireResearcher, validate('query', listTutoringSessionsQuerySchema), async (c) =>
     c.json(success(await listSessions(c.req.valid('query'))), 200)
   )
+  .get('/open', requireSession, async (c) => c.json(success(await listOpenSessions()), 200))
   .get('/participants', requireResearcher, async (c) =>
     c.json(success(await listParticipants()), 200)
   )
@@ -53,8 +52,11 @@ export const sessionsRoutes = new Hono()
     validate('json', matrixCallMemberEventSchema),
     async (c) => c.json(success(await handleCallMemberEvent(c.req.valid('json'))), 200)
   )
-  .get('/:id', requireUserOrAgent, validate('param', idParamsSchema), async (c) =>
+  .get('/:id', requireAgentSecret, validate('param', idParamsSchema), async (c) =>
     c.json(success(await getSession(c.req.valid('param').id)), 200)
+  )
+  .get('/:id/summary', requireSession, validate('param', idParamsSchema), async (c) =>
+    c.json(success(await getStudentSession(c.req.valid('param').id)), 200)
   )
   .post('/:id/matrix-credentials', requireSession, validate('param', idParamsSchema), async (c) => {
     const credentials = await issueCallCredentials(c.req.valid('param').id, {

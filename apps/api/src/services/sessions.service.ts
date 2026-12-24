@@ -6,10 +6,11 @@ import type {
   CreateTutoringSession,
   InferenceConfig,
   ListTutoringSessionsQuery,
+  StudentSession,
   TutoringSession,
   WorkerInferenceConfig,
 } from '@monibot/types'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, isNull, ne } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
@@ -71,6 +72,29 @@ export async function listSessions(query: ListTutoringSessionsQuery): Promise<Tu
     .where(query.status ? eq(tutoringSessions.status, query.status) : undefined)
     .orderBy(desc(tutoringSessions.createdAt))
   return rows.map(toTutoringSession)
+}
+
+const toStudentSession = ({
+  id,
+  title,
+  status,
+  callClient,
+}: TutoringSessionRow): StudentSession => ({ id, title, status, callClient })
+
+/** Sessions a student can join. Those from before every one had an Element Call call cannot be. */
+export async function listOpenSessions(): Promise<StudentSession[]> {
+  const rows = await getDb()
+    .select()
+    .from(tutoringSessions)
+    .where(
+      and(ne(tutoringSessions.status, 'ended'), eq(tutoringSessions.callClient, 'element_call'))
+    )
+    .orderBy(desc(tutoringSessions.createdAt))
+  return rows.map(toStudentSession)
+}
+
+export async function getStudentSession(id: string): Promise<StudentSession> {
+  return toStudentSession(await getSessionRow(id))
 }
 
 export async function getSessionRow(id: string): Promise<TutoringSessionRow> {

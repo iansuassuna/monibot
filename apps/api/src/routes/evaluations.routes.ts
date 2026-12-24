@@ -1,4 +1,8 @@
-import { createUserEvaluationSchema, evaluationExportQuerySchema } from '@monibot/types'
+import {
+  createUserEvaluationSchema,
+  evaluationExportQuerySchema,
+  idParamsSchema,
+} from '@monibot/types'
 import { Hono } from 'hono'
 import { toCsv } from '../lib/csv'
 import { success } from '../lib/envelope'
@@ -12,6 +16,7 @@ import {
   exportEvaluationRows,
   exportInteractionRows,
   exportParticipantRows,
+  getQuestionnaire,
   INTERACTION_EXPORT_COLUMNS,
   PARTICIPANT_EXPORT_COLUMNS,
 } from '../services/evaluations.service'
@@ -19,6 +24,9 @@ import {
 export const evaluationsRoutes = new Hono()
   .post('/', requireSession, validate('json', createUserEvaluationSchema), async (c) =>
     c.json(success(await createEvaluation(c.req.valid('json'), c.var.user.id)), 201)
+  )
+  .get('/questionnaire/:id', requireSession, validate('param', idParamsSchema), async (c) =>
+    c.json(success(await getQuestionnaire(c.req.valid('param').id)), 200)
   )
   .get('/export', requireResearcher, validate('query', evaluationExportQuerySchema), async (c) => {
     const { dataset, format } = c.req.valid('query')

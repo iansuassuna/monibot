@@ -104,11 +104,14 @@ const researcherCookie = await signIn(
   required('E2E_RESEARCHER_EMAIL'),
   required('E2E_RESEARCHER_PASSWORD')
 )
-const session = (await apiJson(`/api/sessions/${sessionId}`, studentCookie)) as {
-  ragEnabled: boolean
-  avatarEnabled: boolean
-  title: string
-}
+const session = (
+  (await apiJson('/api/sessions', researcherCookie)) as {
+    id: string
+    ragEnabled: boolean
+    avatarEnabled: boolean
+  }[]
+).find(({ id }) => id === sessionId)
+if (!session) throw new Error(`Session ${sessionId} not found`)
 
 interface CallJoin {
   serverUrl: string

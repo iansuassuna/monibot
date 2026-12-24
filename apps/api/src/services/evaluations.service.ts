@@ -12,12 +12,18 @@ import {
   evaluationSchemaFor,
   type InferenceConfig,
   inferenceConfigSchema,
+  type Questionnaire,
   type UserEvaluation,
 } from '@monibot/types'
 import { asc, eq } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
 import { getSessionRow } from './sessions.service'
 import { calculateSusScore, meanLikert } from './sus-scoring.service'
+
+export async function getQuestionnaire(sessionId: string): Promise<Questionnaire> {
+  const { avatarEnabled } = await getSessionRow(sessionId)
+  return { avatarRated: avatarEnabled }
+}
 
 export async function createEvaluation(
   input: CreateUserEvaluation,

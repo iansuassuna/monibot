@@ -162,6 +162,12 @@ Any signed-in user can join an open session, and `session_participants` records 
 - Someone who joined and has no row in the evaluations export left without answering the questionnaire.
 - Deleting an account keeps the row without the person. Sessions from before 2026-12-23 have no participants.
 
+### What the student can tell about the condition
+
+- **Before joining, nothing.** Any student can join any open session, so the API does not send them whether it has RAG or the avatar, nor the LLM. Only researchers list sessions with their condition. Titles are shown to students: do not write the condition in them.
+- **During the call, it shows, by decision (2026-12-23).** With RAG, the status says *Consultando o material*, the avatar changes color while it searches, and the panel lists the sources. This helps the student study, shows that MoniBot is not stuck, and helps debugging.
+- **For the methodology:** the comparison is between *LLM + RAG with visible sources* and *LLM alone*. A better score may come from the answers, from the panel, or from both, and the data cannot tell them apart. Any change to this belongs before the data collection.
+
 ### Configuration recorded with each session
 
 When MoniBot joins, the worker records what it answers with in `tutoring_sessions.inference_config`: code version, LiveKit Agents version, a hash of the prompts, where the LLM runs, temperature, reasoning effort, preemptive generation, Whisper model and language, voice, embedding model, `topK` and `minScore`. The LLM itself stays in `llmModel`. No key is recorded.
@@ -175,7 +181,7 @@ When MoniBot joins, the worker records what it answers with in `tutoring_session
 ```bash
 bun run typecheck && bunx @biomejs/biome check --write .
 bun run test                                   # unit specs (chunking, SUS, telemetry, MatrixRTC helpers, sealed keys, E2EE watchdog, call links)
-bun run --cwd apps/api test:e2e                # 53 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
+bun run --cwd apps/api test:e2e                # 55 HTTP checks (needs api + Postgres + Synapse + lk-jwt-service + LiveKit; Ollama optional)
 E2E_STUDENT_EMAIL=… E2E_STUDENT_PASSWORD=… E2E_RESEARCHER_EMAIL=… E2E_RESEARCHER_PASSWORD=… \
   bun run --cwd apps/agent-worker test:voice-e2e <sessionId>   # one spoken turn through the whole stack (joins like Element Call; checks the avatar video)
 ```

@@ -47,6 +47,18 @@ export const tutoringSessionSchema = z.object({
 })
 export type TutoringSession = z.infer<typeof tutoringSessionSchema>
 
+/**
+ * What a student's page knows about a session. Never the experimental condition: sessions are open
+ * to every student, who could otherwise choose one by it.
+ */
+export const studentSessionSchema = tutoringSessionSchema.pick({
+  id: true,
+  title: true,
+  status: true,
+  callClient: true,
+})
+export type StudentSession = z.infer<typeof studentSessionSchema>
+
 /** Researchers only: someone who joined a session's call. */
 export const sessionParticipantSchema = z.object({
   sessionId: uuidSchema,

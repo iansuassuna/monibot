@@ -88,7 +88,7 @@ export function useSessions() {
 
 ## Experimental controls in the UI
 
-- Never let participants see which experimental condition they are in beyond what the condition itself shows.
+- Never let participants see which experimental condition they are in beyond what the condition itself shows. In the call, the *Consultando o material* status and the sources panel stay visible with RAG, by decision (README, *What the student can tell about the condition*).
 
 ## Charts
 
