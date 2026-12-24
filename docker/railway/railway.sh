@@ -51,6 +51,10 @@ secrets() {
     value="$(grep -E "^$key=" "$ENV_FILE" | tail -1 | cut -d= -f2-)" || true
     if [ -z "$value" ]; then
       [ "$key" = LLM_REASONING_EFFORT ] || fail "$key is not set in $ENV_FILE"
+      # Kept, the value of an earlier model would go on being sent to this one. The CLI refuses an
+      # empty value through stdin, and this one is no secret.
+      railway variable set --service api --skip-deploys "$key=" >/dev/null
+      echo "  ok  $key (cleared: not set in $ENV_FILE)"
       continue
     fi
     if [ "$key" = LIVEKIT_URL ] && [ "${value#wss://}" = "$value" ]; then
@@ -76,9 +80,10 @@ domains() {
 }
 
 deploy() {
-  local service
+  local service result=0
   # Not built here, so nothing below would bring it back after a `stop`, and the API needs it.
-  start_if_stopped postgres || true
+  start_if_stopped postgres || result=$?
+  [ "$result" != 2 ] || fail "postgres: no deployment that ran was found, and the API needs it. Check it with: bash docker/railway/railway.sh status"
   # Recorded with each session: `railway up` sends the files, not their Git history.
   git describe --always --dirty --exclude='*' \
     | railway variable set --service agent-worker --skip-deploys --stdin APP_COMMIT >/dev/null
@@ -95,15 +100,19 @@ deploy() {
 ALL_SERVICES="postgres ollama speaches synapse lk-jwt-service element-call api web agent-worker"
 
 stop() {
-  local service
+  local service output failed=""
   for service in $ALL_SERVICES; do
     # Volumes belong to the service, not to the deployment, so the data stays.
-    if railway down --service "$service" --yes >/dev/null 2>&1; then
+    if output="$(railway down --service "$service" --yes 2>&1)"; then
       echo "  stopped  $service"
-    else
+    elif grep -qi "no deployment" <<<"$output" || is_removed "$service"; then
       echo "  --       $service (nothing running)"
+    else
+      echo "  FAIL     $service: $output" >&2
+      failed="$failed $service"
     fi
   done
+  [ -z "$failed" ] || fail "may still be running, and billed:$failed. Run stop again or check the panel"
   echo "Running: none. The agent worker may take up to 2 minutes to finish its sessions."
 }
 
@@ -113,6 +122,12 @@ last_good_deployment() {
   railway deployment list --service "$1" --json \
     | jq -r '[.[] | select(.status == "SUCCESS" or .status == "REMOVED")] | sort_by(.createdAt) | last
       | if . == null then "" else "\(.status) \(.id)" end'
+}
+
+# Whether the newest deployment that ran is known to be down.
+is_removed() {
+  local found
+  found="$(last_good_deployment "$1" 2>/dev/null)" && [ "${found%% *}" = REMOVED ]
 }
 
 # Prints what it found. Returns 1 when the service runs already, 2 when it never ran.

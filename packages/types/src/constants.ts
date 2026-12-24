@@ -73,6 +73,8 @@ export const TURN_DISCARD_REASONS = [
   'superseded',
   /** Retrieval failed, so the agent did not answer (RAG condition). */
   'retrieval_failed',
+  /** The LLM or the TTS failed before any audio, so the agent did not answer. */
+  'answer_failed',
   /** The student left before hearing any of the answer. */
   'student_left',
   /** The call ended before the agent answered. */

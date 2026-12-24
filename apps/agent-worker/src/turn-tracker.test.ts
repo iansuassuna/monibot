@@ -294,6 +294,36 @@ describe('TurnTracker', () => {
     expect(valid.map((log) => log.studentTranscript)).toEqual(['pergunta A'])
   })
 
+  test('a question whose answer failed is recorded as such, and the next one is a new turn', () => {
+    const { tracker, discarded } = createTracker({ ragEnabled: false })
+    tracker.onSttMetrics({ durationMs: 300 })
+    const failed = tracker.onUserTurnCompleted({ transcript: 'pergunta A', endedAt: 1_000 })
+    expect(tracker.onAnswerFailed()).toBe(true)
+    tracker.onQuestionResumed()
+    tracker.onSttMetrics({ durationMs: 200 })
+    expect(tracker.onUserTurnCompleted({ transcript: 'pergunta B', endedAt: 9_000 })).not.toBe(
+      failed
+    )
+    tracker.onSessionEnd()
+    expect(discarded).toEqual([
+      expect.objectContaining({ turnId: failed, reason: 'answer_failed', sttLatencyMs: 300 }),
+      expect.objectContaining({ studentTranscript: 'pergunta B', sttLatencyMs: 200 }),
+    ])
+  })
+
+  test('a failure closes neither an answer being heard nor a question being completed', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    expect(tracker.onAnswerFailed()).toBe(false)
+    speakAnswer(tracker, 'A', 10_000)
+    expect(tracker.onAnswerFailed()).toBe(false)
+    tracker.onAgentResponse('começo da resposta A', { interrupted: true })
+    tracker.onUserTurnCompleted({ transcript: 'Tenho uma dúvida', endedAt: 20_000 })
+    tracker.onQuestionResumed()
+    expect(tracker.onAnswerFailed()).toBe(false)
+    expect(valid.map((log) => log.studentTranscript)).toEqual(['pergunta A'])
+    expect(discarded).toEqual([])
+  })
+
   test('a call that ends mid-answer records each open turn once', () => {
     const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
     speakAnswer(tracker, 'A', 10_000)
@@ -374,5 +404,22 @@ describe('TurnTracker', () => {
     tracker.onStudentLeft()
     tracker.onSessionEnd()
     expect(discarded.map((turn) => turn.reason)).toEqual(['student_left'])
+  })
+
+  test('a question left unfinished is not continued by the one asked on return', () => {
+    const { tracker, discarded } = createTracker({ ragEnabled: false })
+    const left = tracker.onUserTurnCompleted({ transcript: 'Tenho uma dúvida', endedAt: 1_000 })
+    tracker.onQuestionResumed()
+    tracker.onStudentLeft()
+    tracker.onSttMetrics({ durationMs: 700 })
+    tracker.onStudentReturned()
+    tracker.onSttMetrics({ durationMs: 200 })
+    const next = tracker.onUserTurnCompleted({ transcript: 'O que é uma lista?', endedAt: 90_000 })
+    expect(next).not.toBe(left)
+    tracker.onSessionEnd()
+    expect(discarded).toEqual([
+      expect.objectContaining({ turnId: left, reason: 'student_left' }),
+      expect.objectContaining({ turnId: next, sttLatencyMs: 200 }),
+    ])
   })
 })

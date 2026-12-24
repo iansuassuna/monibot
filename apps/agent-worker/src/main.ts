@@ -18,6 +18,7 @@ import {
   agentDispatchMetadataSchema,
   type WorkerInferenceConfig,
 } from '@monibot/types'
+import { APIUserAbortError } from 'openai'
 import { AgentStatePublisher } from './agent-state-publisher'
 import { AnswerPause } from './answer-pause'
 import {
@@ -257,7 +258,16 @@ export default defineAgent<ProcessData>({
     )
 
     agentSession.on(voice.AgentSessionEventTypes.Error, ({ error }) => {
+      // Cutting an answer short aborts its synthesis, which the SDK also reports as an error.
+      if ('error' in error && error.error instanceof APIUserAbortError) return
       logger.error('Agent session error', { sessionId, error })
+      const gaveUp =
+        (error.type === 'llm_error' || error.type === 'tts_error') && !error.recoverable
+      if (!gaveUp || !tracker.onAnswerFailed()) return
+      questions.release()
+      // The part generated before the failure must not play: its turn is closed.
+      stopAnswer()
+      publisher.publish({ state: 'idle' })
     })
 
     // A closed voice session must not leave the job in the room: the agent would stay visible in
@@ -307,6 +317,7 @@ export default defineAgent<ProcessData>({
       },
       onReturned: () => {
         logger.info('Student returned to the call', { sessionId })
+        questions.reset()
         tracker.onStudentReturned()
       },
     })

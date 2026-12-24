@@ -6,6 +6,12 @@ import { type Question, QuestionAssembler, type SpeechPhase } from './question-a
 
 const logger = createLogger('QuestionStream')
 
+/**
+ * A stuck speech server would otherwise hold the answer being played, and everything the student
+ * says next, for the client's default of 10 minutes.
+ */
+const TRANSCRIPTION_TIMEOUT_MS = 30_000
+
 interface QuestionStreamOptions {
   vad: VAD
   stt: stt.STT
@@ -14,6 +20,7 @@ interface QuestionStreamOptions {
   onResumed: () => void
   /** See `SpeechPhase`. */
   onPhase: (phase: SpeechPhase) => void
+  transcriptionTimeoutMs?: number
 }
 
 /**
@@ -40,6 +47,11 @@ export class QuestionStream {
   /** See `QuestionAssembler.release`. */
   release(): void {
     this.assembler.release()
+  }
+
+  /** See `QuestionAssembler.reset`. */
+  reset(): void {
+    this.assembler.reset()
   }
 
   /** One final transcript per complete question. */
@@ -108,9 +120,11 @@ export class QuestionStream {
     endedAt: number,
     signal: AbortSignal
   ): Promise<void> {
+    const { stt, transcriptionTimeoutMs = TRANSCRIPTION_TIMEOUT_MS } = this.options
+    const timeout = AbortSignal.timeout(transcriptionTimeoutMs)
     let text = ''
     try {
-      const event = await this.options.stt.recognize(frames, signal)
+      const event = await stt.recognize(frames, AbortSignal.any([signal, timeout]))
       text = event.alternatives?.[0]?.text.trim() ?? ''
     } catch (error) {
       if (!signal.aborted) logger.error('Transcription failed; utterance lost', { error })
