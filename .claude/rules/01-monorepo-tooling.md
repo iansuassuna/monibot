@@ -67,7 +67,7 @@ All extend `base.json` (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverrid
 
 ## Naming
 
-- Files and folders: `kebab-case` (`rag-retrieval.service.ts`, `avatar-canvas.tsx`). Inside a package's `src/`, a file never repeats its folder's name (`schema/knowledge.ts`, not `schema/knowledge-schema.ts`).
+- Files and folders: `kebab-case` (`rag.service.ts`, `element-call-frame.tsx`). Inside a package's `src/`, a file never repeats its folder's name (`schema/knowledge.ts`, not `schema/knowledge-schema.ts`).
 - React components `PascalCase`; functions, variables, instances `camelCase`; module-level constants `SCREAMING_SNAKE_CASE`; types and interfaces `PascalCase`.
 - SQL identifiers `snake_case`, mapped to `camelCase` Drizzle keys.
 

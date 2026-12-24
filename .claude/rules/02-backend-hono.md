@@ -10,7 +10,8 @@ paths:
 
 ```
 apps/api/src/
-├── index.ts                    # composes routers, exports AppType, Bun.serve entry
+├── index.ts                    # composes routers, exports AppType
+├── server.ts                   # Bun.serve entry
 ├── env.ts                      # Zod-parsed process.env (single read site)
 ├── routes/<domain>.routes.ts   # HTTP surface only
 ├── services/<domain>.service.ts# business logic

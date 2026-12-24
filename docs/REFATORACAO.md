@@ -129,7 +129,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 | T3 | P2 | `POST /sessions/matrix-webhook` só é usado pela suíte e2e; o Synapse usa `/api/matrix` | [`sessions.routes.ts:57`](../apps/api/src/routes/sessions.routes.ts) |
 | T4 | P2 | Sem uso: `condition` e `participantName` em `room-store`; `agentDispatched` é sempre `true` | [`room-store.ts`](../apps/web/src/stores/room-store.ts), [`telemetry.ts`](../packages/types/src/telemetry.ts) |
 | T5 | P2 | **Resolvido.** Arquivos indevidos no Git: `Websrc.zip` (cópia do `src` do primeiro commit) e `voice-report.json` (relatório antigo da suíte HTTP) | `apps/web`, `apps/api` |
-| T6 | P2 | Documentação defasada: `ARCHITECTURE.md` descreve a versão original (por exemplo, `minScore` 0,65 contra 0,35 atual); `CLAUDE.md` mantém marcações `[cite: …]` e a etapa de bootstrap já concluída; um comentário diz que cada credencial cria um dispositivo novo, mas ele é fixo | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`CLAUDE.md`](../CLAUDE.md), [`sessions.ts:63`](../apps/web/src/hooks/queries/sessions.ts) |
+| T6 | P2 | Documentação defasada: `ARCHITECTURE.md` descreve a versão original (por exemplo, `minScore` 0,65 contra 0,35 atual); o `CLAUDE.md` foi limpo em 2026-12-24; um comentário diz que cada credencial cria um dispositivo novo, mas ele é fixo | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`CLAUDE.md`](../CLAUDE.md), [`sessions.ts:63`](../apps/web/src/hooks/queries/sessions.ts) |
 
 ## 5. Plano de execução
 
@@ -374,7 +374,8 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 #### Fase 5 — Documentação (P)
 
 - [ ] Reescrever `ARCHITECTURE.md` com o estado atual e dividir o README em guia rápido, operação e metodologia.
-- [ ] Limpar o `CLAUDE.md` e retirar as senhas do README (T6, S5).
+- [x] Limpar o `CLAUDE.md` (T6).
+- [ ] Retirar as senhas do README (S5).
 
 **Dependências:** 0 → 1 → 2. As fases 3 e 4 podem ocorrer em paralelo depois da 2. Se a coleta estiver próxima, as fases 0 e 1 mais os itens S1 e S2 são o mínimo recomendado antes dela.
 
