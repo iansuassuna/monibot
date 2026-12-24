@@ -19,6 +19,7 @@ import {
   type WorkerInferenceConfig,
 } from '@monibot/types'
 import { AgentStatePublisher } from './agent-state-publisher'
+import { AnswerPause } from './answer-pause'
 import {
   fetchE2eeKey,
   fetchSession,
@@ -157,6 +158,14 @@ export default defineAgent<ProcessData>({
         logger.debug('No voice session to interrupt', { sessionId, error })
       }
     }
+    const showAnswerPlaying = () => {
+      mouth?.startPlayback(Date.now())
+      publisher.publish({ state: 'speaking', sources })
+    }
+    const answerPause = new AnswerPause({
+      output: () => agentSession.output.audio,
+      onPlaying: showAnswerPlaying,
+    })
     const speechStatus = new SpeechStatus(publisher)
     const questions = new QuestionStream({
       vad,
@@ -167,7 +176,11 @@ export default defineAgent<ProcessData>({
         // Only paused, the SDK would play the answer to half a question at the next silence.
         stopAnswer()
       },
-      onPhase: (phase) => speechStatus.onPhase(phase),
+      onPhase: (phase) => {
+        // First: an answer that goes on after a noise is `speaking`, not `idle`.
+        answerPause.onPhase(phase)
+        speechStatus.onPhase(phase)
+      },
     })
 
     agentSession.on(voice.AgentSessionEventTypes.MetricsCollected, ({ metrics }) => {
@@ -201,15 +214,23 @@ export default defineAgent<ProcessData>({
     })
 
     agentSession.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState, createdAt }) => {
-      if (newState === 'speaking') mouth?.startPlayback(Date.now())
-      else mouth?.stop()
       if (newState === 'speaking') {
         questions.release()
         tracker.onAgentSpeaking(createdAt)
-        publisher.publish({ state: 'speaking', sources })
-      } else if (newState === 'listening' && publisher.state === 'speaking') {
-        publisher.publish({ state: 'idle' })
+        if (!answerPause.isTranscriptPending) return showAnswerPlaying()
+        // `AgentFalseInterruption` follows in the same tick, and may pause the answer again.
+        queueMicrotask(() => {
+          if (!answerPause.isHeld) showAnswerPlaying()
+        })
+        return
       }
+      mouth?.stop()
+      if (newState === 'listening' && publisher.state === 'speaking')
+        publisher.publish({ state: 'idle' })
+    })
+
+    agentSession.on(voice.AgentSessionEventTypes.AgentFalseInterruption, ({ resumed }) => {
+      if (resumed) answerPause.onResumed()
     })
 
     agentSession.on(voice.AgentSessionEventTypes.ConversationItemAdded, ({ item }) => {
@@ -273,6 +294,7 @@ export default defineAgent<ProcessData>({
         logger.info('Student left the call', { sessionId })
         tracker.onStudentLeft()
         questions.release()
+        answerPause.reset()
         stopAnswer()
         publisher.publish({ state: 'idle' })
       },
