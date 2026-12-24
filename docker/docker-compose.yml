@@ -183,6 +183,8 @@ services:
       MATRIX_PUBLIC_URL: ${MATRIX_PUBLIC_URL:-http://127.0.0.1:8008}
       ELEMENT_CALL_URL: ${ELEMENT_CALL_URL:-http://127.0.0.1:8090}
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?set MATRIX_AS_TOKEN in .env}
+      AUTH_SIGN_UP_CODE: ${AUTH_SIGN_UP_CODE:-}
+      AUTH_CLIENT_IP_HEADER: ${AUTH_CLIENT_IP_HEADER:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres: { condition: service_healthy }

@@ -51,6 +51,10 @@ secrets() {
     value="$(grep -E "^$key=" "$ENV_FILE" | tail -1 | cut -d= -f2-)" || true
     if [ -z "$value" ]; then
       [ "$key" = LLM_REASONING_EFFORT ] || fail "$key is not set in $ENV_FILE"
+      # Kept, the value of an earlier model would go on being sent to this one. The CLI refuses an
+      # empty value through stdin, and this one is no secret.
+      railway variable set --service api --skip-deploys "$key=" >/dev/null
+      echo "  ok  $key (cleared: not set in $ENV_FILE)"
       continue
     fi
     if [ "$key" = LIVEKIT_URL ] && [ "${value#wss://}" = "$value" ]; then
@@ -76,34 +80,62 @@ domains() {
 }
 
 deploy() {
-  local service
+  local service result=0 api_sent_at
   # Not built here, so nothing below would bring it back after a `stop`, and the API needs it.
-  start_if_stopped postgres || true
-  # Recorded with each session: `railway up` sends the files, not their Git history.
-  git describe --always --dirty --exclude='*' \
-    | railway variable set --service agent-worker --skip-deploys --stdin APP_COMMIT >/dev/null
-  for service in ollama speaches synapse element-call api web agent-worker; do
+  start_if_stopped postgres || result=$?
+  [ "$result" != 2 ] || fail "postgres: no deployment that ran was found, and the API needs it. Check it with: bash docker/railway/railway.sh status"
+  api_sent_at="$(date -u +%Y-%m-%dT%H:%M:%S)"
+  for service in ollama speaches synapse element-call api web; do
     echo "▸ $service"
     railway up --service "$service" --detach
   done
   # On the first deploy it started before the domains and the credentials existed.
   start_if_stopped lk-jwt-service || railway redeploy --service lk-jwt-service --yes
+  # An earlier API refuses what a newer worker may record, and the worker drops refused turns. The
+  # earlier worker keeps taking calls meanwhile.
+  echo "▸ agent-worker (after the new api is up; keep this running)"
+  wait_for_new_api "$api_sent_at"
+  # Recorded with each session: `railway up` sends the files, not their Git history.
+  git describe --always --dirty --exclude='*' \
+    | railway variable set --service agent-worker --skip-deploys --stdin APP_COMMIT >/dev/null
+  railway up --service agent-worker --detach
   echo "Follow the builds with: railway service list"
+}
+
+# Waits for the api deployment sent at or after $1 (UTC) to pass its health check, which it only
+# answers with the database migrated.
+wait_for_new_api() {
+  local status attempt
+  for attempt in $(seq 120); do
+    # The CLI fails or returns nothing at times: that is no answer, so it asks again.
+    status="$(railway deployment list --service api --json 2>/dev/null | jq -r --arg since "$1" \
+      '[.[] | select(.createdAt >= $since)] | sort_by(.createdAt) | last | .status // ""' 2>/dev/null)" || status=""
+    case "$status" in
+      SUCCESS) echo "  ok  api"; return 0 ;;
+      FAILED | CRASHED | REMOVED | SKIPPED) fail "the new api did not start ($status), so agent-worker was not deployed. See: railway logs --service api" ;;
+    esac
+    sleep "${API_POLL_SECONDS:-10}"
+  done
+  fail "the new api is not up after 20 minutes, so agent-worker was not deployed. Run deploy again when it is"
 }
 
 # Data services first, so the API finds the database and Synapse when it starts.
 ALL_SERVICES="postgres ollama speaches synapse lk-jwt-service element-call api web agent-worker"
 
 stop() {
-  local service
+  local service output failed=""
   for service in $ALL_SERVICES; do
     # Volumes belong to the service, not to the deployment, so the data stays.
-    if railway down --service "$service" --yes >/dev/null 2>&1; then
+    if output="$(railway down --service "$service" --yes 2>&1)"; then
       echo "  stopped  $service"
-    else
+    elif grep -qi "no deployment" <<<"$output" || is_removed "$service"; then
       echo "  --       $service (nothing running)"
+    else
+      echo "  FAIL     $service: $output" >&2
+      failed="$failed $service"
     fi
   done
+  [ -z "$failed" ] || fail "may still be running, and billed:$failed. Run stop again or check the panel"
   echo "Running: none. The agent worker may take up to 2 minutes to finish its sessions."
 }
 
@@ -113,6 +145,12 @@ last_good_deployment() {
   railway deployment list --service "$1" --json \
     | jq -r '[.[] | select(.status == "SUCCESS" or .status == "REMOVED")] | sort_by(.createdAt) | last
       | if . == null then "" else "\(.status) \(.id)" end'
+}
+
+# Whether the newest deployment that ran is known to be down.
+is_removed() {
+  local found
+  found="$(last_good_deployment "$1" 2>/dev/null)" && [ "${found%% *}" = REMOVED ]
 }
 
 # Prints what it found. Returns 1 when the service runs already, 2 when it never ran.

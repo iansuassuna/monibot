@@ -18,6 +18,7 @@ import {
   agentDispatchMetadataSchema,
   type WorkerInferenceConfig,
 } from '@monibot/types'
+import { APIUserAbortError } from 'openai'
 import { AgentStatePublisher } from './agent-state-publisher'
 import { AnswerPause } from './answer-pause'
 import {
@@ -174,6 +175,7 @@ export default defineAgent<ProcessData>({
       language: env.STT_LANGUAGE,
       onResumed: () => {
         tracker.onQuestionResumed()
+        tutor.onQuestionResumed()
         // Only paused, the SDK would play the answer to half a question at the next silence.
         stopAnswer()
       },
@@ -191,7 +193,7 @@ export default defineAgent<ProcessData>({
             durationMs: metrics.durationMs,
             audioDurationMs: metrics.audioDurationMs,
           })
-          tracker.onSttMetrics({ durationMs: metrics.durationMs })
+          if (!questions.isDropping) tracker.onSttMetrics({ durationMs: metrics.durationMs })
           break
         case 'eou_metrics':
           tracker.onEou({ speechId: metrics.speechId })
@@ -257,7 +259,16 @@ export default defineAgent<ProcessData>({
     )
 
     agentSession.on(voice.AgentSessionEventTypes.Error, ({ error }) => {
+      // Cutting an answer short aborts its synthesis, which the SDK also reports as an error.
+      if ('error' in error && error.error instanceof APIUserAbortError) return
       logger.error('Agent session error', { sessionId, error })
+      const gaveUp =
+        (error.type === 'llm_error' || error.type === 'tts_error') && !error.recoverable
+      if (!gaveUp || !tracker.onAnswerFailed()) return
+      questions.release()
+      // The part generated before the failure must not play: its turn is closed.
+      stopAnswer()
+      publisher.publish({ state: 'idle' })
     })
 
     // A closed voice session must not leave the job in the room: the agent would stay visible in
@@ -275,17 +286,18 @@ export default defineAgent<ProcessData>({
       if (pending > 0) logger.error('Telemetry still pending at shutdown', { sessionId, pending })
     })
 
+    const tutor = new TutorAgent({
+      session,
+      publisher,
+      tracker,
+      questions,
+      onSources: (next) => {
+        sources = next
+      },
+      mouth,
+    })
     await agentSession.start({
-      agent: new TutorAgent({
-        session,
-        publisher,
-        tracker,
-        questions,
-        onSources: (next) => {
-          sources = next
-        },
-        mouth,
-      }),
+      agent: tutor,
       room: ctx.room,
       // A student's client reconnecting (network blip, Element Call re-joining) disconnects them
       // with CLIENT_INITIATED; the SDK default would close the session for good. Keep it open:
@@ -307,6 +319,7 @@ export default defineAgent<ProcessData>({
       },
       onReturned: () => {
         logger.info('Student returned to the call', { sessionId })
+        questions.reset()
         tracker.onStudentReturned()
       },
     })

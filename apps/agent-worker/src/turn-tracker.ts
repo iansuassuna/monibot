@@ -107,8 +107,13 @@ export class TurnTracker {
     this.turn = null
   }
 
+  /** What was said before leaving is over: a question left unfinished is not continued. */
   onStudentReturned(): void {
     this.studentPresent = true
+    this.pendingSttMs = 0
+    if (!this.turn?.resumed) return
+    this.discard(this.turn, 'student_left', null)
+    this.turn = null
   }
 
   onRetrieval({
@@ -127,6 +132,17 @@ export class TurnTracker {
   onRetrievalFailed(): void {
     if (this.turn) this.discard(this.turn, 'retrieval_failed', null)
     this.turn = null
+  }
+
+  /**
+   * The LLM or the TTS gave up. Returns whether the current turn was waiting for that answer; one
+   * already playing is reported by the SDK with the part that was heard.
+   */
+  onAnswerFailed(): boolean {
+    if (!this.turn || this.turn.resumed || this.turn.agentSpeakingAt !== undefined) return false
+    this.discard(this.turn, 'answer_failed', null)
+    this.turn = null
+    return true
   }
 
   /** `speechId` is the answer to this turn, possibly one already generated preemptively. */

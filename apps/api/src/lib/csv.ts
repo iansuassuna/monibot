@@ -2,7 +2,9 @@ type CsvValue = string | number | boolean | null | undefined
 
 function escapeCell(value: CsvValue): string {
   if (value === null || value === undefined) return ''
-  const text = String(value)
+  // Spreadsheets run text that starts like a formula, and students write some of these cells.
+  const text =
+    typeof value === 'string' && /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : String(value)
   return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 

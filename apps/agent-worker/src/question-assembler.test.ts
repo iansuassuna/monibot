@@ -115,6 +115,33 @@ describe('QuestionAssembler', () => {
     ])
   })
 
+  test('words said before the student left do not join the question asked on return', () => {
+    const { assembler, complete, speak } = createAssembler()
+    speak()
+    assembler.onSpeechStart()
+    assembler.onTranscribed({ text: 'Professor, no meu código', endedAt: 1_000 })
+    assembler.release()
+    assembler.reset()
+    // The call's audio only ends that speech once it is back.
+    assembler.onSpeechEnd()
+    assembler.onTranscribed({ text: 'tem um', endedAt: 2_000 })
+    expect(complete).toEqual([])
+    speak()
+    assembler.onTranscribed({ text: 'O que é uma lista?', endedAt: 90_000 })
+    expect(complete.map((question) => question.transcript)).toEqual(['O que é uma lista?'])
+  })
+
+  test('a transcription still queued when the student returns is dropped, not the next one', () => {
+    const { assembler, complete, resumedCount, speak } = createAssembler()
+    speak()
+    assembler.reset()
+    speak()
+    assembler.onTranscribed({ text: 'Professor, no meu código', endedAt: 1_000 })
+    assembler.onTranscribed({ text: 'O que é uma lista?', endedAt: 9_000 })
+    expect(resumedCount()).toBe(0)
+    expect(complete.map((question) => question.transcript)).toEqual(['O que é uma lista?'])
+  })
+
   test('phases follow the student: pieces still queued keep the question being transcribed', () => {
     const { assembler, phases, speak } = createAssembler()
     speak()

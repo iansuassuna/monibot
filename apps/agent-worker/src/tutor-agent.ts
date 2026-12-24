@@ -37,13 +37,21 @@ interface TutorAgentOptions {
  */
 export class TutorAgent extends voice.Agent {
   private readonly options: TutorAgentOptions
-  private lastTurn: { id: string; messageId: string } | undefined
-  /** Messages with part of a question that was completed afterwards. The SDK keeps them. */
+  private lastMessageId: string | undefined
+  /** Messages with part of a question, completed afterwards or abandoned. The SDK keeps them. */
   private readonly partialMessageIds = new Set<string>()
 
   constructor(options: TutorAgentOptions) {
     super({ instructions: buildTutorSystemPrompt() })
     this.options = options
+  }
+
+  /**
+   * The last question was only part of one. The LLM never sees it again: what completes it comes
+   * in a message with the whole question, or never, when the student leaves.
+   */
+  onQuestionResumed(): void {
+    if (this.lastMessageId) this.partialMessageIds.add(this.lastMessageId)
   }
 
   override async sttNode(
@@ -82,8 +90,7 @@ export class TutorAgent extends voice.Agent {
     const turnId = tracker.onUserTurnCompleted(question)
     this.stopIfClosed(turnId)
     newMessage.content = [transcript]
-    if (this.lastTurn?.id === turnId) this.partialMessageIds.add(this.lastTurn.messageId)
-    this.lastTurn = { id: turnId, messageId: newMessage.id }
+    this.lastMessageId = newMessage.id
     turnCtx.items = turnCtx.items.filter(({ id }) => !this.partialMessageIds.has(id))
 
     if (!session.ragEnabled) {

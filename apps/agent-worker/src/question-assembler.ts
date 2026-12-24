@@ -37,11 +37,15 @@ export class QuestionAssembler {
   private speaking = false
   private transcribing = 0
   private taken = false
+  /** Transcriptions queued from before `reset`: their words are dropped. */
+  private stale = 0
+  private speechIsStale = false
 
   constructor(private readonly options: QuestionAssemblerOptions) {}
 
   onSpeechStart(): void {
     this.speaking = true
+    this.speechIsStale = false
     this.options.onPhase('speaking')
     if (!this.taken) return
     this.taken = false
@@ -52,17 +56,25 @@ export class QuestionAssembler {
   onSpeechEnd(): void {
     this.speaking = false
     this.transcribing++
+    if (this.speechIsStale) this.stale++
+    this.speechIsStale = false
     this.options.onPhase('transcribing')
   }
 
   /** Without an utterance, the speech was noise or its transcription failed. */
   onTranscribed(utterance?: Utterance): void {
     this.transcribing--
-    if (utterance) this.utterances.push(utterance)
+    if (this.stale > 0) this.stale--
+    else if (utterance) this.utterances.push(utterance)
     if (this.speaking || this.transcribing > 0) return
     const question = this.complete()
     this.options.onPhase(question ? 'asked' : 'silent')
     if (question) this.options.onComplete(question)
+  }
+
+  /** Whether the next transcription to arrive is from before `reset`, and will be dropped. */
+  get isDropping(): boolean {
+    return this.stale > 0
   }
 
   /** The question to answer now, if it is complete. */
@@ -77,6 +89,17 @@ export class QuestionAssembler {
     if (!this.taken) return
     this.taken = false
     this.utterances = []
+  }
+
+  /**
+   * Forgets everything said so far. Transcriptions arrive in order, so the ones still queued, and
+   * the speech not ended yet, are the next to arrive.
+   */
+  reset(): void {
+    this.taken = false
+    this.utterances = []
+    this.stale = this.transcribing
+    this.speechIsStale = this.speaking
   }
 
   private complete(): Question | undefined {

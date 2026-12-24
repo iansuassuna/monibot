@@ -1,0 +1,1 @@
+ALTER TYPE "public"."turn_discard_reason" ADD VALUE 'answer_failed' BEFORE 'student_left';
