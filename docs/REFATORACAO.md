@@ -139,7 +139,7 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
 | 2 | Preparação para o teste externo | Feita |
-| 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | No ar no Railway; faltam o backup e o teste em duas redes. O laboratório fica para depois |
+| 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | Feita em 2026-12-24, no Railway, com o teste em duas redes. O backup foi adiado para antes da coleta. O laboratório fica para depois |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Aguarda |
@@ -186,13 +186,18 @@ Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situaç�
 - [x] O tempo de transcrição no Railway não é estável. Em 2026-12-22, com a mesma configuração, cada fala levou de 2,9 a 7,3 vezes a própria duração em duas chamadas (até 33 s) e, depois de um novo `deploy`, de 0,5 a 1,0 vez na maioria (de 1,7 a 4,6 s). A primeira fala depois de um tempo parado ainda levou de 7 a 10 s. Na fala mais lenta, o speaches usou em média 0,6 núcleo, o que sugere falta de processador na máquina compartilhada; a causa não foi confirmada. Serve para testar a chamada, não para medir latência.
 - [x] Ligar e desligar descarrega os modelos, e a primeira resposta de cada sessão demorava mais: no Railway, 23,8 s contra 11,8 s no turno seguinte, com o speaches recém-iniciado. Desde 2026-12-21, o speaches do Railway aquece o Whisper e o Piper ao iniciar (`docker/railway/speaches/start.sh`, que registra `warm-up done`), como o `bun run up` faz localmente. No `test:voice-e2e` logo depois, o primeiro turno levou 6,3 s. O Ollama ainda não era aquecido: naquele teste, a primeira busca levou de 0,35 a 1,7 s. Desde 2026-12-22, o Ollama do Railway também carrega o modelo de embeddings ao iniciar (`docker/railway/ollama/start.sh`): a carga levou 17,5 s, mais que os 10 s que o worker espera, e a primeira pergunta depois do `deploy` foi descartada.
 - [x] O Railway guarda o stdout dos serviços. Nos logs da chamada de 2026-12-21 (worker, API, speaches, Ollama, site e Synapse), nenhuma fala apareceu: o SDK registra `[redacted]` nos campos `lk.pii.*`, e o speaches, só as requisições. O `docker/data/external.log` não existe no Railway; os motivos de descarte continuam em `discarded_turns`.
-- [ ] Backup do Postgres, com um teste de restauração. Os backups do painel exigem o plano Pro, que não temos. Alternativa, ainda não testada: `pg_dump` por `railway ssh`, com a cópia em `docker/data/backups/` (fora do Git), restaurada em um banco local temporário. Não inclui o volume do Synapse.
+- [ ] Backup do Postgres, com um teste de restauração. **Adiado para antes da coleta** (decidido em 2026-12-24): até lá, o banco só tem dados de teste. Os backups do painel exigem o plano Pro, que não temos. Alternativa, ainda não testada: `pg_dump` por `railway ssh`, com a cópia em `docker/data/backups/` (fora do Git), restaurada em um banco local temporário. Não inclui o volume do Synapse.
 - [x] Uma chamada de voz no Railway, `test:e2e` e `test:voice-e2e` contra ele. Feitos em 2026-12-21:
   - `test:e2e` com 44 de 44, pelo site e com o banco pelo proxy TCP.
   - Chamada de voz com 4 turnos: 2 válidos, 1 descartado por medições incompletas e 1 por fim de fala desconhecido.
   - A chamada só funcionou depois de duas correções. A imagem do worker não tinha os certificados raiz, e o `rtc-node` não abria o `wss://` do LiveKit Cloud. A busca da sala do aluno também desistia quando uma sala fechava no meio da consulta.
   - `test:voice-e2e` com 9 de 9 (RAG e avatar), com a pergunta sintetizada por um speaches local. Transcrição 4,0 s, RAG 0,9 s, primeiro token 0,4 s, voz 0,2 s e espera total 6,3 s.
-- [ ] Entrar de duas redes diferentes e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações. A troca do fluxo, que vinha antes, terminou em 2026-12-22.
+- [x] Entrar de duas redes diferentes e conferir voz, MoniBot visível, compartilhar tela, reações (inclusive abaixar a mão) e configurações. A troca do fluxo, que vinha antes, terminou em 2026-12-22.
+  - Teste em 2026-12-24: pelos logs, dois alunos se conectaram à mesma chamada, o MoniBot entrou, respondeu e saiu, e os dois chegaram ao questionário. O pesquisador confirmou voz, reações, mão, configurações e, em uma segunda chamada, o compartilhamento de tela.
+  - Uma pergunta dita em 3 trechos virou um só turno, o que confere no Railway a correção das pausas.
+  - Esse turno foi descartado (`incomplete_measurements`), embora a resposta tenha sido ouvida inteira. O aluno falou antes da saudação; ela foi cancelada pela pergunta, e o `TurnTracker` tomou o fim da saudação pelo fim da resposta. Corrigido no mesmo dia: o fim da saudação não fecha turno nenhum. Reproduzido localmente, com um agravante: se a saudação terminava durante a busca, o aluno ficava sem resposta.
+  - O que o aluno diz nos 3 primeiros segundos da primeira fala do MoniBot é ignorado, sem aviso. É uma proteção do LiveKit contra eco (`aecWarmupDuration`). **Decidir:** desligar (o navegador já trata eco, mas isso precisa de teste com caixa de som) ou manter e orientar os alunos a esperar a saudação.
+  - O serviço do modelo de linguagem, com um modelo gratuito, recusou pedidos por excesso (429) nos testes locais de 2026-12-24. O turno fica sem resposta. Considerar na escolha do modelo da coleta.
 - Repetir o teste depois da etapa 7.
 
 Não usar dados reais de alunos: a fala e as transcrições passam pelo Railway, pelo LiveKit Cloud e pelo serviço do modelo de linguagem, todos fora do Brasil. Para uma coleta lá, o termo de consentimento e a aprovação ética precisam prever isso (decisão 8 da seção 6). As latências do Railway não são comparáveis com as locais.
@@ -436,8 +441,8 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 
 | # | Passo | Depende de |
 |---|---|---|
-| 1 | Railway: backup do Postgres, com teste de restauração | Serviços ligados |
-| 2 | Teste em duas redes, que fecha a etapa 3 | Outra pessoa, em outra rede |
+| 1 | Railway: backup do Postgres, com teste de restauração. Adiado: fazer antes do passo 8 | Serviços ligados |
+| 2 | Teste em duas redes, que fecha a etapa 3 (feito em 2026-12-24) | Outra pessoa, em outra rede |
 | 3 | Levar a `refactor` para a `main` | Passo 2 |
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito), só as próprias sessões (S1) e condição escondida do aluno (S2, feito) | Decisões 5 e 9 |
@@ -517,3 +522,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-24 | Juntar em um só turno a pergunta feita com pausas | Aprovado, depois de reproduzir o problema |
 | 2026-12-24 | Status "Entendendo" na chamada, sem depender do modelo de transcrição | Aprovado |
 | 2026-12-24 | Resposta pausada enquanto a fala do aluno por cima dela é transcrita | Aprovado |
+| 2026-12-24 | Backup do Postgres do Railway adiado para antes da coleta | Decidido pelo pesquisador |
