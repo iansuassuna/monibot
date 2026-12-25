@@ -111,9 +111,9 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 
 | ID | Pri. | Problema | Onde |
 |---|---|---|---|
-| A1 | P1 | O ciclo de vida da sessão está espalhado: ativação e despacho são coordenados pela rota de token, por `matrix.service` e por `matrix-students.service`, e `matrix.service` grava direto em `tutoring_sessions` | [`sessions.routes.ts:66`](../apps/api/src/routes/sessions.routes.ts), [`matrix.service.ts:142`](../apps/api/src/services/matrix.service.ts) |
-| A2 | P1 | "A sala real já é conhecida?" é deduzido do prefixo `monibot-` no nome da sala | [`sessions.service.ts:36`](../apps/api/src/services/sessions.service.ts) |
-| A3 | P1 | Operações parciais sem recuperação: se o `INSERT` falha, a sala Matrix fica órfã; se o Matrix está fora do ar no encerramento, a sala nunca é fechada | [`sessions.service.ts:46`](../apps/api/src/services/sessions.service.ts) |
+| A1 | P1 | **Resolvido na etapa 6.** O ciclo de vida da sessão está espalhado: ativação e despacho são coordenados pela rota de token, por `matrix.service` e por `matrix-students.service`, e `matrix.service` grava direto em `tutoring_sessions` | [`sessions.routes.ts:66`](../apps/api/src/routes/sessions.routes.ts), [`matrix.service.ts:142`](../apps/api/src/services/matrix.service.ts) |
+| A2 | P1 | **Resolvido na etapa 6.** "A sala real já é conhecida?" é deduzido do prefixo `monibot-` no nome da sala | [`sessions.service.ts:36`](../apps/api/src/services/sessions.service.ts) |
+| A3 | P1 | Operações parciais sem recuperação: se o `INSERT` falha, a sala Matrix fica órfã; se o Matrix está fora do ar no encerramento, a sala nunca é fechada | [`call.service.ts`](../apps/api/src/services/call.service.ts) |
 | A4 | P1 | O `entry` do worker tem cerca de 180 linhas e mistura configuração, modelos, eventos, telemetria e encerramento; não é testável | [`main.ts:44`](../apps/agent-worker/src/main.ts) |
 | A5 | P1 | **Resolvido na etapa 5.** Sessão vinculada a uma chamada externa abre a sala embutida, que a API recusa com 409; o aluno lê "Esta ação já foi realizada" | [`tutoring-room.tsx:52`](../apps/web/src/components/room/tutoring-room.tsx), [`matrix-students.service.ts:53`](../apps/api/src/services/matrix-students.service.ts), [`errors.ts:7`](../apps/web/src/lib/errors.ts) |
 | A6 | P2 | **Resolvido na etapa 5.** As duas salas repetem cabeçalho e layout, e os dois ouvintes de estado repetem a validação | `room-stage.tsx` (removido), [`element-call-room.tsx`](../apps/web/src/components/room/element-call-room.tsx) |
@@ -144,8 +144,8 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | Feita em 2026-12-24, no Railway, com o teste em duas redes. O backup foi adiado para antes da coleta. O laboratório fica para depois |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
-| 6 | Backend da chamada | Em andamento desde 2026-12-25 |
-| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Aguarda a etapa 6 |
+| 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52). Falta uma chamada de voz completa depois dela |
+| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Em andamento desde 2026-12-25 |
 | 6.2 | Uma chave por participante | Aguarda a 6.1 |
 | 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
@@ -273,9 +273,16 @@ Site, API, banco e embeddings no servidor do laboratório. Aguarda a resposta do
 
 ### Etapa 6 — Backend da chamada
 
-Em andamento desde 2026-12-25. A1 e A2 continuam abertos.
+Feita em 2026-12-25, nos PRs 46, 47, 49 e 52. Resolve A1 e A2 e cobre parte do R3.
 
-- Um serviço de chamada (criar, entrar, sair, encerrar), um endpoint de entrada e um canal de eventos da sessão que envia o estado atual ao conectar. Cobre A1, A2 e parte do R3.
+- [x] Um endpoint para entrar na chamada, `POST /sessions/:id/call` (PR 46).
+- [x] A adoção da sala real gravada no banco, em `call_room_adopted`, no lugar da dedução pelo prefixo `monibot-` (A2, PR 47).
+- [x] Um canal de eventos da sessão, `GET /sessions/:id/events`, que envia o estado atual ao conectar (PR 49).
+- [x] Um serviço de chamada, o `call.service.ts`: criar, entrar, registrar a entrada do aluno e encerrar (A1, PRs 47 e 52). O `sessions.service.ts` só lê e grava `tutoring_sessions`.
+- [x] Removidas as rotas substituídas, `POST /:id/matrix-credentials` e `GET /:id/agent-events` (PR 52). O worker continua a enviar os estados por `POST /:id/agent-events`.
+- [ ] Uma chamada de voz completa (`test:voice-e2e` ou no Railway). Nenhuma foi feita desde essas mudanças; até aqui passaram o `test:e2e` e os testes unitários.
+- **Fora desta etapa:** recuperar a criação e o encerramento que falham no meio (A3).
+- **Deploy:** a `api` precisa estar no ar antes da `web`, e sem chamada em andamento. Uma página aberta antes do deploy usa as rotas removidas: precisa ser recarregada.
 
 ### Etapas 6.1 e 6.2 — Migração para o `matrix_2_0`
 
@@ -384,8 +391,8 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [x] Criar um contrato de sessão para o aluno, sem condições experimentais (S2). Feito em 2026-12-23. O aluno recebe só título, status e tipo de chamada; RAG, avatar e modelo vão só para o pesquisador e o worker. O questionário informa à parte se há avatar para avaliar, o que o aluno já viu na chamada.
   - **Decidido em 2026-12-23:** a chamada fica como está. Com RAG, o aluno continua vendo "Consultando o material", a cor do avatar durante a busca e as fontes. Motivos do pesquisador: ajuda no debug, mostra que o MoniBot não travou, e a maioria dos alunos não sabe o que é RAG.
   - **Para a metodologia:** a comparação é entre "LLM com RAG e fontes visíveis" e "LLM isolado". Não dá para separar o efeito da resposta do efeito do painel, e quem fizer as duas condições pode notar a diferença. Mudar isso só antes da coleta.
-- [ ] Concentrar em um único serviço as transições `scheduled → active → ended`, a adoção da sala e o despacho do agente (A1).
-- [ ] Substituir o prefixo `monibot-` por estado explícito no banco (A2).
+- [x] Concentrar em um único serviço as transições `scheduled → active → ended`, a adoção da sala e o despacho do agente (A1). Feito em 2026-12-25, na etapa 6.
+- [x] Substituir o prefixo `monibot-` por estado explícito no banco (A2). Feito em 2026-12-25, na etapa 6.
 - [ ] Compensar a criação que falha e permitir repetir o fechamento da sala (A3).
 - [ ] Separar a chave de cifragem de `AGENT_SECRET`, com plano para sessões abertas (S4).
 - [ ] Migrar a suíte e2e para `/api/matrix` e remover o webhook duplicado (T3).
@@ -478,7 +485,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 
 ## 5.3 Próximos passos até a coleta
 
-> Ordem proposta em 2026-12-22. As etapas 6, 7 e 8 só começam quando o pesquisador disser. A etapa 6 começou em 2026-12-25.
+> Ordem proposta em 2026-12-22. As etapas 6, 7 e 8 só começam quando o pesquisador disser. A etapa 6 foi feita em 2026-12-25.
 
 | # | Passo | Depende de |
 |---|---|---|
@@ -488,7 +495,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (em andamento), `matrix_2_0` com a senha compartilhada, chaves por participante e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada, chaves por participante e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
@@ -540,7 +547,7 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-17 | L5. Apagar o cache `apps/web/.next` | Aprovado e feito |
 | 2026-12-17 | R1. Remover o vínculo com chamadas externas do Element Call | Adiado; depois incluído na etapa 5 |
 | 2026-12-17 | R2. Identificador único por turno (D1) | Adiado; feito em 2026-12-23 |
-| 2026-12-17 | R3. Ciclo de vida da sessão em um só serviço (A1) | Adiado; parte entra na etapa 6 |
+| 2026-12-17 | R3. Ciclo de vida da sessão em um só serviço (A1) | Adiado; feito em 2026-12-25, na etapa 6, menos a recuperação de operações parciais (A3) |
 | 2026-12-17 | Ports & Adapters, fluxo único com Matrix e chamada mais integrada | Aprovado (etapas 5 a 8) |
 | 2026-12-17 | Element Call | Continua no pacote completo, como widget e com a barra dele; descartados o componente React experimental e a abertura em outra aba |
 | 2026-12-17 | Redução dos scripts | Aprovado (etapa 4) |
