@@ -3,6 +3,7 @@ import type { MatrixCallMemberEvent, SessionParticipant } from '@monibot/types'
 import { asc, eq } from 'drizzle-orm'
 import { env } from '../env'
 import { studentMatrixUserId } from '../lib/matrix-rtc'
+import { sessionEventHub } from '../lib/session-event-hub'
 
 /** The web account behind a Matrix one. Its id is a hash of the web user's, so it cannot be read back. */
 async function findUserIdByMatrixId(matrixUserId: string): Promise<string | undefined> {
@@ -24,6 +25,7 @@ export async function recordParticipant(
     .insert(sessionParticipants)
     .values({ sessionId, userId, joinedAt: new Date(origin_server_ts) })
     .onConflictDoNothing({ target: [sessionParticipants.sessionId, sessionParticipants.userId] })
+  sessionEventHub.publishStudentJoined(sessionId, new Date(origin_server_ts))
   return true
 }
 

@@ -12,9 +12,11 @@
  * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call token checks do
  * need LiveKit, where lk-jwt-service creates the room.
  */
+import { isDeepStrictEqual } from 'node:util'
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
 import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
+import { type SessionEvent, type SessionEventType, sessionEventSchemas } from '@monibot/types'
 import { eq } from 'drizzle-orm'
 
 const logger = createLogger('ApiE2E')
@@ -710,6 +712,147 @@ await check('agent events stream requires a signed-in user (401)', async () => {
   assert(status === 401, `status ${status}`)
   return status
 })
+
+/** Opens the session's event stream; `next` waits for the next event other than a ping. */
+async function openSessionEvents(sessionId: string) {
+  const connection = new AbortController()
+  const response = await fetch(`${baseUrl}/api/sessions/${sessionId}/events`, {
+    headers: { cookie: student },
+    signal: AbortSignal.any([connection.signal, AbortSignal.timeout(20_000)]),
+  })
+  assert(response.status === 200 && response.body, `stream status ${response.status}`)
+  const cacheControl = response.headers.get('cache-control')
+  assert(cacheControl === 'no-cache, no-transform', `cache-control ${cacheControl}`)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  const next = async (): Promise<SessionEvent | 'closed'> => {
+    for (;;) {
+      const end = buffer.indexOf('\n\n')
+      if (end === -1) {
+        const { done, value } = await reader.read()
+        if (done) return 'closed'
+        buffer += value
+        continue
+      }
+      const lines = buffer.slice(0, end).split('\n')
+      buffer = buffer.slice(end + 2)
+      const field = (name: string) =>
+        lines.find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2) ?? ''
+      const type = field('event')
+      if (type === 'ping') continue
+      assert(type in sessionEventSchemas, `unknown event ${type}`)
+      const schema = sessionEventSchemas[type as SessionEventType]
+      return { type, data: schema.parse(JSON.parse(field('data'))) } as SessionEvent
+    }
+  }
+  /** The next event must be exactly this one. */
+  const expectNext = async (expected: SessionEvent | 'closed') => {
+    const received = await next()
+    assert(
+      isDeepStrictEqual(received, expected),
+      `expected ${JSON.stringify(expected)}, got ${JSON.stringify(received)}`
+    )
+  }
+  return { expectNext, disconnect: () => connection.abort() }
+}
+
+await check('session events require a signed-in user and an existing session', async () => {
+  const anonymous = await call(`/api/sessions/${ragSessionId}/events`)
+  assert(anonymous.status === 401, `anonymous: ${anonymous.status}`)
+  const missing = await call(`/api/sessions/${crypto.randomUUID()}/events`, { cookie: student })
+  assert(missing.status === 404, `missing session: ${missing.status}`)
+  expectEnvelopeError(missing.json, 'NOT_FOUND')
+  return missing.status
+})
+
+await check(
+  'session events start with the current state, follow the call and stop at its end',
+  async () => {
+    const created = await call('/api/sessions', {
+      cookie: researcher,
+      body: { title: 'E2E eventos' },
+    })
+    const session = dataOf<{ id: string; matrixRoomId: string }>(created.json)
+    const report = async (path: string, body: object) => {
+      const { status, text } = await call(`/api/sessions/${session.id}/${path}`, {
+        headers: { 'x-agent-secret': agentSecret },
+        body,
+      })
+      assert(status === 200 || status === 202, `${path}: ${status} ${text}`)
+    }
+    const at = Date.now()
+    const question = { state: 'thinking' as const, at, studentTranscript: 'O que é um laço?' }
+
+    try {
+      const first = await openSessionEvents(session.id)
+      await first.expectNext({
+        type: 'snapshot',
+        data: {
+          status: 'scheduled',
+          studentJoinedAt: null,
+          agentPresent: false,
+          agentState: null,
+        },
+      })
+      await report('agent-presence', { state: 'joined' })
+      await first.expectNext({ type: 'agent-presence', data: { present: true } })
+      await report('agent-presence', { state: 'heartbeat' })
+      await report('agent-events', question)
+      await first.expectNext({ type: 'agent-state', data: question })
+
+      const credentials = await call(`/api/sessions/${session.id}/matrix-credentials`, {
+        cookie: student,
+        method: 'POST',
+      })
+      const { userId } = dataOf<{ userId: string }>(credentials.json)
+      const event = memberEvent(session.matrixRoomId)
+      const joinedAt = new Date(event.origin_server_ts).toISOString()
+      await call(`/api/matrix/_matrix/app/v1/transactions/txn-${crypto.randomUUID()}`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${matrixSecret}` },
+        // No device: a member that cannot be looked up in LiveKit counts as connected.
+        body: {
+          events: [
+            { ...event, sender: userId, content: { ...event.content, device_id: undefined } },
+          ],
+        },
+      })
+      await first.expectNext({ type: 'student-joined', data: { joinedAt } })
+      first.disconnect()
+
+      const second = await openSessionEvents(session.id)
+      await second.expectNext({
+        type: 'snapshot',
+        data: {
+          status: 'active',
+          studentJoinedAt: joinedAt,
+          agentPresent: true,
+          agentState: { state: 'thinking', at },
+        },
+      })
+      await report('agent-presence', { state: 'left' })
+      await second.expectNext({ type: 'agent-presence', data: { present: false } })
+      await call(`/api/sessions/${session.id}/end`, { cookie: researcher, method: 'POST' })
+      await second.expectNext({ type: 'ended', data: { status: 'ended' } })
+      await second.expectNext('closed')
+
+      const afterEnd = await openSessionEvents(session.id)
+      await afterEnd.expectNext({
+        type: 'snapshot',
+        data: {
+          status: 'ended',
+          studentJoinedAt: joinedAt,
+          agentPresent: false,
+          agentState: null,
+        },
+      })
+      await afterEnd.expectNext('closed')
+    } finally {
+      await call(`/api/sessions/${session.id}/end`, { cookie: researcher, method: 'POST' })
+    }
+    return 200
+  }
+)
 
 await check(
   'sessions from before the Matrix call rooms are kept but cannot be joined',

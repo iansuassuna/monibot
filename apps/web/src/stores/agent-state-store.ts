@@ -32,7 +32,8 @@ export const useAgentStateStore = create<AgentStateStore>()(
       ...initialState,
       applyEvent: (event) =>
         set((current) => {
-          // SSE delivery is not ordered across reconnects.
+          // SSE delivery is not ordered across reconnects, and each one starts with a snapshot of the
+          // last state, which the page may already have moved past.
           if (event.at < current.lastEventAt) return current
           const transcript = [...current.transcript]
           const turnId = event.turnId ?? String(event.at)
