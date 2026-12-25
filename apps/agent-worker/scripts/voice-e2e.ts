@@ -192,13 +192,13 @@ function recordEvent(json: string) {
   logger.info(`agent state: ${parsed.data.state}`)
 }
 
-/** Follows the API's SSE stream, as the page that embeds Element Call does. */
-async function followAgentEvents(signal: AbortSignal): Promise<void> {
-  const response = await fetch(`${origin}/api/sessions/${sessionId}/agent-events`, {
+/** Follows the session's event stream, as the page that embeds Element Call does. */
+async function followSessionEvents(signal: AbortSignal): Promise<void> {
+  const response = await fetch(`${origin}/api/sessions/${sessionId}/events`, {
     headers: { cookie: studentCookie },
     signal,
   })
-  if (!response.ok || !response.body) throw new Error(`agent-events failed: ${response.status}`)
+  if (!response.ok || !response.body) throw new Error(`session events failed: ${response.status}`)
   let buffer = ''
   for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
     const messages = (buffer + chunk).split('\n\n')
@@ -213,8 +213,8 @@ async function followAgentEvents(signal: AbortSignal): Promise<void> {
 }
 
 const eventStream = new AbortController()
-followAgentEvents(eventStream.signal).catch((error: unknown) => {
-  if (!eventStream.signal.aborted) logger.error('agent event stream failed', { error })
+followSessionEvents(eventStream.signal).catch((error: unknown) => {
+  if (!eventStream.signal.aborted) logger.error('session event stream failed', { error })
 })
 const room = new Room()
 // Anything the LiveKit server could read: the page gets the agent's events from the API instead.

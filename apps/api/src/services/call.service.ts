@@ -1,12 +1,77 @@
 import type { TutoringSessionRow } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
+import type { CreateTutoringSession, MatrixCallCredentials, TutoringSession } from '@monibot/types'
 import { env } from '../env'
-import { agentLivekitIdentity } from '../lib/matrix-rtc'
-import { ensureAgentDispatched } from './livekit.service'
+import { HttpError } from '../lib/http-error'
+import { agentLivekitIdentity, callFocusFromRoomState, roomCreatedBy } from '../lib/matrix-rtc'
+import { sessionEventHub } from '../lib/session-event-hub'
+import { ensureAgentDispatched, retireSessionAgent } from './livekit.service'
+import { getRoomState } from './matrix-client.service'
+import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
+import { type CallParticipant, loginStudentToCallRoom } from './matrix-students.service'
 import { recordParticipant } from './session-participants.service'
-import { adoptCallRoom, markSessionActive } from './sessions.service'
+import {
+  adoptCallRoom,
+  getAgentE2eeKey,
+  getSessionRow,
+  hasAdoptedCallRoom,
+  insertSession,
+  markSessionActive,
+  markSessionEnded,
+  toTutoringSession,
+} from './sessions.service'
 
 const logger = createLogger('CallService')
+
+/** Creates a session with its own encrypted Matrix call room. */
+export async function createSession(input: CreateTutoringSession): Promise<TutoringSession> {
+  return insertSession(input, await createCallRoom(input.title))
+}
+
+/**
+ * Gives a signed-in user what their page needs to join the session's call in embedded Element
+ * Call. Only call rooms the API created qualify: some older sessions have none, or were linked to
+ * a call started elsewhere.
+ */
+export async function enterCall(
+  sessionId: string,
+  participant: CallParticipant
+): Promise<MatrixCallCredentials> {
+  const row = await getSessionRow(sessionId)
+  if (row.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
+  if (!row.matrixRoomId) {
+    throw new HttpError(409, 'CONFLICT', 'Tutoring session has no Matrix call room')
+  }
+  const roomId = row.matrixRoomId
+  const roomState = await getRoomState(roomId)
+  if (!roomCreatedBy(roomState, env.MATRIX_BOT_USER_ID)) {
+    throw new HttpError(409, 'CONFLICT', 'The call room was linked, not created by MoniBot')
+  }
+
+  const login = await loginStudentToCallRoom(sessionId, roomId, participant)
+  const { sharedKey } = await getAgentE2eeKey(sessionId)
+  if (!sharedKey) throw new HttpError(409, 'CONFLICT', 'Tutoring session has no call key')
+  // A rejoin from the same device republishes an identical membership, which Synapse drops: no
+  // event, no dispatch. The student is about to join, so make sure the agent will be there.
+  // That membership is still in the room state.
+  const wasInCall = callFocusFromRoomState(roomState, env.MATRIX_BOT_USER_ID) !== undefined
+  if (wasInCall && hasAdoptedCallRoom(row)) {
+    await ensureAgentDispatched(row.livekitRoomName, {
+      sessionId,
+      participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
+    }).catch((error: unknown) =>
+      logger.warn('Could not ensure the agent before the student joins', { sessionId, error })
+    )
+  }
+
+  return {
+    homeserverUrl: env.MATRIX_PUBLIC_URL ?? env.MATRIX_HOMESERVER_URL,
+    elementCallUrl: env.ELEMENT_CALL_URL,
+    ...login,
+    roomId,
+    callPassword: sharedKey,
+  }
+}
 
 /** A student entered a session's call, whichever Matrix event said so. */
 export interface StudentJoinedFact {
@@ -45,4 +110,15 @@ export async function studentJoined({
     roomName: active.livekitRoomName,
   })
   return active
+}
+
+/** Ends the session and takes everyone out of its call; an ended session is left unchanged. */
+export async function endSession(id: string): Promise<TutoringSession> {
+  const row = await getSessionRow(id)
+  if (row.status === 'ended') return toTutoringSession(row)
+  const ended = await markSessionEnded(row)
+  sessionEventHub.publishEnded(id)
+  await retireSessionAgent(row.livekitRoomName, id)
+  if (row.matrixRoomId) await closeCallRoom(row.matrixRoomId, id)
+  return toTutoringSession(ended)
 }

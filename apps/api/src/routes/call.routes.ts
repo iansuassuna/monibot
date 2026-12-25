@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
 import { requireSession } from '../middlewares/auth.middleware'
-import { enterCall } from '../services/matrix-students.service'
+import { enterCall } from '../services/call.service'
 
 /** Mounted under `/sessions`, beside `sessionsRoutes`. */
 export const callRoutes = new Hono().post(
