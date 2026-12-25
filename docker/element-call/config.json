@@ -5,5 +5,5 @@
       "server_name": "localhost"
     }
   },
-  "matrix_rtc_mode": "compatibility"
+  "matrix_rtc_mode": "matrix_2_0"
 }
