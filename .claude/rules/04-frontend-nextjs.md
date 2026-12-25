@@ -70,7 +70,7 @@ export function useSessions() {
 
 - Synchronous UI, room controls, and real-time voice/avatar state live in `src/stores/`:
   - `room-store.ts`: layout of the room page (side panel).
-  - `agent-state-store.ts`: `AgentState` (`idle | listening | understanding | searching_rag | thinking | speaking`), live transcript, last retrieved sources — from the API's SSE stream (`AgentEventsListener`, `EventSource` on `rpc…['agent-events'].$url()`).
+  - `agent-state-store.ts`: `AgentState` (`idle | listening | understanding | searching_rag | thinking | speaking`), live transcript, last retrieved sources — from the session's event stream (`AgentEventsListener`, see *Element Call room*).
 - Select narrowly: `useRoomStore((s) => s.sidePanelOpen)`. Never subscribe to the whole store.
 - Stores hold no server data (that is Query's job).
 - Use `devtools`; `persist` only with an explicit `partialize` whitelist.

@@ -39,7 +39,9 @@ export const sessionEventsRoutes = new Hono().get(
         clearInterval(heartbeat)
       }
     })
-    // See `GET /sessions/:id/agent-events`: proxies must neither compress nor buffer the stream.
+    // The web reaches this stream through Next's rewrite proxy, whose gzip would hold events in
+    // its buffer; `no-transform` keeps proxies from compressing (or nginx from buffering) it.
+    // Set on the context: Hono re-applies context headers over the returned response's.
     c.header('Cache-Control', 'no-cache, no-transform')
     c.header('X-Accel-Buffering', 'no')
     return response

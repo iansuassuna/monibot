@@ -710,10 +710,15 @@ await check('agent events relay accepts the agent and reports open viewers (202)
   return status
 })
 
-await check('agent events stream requires a signed-in user (401)', async () => {
-  const { status } = await call(`/api/sessions/${ragSessionId}/agent-events`, { method: 'GET' })
-  assert(status === 401, `status ${status}`)
-  return status
+await check('the routes replaced by /call and /events are gone (404)', async () => {
+  const credentials = await call(`/api/sessions/${ragSessionId}/matrix-credentials`, {
+    cookie: student,
+    method: 'POST',
+  })
+  assert(credentials.status === 404, `credentials status ${credentials.status}`)
+  const stream = await call(`/api/sessions/${ragSessionId}/agent-events`, { cookie: student })
+  assert(stream.status === 404, `stream status ${stream.status}`)
+  return stream.status
 })
 
 /** Opens the session's event stream; `next` waits for the next event other than a ping. */
@@ -803,7 +808,7 @@ await check(
       await report('agent-events', question)
       await first.expectNext({ type: 'agent-state', data: question })
 
-      const credentials = await call(`/api/sessions/${session.id}/matrix-credentials`, {
+      const credentials = await call(`/api/sessions/${session.id}/call`, {
         cookie: student,
         method: 'POST',
       })
@@ -1090,20 +1095,22 @@ await check('entering the call requires a signed-in user (401)', async () => {
   return status
 })
 
-await check('the older credentials endpoint logs in on the same call device', async () => {
-  const { status, json, response } = await call(
-    `/api/sessions/${callSessionId}/matrix-credentials`,
-    { cookie: student, method: 'POST' }
-  )
-  assert(status === 200, `status ${status}`)
-  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
-  const credentials = dataOf<{ userId: string; deviceId: string; accessToken: string }>(json)
-  assert(credentials.userId === callMember.userId, 'same Matrix account')
-  assert(credentials.deviceId === callMember.deviceId, 'same device')
-  assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
-  assert((await matrixWhoamiStatus(issuedAccessToken)) === 200, 'the first login still works')
-  return status
-})
+await check(
+  'entering the call again logs in on the same device and keeps the first login',
+  async () => {
+    const { status, json } = await call(`/api/sessions/${callSessionId}/call`, {
+      cookie: student,
+      method: 'POST',
+    })
+    assert(status === 200, `status ${status}`)
+    const credentials = dataOf<{ userId: string; deviceId: string; accessToken: string }>(json)
+    assert(credentials.userId === callMember.userId, 'same Matrix account')
+    assert(credentials.deviceId === callMember.deviceId, 'same device')
+    assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
+    assert((await matrixWhoamiStatus(issuedAccessToken)) === 200, 'the first login still works')
+    return status
+  }
+)
 
 interface Participant {
   sessionId: string
