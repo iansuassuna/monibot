@@ -124,13 +124,9 @@ interface CallJoin {
 
 /** What Element Call does for the student, with the credentials the web page receives. */
 async function joinCall(): Promise<CallJoin> {
-  const credentials = (await apiJson(
-    `/api/sessions/${sessionId}/matrix-credentials`,
-    studentCookie,
-    {
-      method: 'POST',
-    }
-  )) as MatrixCallCredentials
+  const credentials = (await apiJson(`/api/sessions/${sessionId}/call`, studentCookie, {
+    method: 'POST',
+  })) as MatrixCallCredentials
   const matrix = async (method: string, path: string, body?: unknown) => {
     const response = await fetch(new URL(path, credentials.homeserverUrl), {
       method,
