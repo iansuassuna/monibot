@@ -80,43 +80,55 @@ domains() {
 }
 
 deploy() {
-  local service result=0 api_sent_at
+  local result=0 sent_at
   # Not built here, so nothing below would bring it back after a `stop`, and the API needs it.
   start_if_stopped postgres || result=$?
   [ "$result" != 2 ] || fail "postgres: no deployment that ran was found, and the API needs it. Check it with: bash docker/railway/railway.sh status"
-  api_sent_at="$(date -u +%Y-%m-%dT%H:%M:%S)"
-  for service in ollama speaches synapse element-call api web; do
-    echo "▸ $service"
-    railway up --service "$service" --detach
-  done
+  sent_at="$(date -u +%Y-%m-%dT%H:%M:%S)"
+  send ollama speaches synapse
+  # An earlier Synapse sends the memberships of a newer API as ordinary events and says nothing:
+  # MoniBot would be missing from the calls.
+  wait_for_new synapse "$sent_at" "api, element-call, web and agent-worker"
   # On the first deploy it started before the domains and the credentials existed.
   start_if_stopped lk-jwt-service || railway redeploy --service lk-jwt-service --yes
-  # An earlier API refuses what a newer worker may record, and the worker drops refused turns. The
-  # earlier worker keeps taking calls meanwhile.
-  echo "▸ agent-worker (after the new api is up; keep this running)"
-  wait_for_new_api "$api_sent_at"
+  send api
+  # An earlier API refuses what a newer worker may record, and the worker drops refused turns. It
+  # also lacks the routes and the call events that a newer page or Element Call may use. The earlier
+  # worker keeps taking calls meanwhile.
+  wait_for_new api "$sent_at" "element-call, web and agent-worker"
+  send element-call web
   # Recorded with each session: `railway up` sends the files, not their Git history.
   git describe --always --dirty --exclude='*' \
     | railway variable set --service agent-worker --skip-deploys --stdin APP_COMMIT >/dev/null
-  railway up --service agent-worker --detach
+  send agent-worker
   echo "Follow the builds with: railway service list"
 }
 
-# Waits for the api deployment sent at or after $1 (UTC) to pass its health check, which it only
-# answers with the database migrated.
-wait_for_new_api() {
-  local status attempt
+# Builds this checkout on Railway for each of the services given.
+send() {
+  local service
+  for service in "$@"; do
+    echo "▸ $service"
+    railway up --service "$service" --detach
+  done
+}
+
+# Waits for the deployment of service $1 sent at or after $2 (UTC) to pass its health check, which
+# the api only answers with the database migrated. $3 names what is not sent if it never does.
+wait_for_new() {
+  local service="$1" status attempt
+  echo "  waiting for the new $service (keep this running)"
   for attempt in $(seq 120); do
     # The CLI fails or returns nothing at times: that is no answer, so it asks again.
-    status="$(railway deployment list --service api --json 2>/dev/null | jq -r --arg since "$1" \
+    status="$(railway deployment list --service "$service" --json 2>/dev/null | jq -r --arg since "$2" \
       '[.[] | select(.createdAt >= $since)] | sort_by(.createdAt) | last | .status // ""' 2>/dev/null)" || status=""
     case "$status" in
-      SUCCESS) echo "  ok  api"; return 0 ;;
-      FAILED | CRASHED | REMOVED | SKIPPED) fail "the new api did not start ($status), so agent-worker was not deployed. See: railway logs --service api" ;;
+      SUCCESS) echo "  ok  $service"; return 0 ;;
+      FAILED | CRASHED | REMOVED | SKIPPED) fail "the new $service did not start ($status), so these were not deployed: $3. See: railway logs --service $service" ;;
     esac
-    sleep "${API_POLL_SECONDS:-10}"
+    sleep "${DEPLOY_POLL_SECONDS:-10}"
   done
-  fail "the new api is not up after 20 minutes, so agent-worker was not deployed. Run deploy again when it is"
+  fail "the new $service is not up after 20 minutes, so these were not deployed: $3. Run deploy again when it is"
 }
 
 # Data services first, so the API finds the database and Synapse when it starts.

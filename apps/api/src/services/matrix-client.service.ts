@@ -1,8 +1,9 @@
 import { createLogger } from '@monibot/logger'
-import { type MatrixStateEvent, matrixStateEventSchema } from '@monibot/types'
+import { type LivekitFocus, type MatrixStateEvent, matrixStateEventSchema } from '@monibot/types'
 import { z } from 'zod'
 import { env } from '../env'
 import { upstreamUnavailable } from '../lib/http-error'
+import { livekitFocusOf } from '../lib/matrix-rtc'
 
 const logger = createLogger('MatrixClient')
 
@@ -97,36 +98,59 @@ export async function getRoomState(roomId: string): Promise<MatrixStateEvent[]> 
   return z.array(matrixStateEventSchema).parse(body)
 }
 
-export async function putState(
+const STICKY_DURATION_PARAM = 'org.matrix.msc4354.sticky_duration_ms'
+
+/**
+ * Sends a sticky event (MSC4354) as the bot: whoever enters the room within `stickyMs` still gets
+ * it. A homeserver without the feature ignores the duration and sends an ordinary event.
+ */
+export async function sendStickyEvent(
   roomId: string,
   eventType: string,
-  stateKey: string,
-  content: Record<string, unknown>
+  content: Record<string, unknown>,
+  stickyMs: number
 ): Promise<void> {
   await expectOk(
     'PUT',
-    `/_matrix/client/v3/rooms/${enc(roomId)}/state/${enc(eventType)}/${enc(stateKey)}`,
-    { body: content }
+    `/_matrix/client/v3/rooms/${enc(roomId)}/send/${enc(eventType)}/${crypto.randomUUID()}`,
+    { body: content, query: { [STICKY_DURATION_PARAM]: String(stickyMs) } }
   )
 }
 
 /**
- * Schedules a state event the homeserver sends by itself after `delayMs` unless restarted
+ * Schedules a sticky event the homeserver sends by itself after `delayMs` unless restarted
  * (MSC4140). Returns its delay id.
  */
-export async function putDelayedState(
+export async function scheduleStickyEvent(
   roomId: string,
   eventType: string,
-  stateKey: string,
   content: Record<string, unknown>,
-  delayMs: number
+  { stickyMs, delayMs }: { stickyMs: number; delayMs: number }
 ): Promise<string> {
   const body = await expectOk(
     'PUT',
-    `/_matrix/client/v3/rooms/${enc(roomId)}/state/${enc(eventType)}/${enc(stateKey)}`,
-    { body: content, query: { 'org.matrix.msc4140.delay': String(delayMs) } }
+    `/_matrix/client/unstable/org.matrix.msc4140/rooms/${enc(roomId)}/delayed_event/${enc(eventType)}/${crypto.randomUUID()}`,
+    { body: { delay_ms: delayMs, content, [STICKY_DURATION_PARAM]: stickyMs } }
   )
   return delayedEventResponseSchema.parse(body).delay_id
+}
+
+const versionsResponseSchema = z.object({
+  unstable_features: z.record(z.string(), z.boolean()).optional(),
+})
+
+/** Whether the homeserver keeps sticky events; without the feature it accepts them all the same. */
+export async function supportsStickyEvents(): Promise<boolean> {
+  const versions = versionsResponseSchema.parse(await expectOk('GET', '/_matrix/client/versions'))
+  return versions.unstable_features?.['org.matrix.msc4354'] === true
+}
+
+const transportsResponseSchema = z.object({ transports: z.array(z.unknown()) })
+
+/** LiveKit transport the homeserver advertises to every call member (MSC4143), if any. */
+export async function getLivekitTransport(): Promise<LivekitFocus | undefined> {
+  const body = await expectOk('GET', '/_matrix/client/v1/rtc/transports')
+  return livekitFocusOf(transportsResponseSchema.parse(body).transports)
 }
 
 /**
@@ -248,7 +272,7 @@ const delayedEventsResponseSchema = z.object({
       delay_id: z.string(),
       room_id: z.string(),
       type: z.string(),
-      state_key: z.string().optional(),
+      content: z.record(z.string(), z.unknown()),
     })
   ),
 })
