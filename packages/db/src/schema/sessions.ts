@@ -42,6 +42,8 @@ export const tutoringSessions = pgTable(
     // Not unique: lk-jwt-service derives the LiveKit room from the Matrix room alone, so successive
     // sessions in one Matrix room share it. Dispatch metadata carries the session id instead.
     livekitRoomName: text('livekit_room_name').notNull(),
+    /** Whether `livekitRoomName` is the room the call runs in, not the one minted at creation. */
+    callRoomAdopted: boolean('call_room_adopted').notNull().default(false),
     ragEnabled: boolean('rag_enabled').notNull().default(true),
     avatarEnabled: boolean('avatar_enabled').notNull().default(true),
     llmModel: text('llm_model').notNull().default(DEFAULT_LLM_MODEL),
