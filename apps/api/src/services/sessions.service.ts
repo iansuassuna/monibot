@@ -35,14 +35,14 @@ export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => (
 })
 
 /**
- * Prefix of the LiveKit room a session gets at creation. It adopts the call's own room (named
- * by lk-jwt-service) once its first member joins.
+ * Prefix of the LiveKit room a session gets at creation, until it adopts the call's own room
+ * (`adoptCallRoom`).
  */
 const PLACEHOLDER_ROOM_PREFIX = 'monibot-'
 
 /** Whether the session already knows the LiveKit room its Element Call call runs in. */
 export function hasAdoptedCallRoom(row: TutoringSessionRow): boolean {
-  return row.matrixRoomId !== null && !row.livekitRoomName.startsWith(PLACEHOLDER_ROOM_PREFIX)
+  return row.callRoomAdopted
 }
 
 /** Element Call's shared-key password for a call room the API creates (128 bits). */
@@ -153,6 +153,23 @@ export async function findSessionsByMatrixRoom(matrixRoomId: string) {
     .from(tutoringSessions)
     .where(eq(tutoringSessions.matrixRoomId, matrixRoomId))
     .orderBy(desc(tutoringSessions.createdAt))
+}
+
+/**
+ * Makes the LiveKit room the call runs in (named by lk-jwt-service) the session's own. A session
+ * that already has that room but is not marked is still marked.
+ */
+export async function adoptCallRoom(
+  row: TutoringSessionRow,
+  roomName: string
+): Promise<TutoringSessionRow> {
+  if (row.callRoomAdopted && row.livekitRoomName === roomName) return row
+  const [updated] = await getDb()
+    .update(tutoringSessions)
+    .set({ livekitRoomName: roomName, callRoomAdopted: true })
+    .where(eq(tutoringSessions.id, row.id))
+    .returning()
+  return updated ?? row
 }
 
 /** Moves a `scheduled` session to `active`; an already active session is left unchanged. */

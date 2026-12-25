@@ -1,4 +1,3 @@
-import { getDb, tutoringSessions } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import {
   AGENT_DISPLAY_NAME,
@@ -9,11 +8,9 @@ import {
   type MatrixCallMemberEvent,
   type MatrixWebhookResult,
 } from '@monibot/types'
-import { eq } from 'drizzle-orm'
 import { env } from '../env'
 import {
   AGENT_CALL_MEMBER_EVENT_TYPE,
-  agentLivekitIdentity,
   agentMembership,
   agentMembershipStateKey,
   callFocusFromRoomState,
@@ -23,7 +20,8 @@ import {
   pendingMembershipLeaves,
   pollUntil,
 } from '../lib/matrix-rtc'
-import { ensureAgentDispatched, findRoomWithParticipant } from './livekit.service'
+import { studentJoined } from './call.service'
+import { findRoomWithParticipant } from './livekit.service'
 import {
   ensureDisplayName,
   getRoomState,
@@ -33,8 +31,7 @@ import {
   putState,
   updateDelayedEvent,
 } from './matrix-client.service'
-import { recordParticipant } from './session-participants.service'
-import { findSessionsByMatrixRoom, getSessionRow, markSessionActive } from './sessions.service'
+import { findSessionsByMatrixRoom, getSessionRow } from './sessions.service'
 
 const logger = createLogger('MatrixService')
 
@@ -91,8 +88,8 @@ async function resolveCallRoom(event: MatrixCallMemberEvent): Promise<CallRoom> 
 }
 
 /**
- * Reacts to a MatrixRTC call membership by dispatching MoniBot into the LiveKit room of the
- * newest non-ended tutoring session of that Matrix room.
+ * Translates a MatrixRTC call membership into a student joining the newest non-ended tutoring
+ * session of that Matrix room (`studentJoined`).
  */
 export async function handleCallMemberEvent(
   event: MatrixCallMemberEvent
@@ -120,31 +117,11 @@ export async function handleCallMemberEvent(
       reason: 'Call member is not connected to LiveKit',
     }
   }
-  // The student is in the call either way: a failure here must not leave them without the agent.
-  try {
-    const recorded = await recordParticipant(session.id, event)
-    if (!recorded) logger.warn('Call member has no web account', { sessionId: session.id })
-  } catch (error) {
-    logger.error('Could not record who joined the call', { sessionId: session.id, error })
-  }
-  let target = session
-  if (callRoom.kind === 'found' && callRoom.roomName !== session.livekitRoomName) {
-    const [updated] = await getDb()
-      .update(tutoringSessions)
-      .set({ livekitRoomName: callRoom.roomName })
-      .where(eq(tutoringSessions.id, session.id))
-      .returning()
-    target = updated ?? session
-  }
-
-  const active = await markSessionActive(target)
-  await ensureAgentDispatched(active.livekitRoomName, {
-    sessionId: active.id,
-    participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
-  })
-  logger.info('Agent dispatched from MatrixRTC membership', {
-    sessionId: active.id,
-    roomName: active.livekitRoomName,
+  const active = await studentJoined({
+    session,
+    matrixUserId: event.sender,
+    joinedAt: new Date(event.origin_server_ts),
+    livekitRoomName: callRoom.kind === 'found' ? callRoom.roomName : null,
   })
   return { action: 'dispatched', sessionId: active.id }
 }

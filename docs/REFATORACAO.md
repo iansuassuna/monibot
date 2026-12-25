@@ -1,6 +1,6 @@
 # Refatoração do MoniBot
 
-> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-24 · teste externo replanejado para o Railway em 2026-12-21
+> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-25 · teste externo replanejado para o Railway em 2026-12-21
 >
 > Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
 
@@ -75,6 +75,7 @@ Um turno por chamada, em banco separado e nesta máquina: fim da fala até o pri
 - Turno incompleto nunca é gravado com valores inventados; falha de RAG nunca vira resposta sem RAG.
 - A API nunca altera salas Matrix que não criou; a chave E2EE nunca volta ao navegador do pesquisador nem aparece em log.
 - O dispositivo Matrix fixo por sessão e a saída atrasada (MSC4140) do agente: ambos corrigem falhas reais de reconexão.
+  - No `matrix_2_0`, o dispositivo fixo não basta: a identidade do aluno no LiveKit muda a cada entrada, porque o `member.id` é aleatório. O MoniBot terá de acompanhar a identidade nova. Com chaves por participante, o dispositivo também passa a ser novo a cada abertura da página ([seção 5.2](#52-pontos-de-interesse-para-a-refatoração)).
 - As versões fixadas de LiveKit, Synapse, lk-jwt-service e Element Call.
 - Os dados já coletados: migrações só aditivas, com backup antes.
 
@@ -134,6 +135,8 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 
 Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só começa depois de aprovada.
 
+Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em duas partes (6.1 e 6.2). A ordem fica: etapa 6, troca do modo, chaves por participante, etapa 7.
+
 | # | Etapa | Situação |
 |---|---|---|
 | 1 | Backup e testes locais, como referência | Feita |
@@ -141,8 +144,10 @@ Ordem aprovada em 2026-12-17. Cada etapa deixa o sistema funcionando e só come�
 | 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | Feita em 2026-12-24, no Railway, com o teste em duas redes. O backup foi adiado para antes da coleta. O laboratório fica para depois |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
-| 6 | Backend da chamada | Aguarda |
-| 7 | Frontend da chamada | Aguarda |
+| 6 | Backend da chamada | Em andamento desde 2026-12-25 |
+| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Aguarda a etapa 6 |
+| 6.2 | Uma chave por participante | Aguarda a 6.1 |
+| 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
 
 ### Etapa 1 — Backup e testes
@@ -268,7 +273,37 @@ Site, API, banco e embeddings no servidor do laboratório. Aguarda a resposta do
 
 ### Etapa 6 — Backend da chamada
 
+Em andamento desde 2026-12-25. A1 e A2 continuam abertos.
+
 - Um serviço de chamada (criar, entrar, sair, encerrar), um endpoint de entrada e um canal de eventos da sessão que envia o estado atual ao conectar. Cobre A1, A2 e parte do R3.
+
+### Etapas 6.1 e 6.2 — Migração para o `matrix_2_0`
+
+O modo define como a presença na chamada é publicada, não a criptografia. Por isso a migração tem duas partes. O modo nunca é trocado durante a coleta.
+
+**6.1 — Troca do modo, com a senha compartilhada**
+
+- [ ] Ligar `msc4354_enabled` no Synapse. O `matrix_2_0` publica a presença em sticky events `m.rtc.member` (MSC4354).
+- [ ] Aceitar sticky events no `widget-driver`, que hoje os recusa.
+- [ ] API: ler as entradas e saídas em `m.rtc.member`, sem deixar de aceitar o `call.member`. Essa versão entra no ar antes da troca do modo.
+- [ ] O MoniBot acompanha a identidade do aluno no LiveKit, que muda a cada entrada.
+- [ ] Presença do próprio MoniBot: hoje a API copia o foco do `call.member` do aluno, que deixa de existir. Definir de onde vem o foco e como publicar a presença e a saída atrasada.
+- [ ] Conferir se o Element Call também publica `m.rtc.slot` ao entrar e, se publicar, se o aluno tem permissão na sala.
+- [ ] `test:voice-e2e`: publicar a presença do aluno em `m.rtc.member`, com saída e volta. Hoje ele imita o `compatibility`.
+- [ ] Trocar `compatibility` por `matrix_2_0` no Element Call. A `password` no link mantém a chave compartilhada.
+- [ ] Testar o Element Call no `matrix_2_0` com o MoniBot na mesma chamada. Ainda não foi feito.
+
+Enquanto as salas não forem criptografadas, dá para desfazer a troca voltando o modo para `compatibility`. Para isso, a API precisa continuar a aceitar o `call.member`.
+
+**6.2 — Uma chave por participante**
+
+- [ ] Sala Matrix criptografada.
+- [ ] Uma chave por participante, no lugar da senha compartilhada.
+- [ ] Conta Matrix separada para o MoniBot, com o worker entrando como cliente Matrix.
+- [ ] Na página da chamada: ligar a criptografia do cliente Matrix e aceitar mensagens cifradas entre dispositivos, que o `widget-driver` hoje recusa.
+- [ ] Dispositivo novo do aluno a cada abertura da página.
+- [ ] Decidir o que fazer com as sessões já criadas, que têm sala sem criptografia e senha compartilhada.
+- [ ] Outra forma de saber quem entrou e saiu: em sala criptografada, o application service recebe só `m.room.encrypted`.
 
 ### Etapa 7 — Frontend da chamada
 
@@ -387,7 +422,7 @@ Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidi
 
 **Quem o MoniBot ouve.** O LiveKit Agents (1.9.3) liga a sessão de voz a um único participante: o primeiro que está na sala ou entra nela, sem contar o agente. Depois fica preso a essa identidade; se ela sair, ele espera que volte e não ouve mais ninguém. Com um aluno por sessão isso funciona, mas outra pessoa que entre antes faz o MoniBot ouvir a pessoa errada, e uma sessão com vários alunos não é atendida.
 
-- [ ] Fixar a identidade do aluno da sessão (`participantIdentity` nas opções de entrada), em vez de depender da ordem de chegada.
+- [ ] Fixar a identidade do aluno da sessão (`participantIdentity` nas opções de entrada), em vez de depender da ordem de chegada. No `matrix_2_0` ela muda a cada entrada: a ligação terá de ser com a conta Matrix do aluno e refeita a cada volta.
 - [x] Decidir se haverá sessões com vários alunos: sim, depois da refatoração (decisão 4 da seção 6).
 - [ ] Definir como ouvir cada aluno e registrar quem falou em cada turno (D3).
 
@@ -416,6 +451,9 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 - **O que obriga a migrar:** o `lk-jwt-service` 0.11 só roda como application service e removeu o `LIVEKIT_FULL_ACCESS_HOMESERVERS`. O Synapse sozinho não obriga: o 1.167 serve os endpoints novos só quando nenhum application service os atende, e o `/sfu/get` direto continua com o `lk-jwt-service` 0.10. Desde 2026-12-21 usamos a 0.10.1 nos três ambientes, com o fluxo atual. Ela corrige uma falha de segurança (RUSTSEC-2026-0650), e a 0.10 passa a negar por padrão que o participante altere os próprios metadados.
 - **O que quebrava no nosso código, resolvido em 2026-12-21:** a API aceita os dois fluxos ([`matrix-rtc.ts`](../apps/api/src/lib/matrix-rtc.ts), [`sessions.ts`](../packages/types/src/sessions.ts)). No fluxo novo o foco traz `url` no lugar de `livekit_service_url`, e a identidade no LiveKit passa a ser um hash do `membershipID`: a API procura o aluno pelas duas formas, e o agente entra com a que o foco do aluno pede. O `livekit_alias` deixou de ser usado: desde a 0.28.1 o Element Call o preenche com o ID da sala Matrix, que não é o nome da sala do LiveKit.
 - **Sticky events não são obrigatórios:** o modo `compatibility`, padrão na 0.30.2, mantém o `call.member`. No `matrix_2_0` a identidade do aluno muda a cada entrada, e o agente ficaria surdo na volta. O `widget-driver` continua a recusá-los.
+  - **Decisão de 2026-12-25:** migrar para o `matrix_2_0` mesmo assim, depois da etapa 6 e antes da etapa 7 ([etapas 6.1 e 6.2](#etapas-61-e-62--migração-para-o-matrix_2_0)). O `widget-driver` passará a aceitar sticky events, e o MoniBot, a acompanhar a identidade nova do aluno.
+  - **Conferido em 2026-12-25**, em um ambiente descartável e sem o Element Call: em sala sem criptografia, o application service recebe legíveis as entradas e saídas em `m.rtc.member`; em sala criptografada, recebe só `m.room.encrypted`.
+  - **Falta testar:** o Element Call no `matrix_2_0` com o MoniBot na mesma chamada.
 - **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
 - **Webhook do LiveKit:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. No Railway o `lk-jwt-service` está na internet e o webhook do LiveKit Cloud chega. O risco volta na ida para o laboratório, onde o servidor só é acessível pela VPN.
 - **Situação (2026-12-22):** migração concluída, em sete PRs pequenos (20 a 26), antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
@@ -440,7 +478,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 
 ## 5.3 Próximos passos até a coleta
 
-> Ordem proposta em 2026-12-22. As etapas 6, 7 e 8 só começam quando o pesquisador disser.
+> Ordem proposta em 2026-12-22. As etapas 6, 7 e 8 só começam quando o pesquisador disser. A etapa 6 começou em 2026-12-25.
 
 | # | Passo | Depende de |
 |---|---|---|
@@ -450,8 +488,8 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
-| 8 | Congelar o que afeta resposta ou latência e começar a coleta | Decisões 1, 2, 7 e 8 |
+| 7 | Nesta ordem: etapa 6 (em andamento), `matrix_2_0` com a senha compartilhada, chaves por participante e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
 
@@ -525,3 +563,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-24 | Resposta pausada enquanto a fala do aluno por cima dela é transcrita | Aprovado |
 | 2026-12-24 | Backup do Postgres do Railway adiado para antes da coleta | Decidido pelo pesquisador |
 | 2026-12-24 | TTS próprio, para que uma resposta cortada não feche a sessão de voz | Aprovado, depois de reproduzir o problema |
+| 2026-12-25 | Começar a etapa 6 e, depois dela, migrar o Element Call para o `matrix_2_0` | Aprovado, em duas partes: primeiro o modo, com a senha compartilhada; depois, uma chave por participante. As duas vêm antes da etapa 7, e o modo nunca muda durante a coleta |

@@ -873,7 +873,7 @@ await check(
     )
     const open = await call('/api/sessions/open', { cookie: student })
     assert(open.status === 200 && !open.text.includes(legacySessionId), 'listed as joinable')
-    const credentials = await call(`/api/sessions/${legacySessionId}/matrix-credentials`, {
+    const credentials = await call(`/api/sessions/${legacySessionId}/call`, {
       cookie: student,
       method: 'POST',
     })
@@ -1062,10 +1062,10 @@ await check('the call key is stored sealed and only the agent reads it', async (
 })
 
 await check('a student gets a working Matrix login for the call room, never cached', async () => {
-  const { status, json, response } = await call(
-    `/api/sessions/${callSessionId}/matrix-credentials`,
-    { cookie: student, method: 'POST' }
-  )
+  const { status, json, response } = await call(`/api/sessions/${callSessionId}/call`, {
+    cookie: student,
+    method: 'POST',
+  })
   assert(status === 200, `status ${status}`)
   assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
   const credentials = dataOf<{
@@ -1079,8 +1079,35 @@ await check('a student gets a working Matrix login for the call room, never cach
   assert(credentials.roomId === callRoomId, 'the session call room')
   assert(credentials.callPassword === callKey, 'student and agent share the call key')
   assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
+  const joinedResponse = await fetch(new URL('/_matrix/client/v3/joined_rooms', homeserverUrl), {
+    headers: { authorization: `Bearer ${credentials.accessToken}` },
+  })
+  const joined = ((await joinedResponse.json()) as { joined_rooms?: string[] }).joined_rooms ?? []
+  assert(joined.includes(callRoomId), 'the student is in the call room')
   issuedAccessToken = credentials.accessToken
   callMember = { userId: credentials.userId, deviceId: credentials.deviceId }
+  return status
+})
+
+await check('entering the call requires a signed-in user (401)', async () => {
+  const { status, json } = await call(`/api/sessions/${callSessionId}/call`, { method: 'POST' })
+  assert(status === 401, `status ${status}`)
+  expectEnvelopeError(json, 'UNAUTHORIZED')
+  return status
+})
+
+await check('the older credentials endpoint logs in on the same call device', async () => {
+  const { status, json, response } = await call(
+    `/api/sessions/${callSessionId}/matrix-credentials`,
+    { cookie: student, method: 'POST' }
+  )
+  assert(status === 200, `status ${status}`)
+  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
+  const credentials = dataOf<{ userId: string; deviceId: string; accessToken: string }>(json)
+  assert(credentials.userId === callMember.userId, 'same Matrix account')
+  assert(credentials.deviceId === callMember.deviceId, 'same device')
+  assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
+  assert((await matrixWhoamiStatus(issuedAccessToken)) === 200, 'the first login still works')
   return status
 })
 
@@ -1215,7 +1242,7 @@ await check(
       headers: { 'x-agent-secret': agentSecret },
     })
     assert(dataOf<{ sharedKey: string | null }>(key.json).sharedKey === null, 'key must be erased')
-    const { status } = await call(`/api/sessions/${callSessionId}/matrix-credentials`, {
+    const { status } = await call(`/api/sessions/${callSessionId}/call`, {
       cookie: student,
       method: 'POST',
     })

@@ -1,5 +1,5 @@
 import { getDb, sessionParticipants, users } from '@monibot/db'
-import type { MatrixCallMemberEvent, SessionParticipant } from '@monibot/types'
+import type { SessionParticipant } from '@monibot/types'
 import { asc, eq } from 'drizzle-orm'
 import { env } from '../env'
 import { studentMatrixUserId } from '../lib/matrix-rtc'
@@ -17,15 +17,15 @@ async function findUserIdByMatrixId(matrixUserId: string): Promise<string | unde
  */
 export async function recordParticipant(
   sessionId: string,
-  { sender, origin_server_ts }: MatrixCallMemberEvent
+  { matrixUserId, joinedAt }: { matrixUserId: string; joinedAt: Date }
 ): Promise<boolean> {
-  const userId = await findUserIdByMatrixId(sender)
+  const userId = await findUserIdByMatrixId(matrixUserId)
   if (!userId) return false
   await getDb()
     .insert(sessionParticipants)
-    .values({ sessionId, userId, joinedAt: new Date(origin_server_ts) })
+    .values({ sessionId, userId, joinedAt })
     .onConflictDoNothing({ target: [sessionParticipants.sessionId, sessionParticipants.userId] })
-  sessionEventHub.publishStudentJoined(sessionId, new Date(origin_server_ts))
+  sessionEventHub.publishStudentJoined(sessionId, joinedAt)
   return true
 }
 
