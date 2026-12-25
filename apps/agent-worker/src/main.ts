@@ -18,7 +18,6 @@ import {
   agentDispatchMetadataSchema,
   type WorkerInferenceConfig,
 } from '@monibot/types'
-import { APIUserAbortError } from 'openai'
 import { AgentStatePublisher } from './agent-state-publisher'
 import { AnswerPause } from './answer-pause'
 import {
@@ -43,6 +42,7 @@ import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-repo
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
 import { createTutorLlm } from './tutor-llm'
+import { TutorTts } from './tutor-tts'
 
 const logger = createLogger('AgentWorker')
 
@@ -134,11 +134,7 @@ export default defineAgent<ProcessData>({
       vad,
       stt: speechToText,
       llm: createTutorLlm(session.llmModel, { hosted: hostedLlm, ollamaUrl: env.OLLAMA_BASE_URL }),
-      tts: new openai.TTS({
-        baseURL: `${env.SPEACHES_BASE_URL}/v1`,
-        apiKey: 'local',
-        model: env.TTS_MODEL,
-      }),
+      tts: new TutorTts({ baseURL: `${env.SPEACHES_BASE_URL}/v1`, model: env.TTS_MODEL }),
       // Locally, on a small GPU, llama3.1:8b runs mostly on the CPU, so a long prompt can take more
       // than the SDK's default 10 s to its first token; the abort and retry then add seconds to the
       // turn, and three in a row fail it.
@@ -259,8 +255,6 @@ export default defineAgent<ProcessData>({
     )
 
     agentSession.on(voice.AgentSessionEventTypes.Error, ({ error }) => {
-      // Cutting an answer short aborts its synthesis, which the SDK also reports as an error.
-      if ('error' in error && error.error instanceof APIUserAbortError) return
       logger.error('Agent session error', { sessionId, error })
       const gaveUp =
         (error.type === 'llm_error' || error.type === 'tts_error') && !error.recoverable
