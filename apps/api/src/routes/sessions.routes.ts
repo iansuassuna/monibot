@@ -17,8 +17,9 @@ import {
   requireMatrixWebhookSecret,
 } from '../middlewares/internal-auth.middleware'
 import { publishAgentEvent, subscribeAgentEvents } from '../services/agent-events.service'
-import { handleCallMemberEvent, updateAgentPresence } from '../services/matrix.service'
+import { handleCallMemberEvent } from '../services/matrix.service'
 import { issueCallCredentials } from '../services/matrix-students.service'
+import { reportAgentPresence } from '../services/session-events.service'
 import { listParticipants } from '../services/session-participants.service'
 import {
   createSession,
@@ -123,7 +124,7 @@ export const sessionsRoutes = new Hono()
     validate('json', agentPresenceSchema),
     async (c) =>
       c.json(
-        success(await updateAgentPresence(c.req.valid('param').id, c.req.valid('json').state)),
+        success(await reportAgentPresence(c.req.valid('param').id, c.req.valid('json').state)),
         200
       )
   )

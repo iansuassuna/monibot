@@ -9,6 +9,7 @@ import { callRoutes } from './routes/call.routes'
 import { evaluationsRoutes } from './routes/evaluations.routes'
 import { knowledgeRoutes } from './routes/knowledge.routes'
 import { matrixRoutes } from './routes/matrix.routes'
+import { sessionEventsRoutes } from './routes/session-events.routes'
 import { sessionsRoutes } from './routes/sessions.routes'
 import { telemetryRoutes } from './routes/telemetry.routes'
 
@@ -31,6 +32,7 @@ const app = new Hono()
   .route('/telemetry', telemetryRoutes)
   .route('/evaluations', evaluationsRoutes)
   .route('/matrix', matrixRoutes)
+  .route('/sessions', sessionEventsRoutes)
 
 app.onError(errorHandler)
 app.notFound(notFoundHandler)

@@ -14,6 +14,7 @@ import { and, desc, eq, isNull, ne } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
+import { sessionEventHub } from '../lib/session-event-hub'
 import { retireSessionAgent } from './livekit.service'
 import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
 
@@ -192,6 +193,7 @@ export async function endSession(id: string): Promise<TutoringSession> {
     .set({ status: 'ended', endedAt: new Date(), e2eeKeyCiphertext: null })
     .where(eq(tutoringSessions.id, id))
     .returning()
+  sessionEventHub.publishEnded(id)
   await retireSessionAgent(row.livekitRoomName, id)
   if (row.matrixRoomId) await closeCallRoom(row.matrixRoomId, id)
   return toTutoringSession(updated ?? row)
