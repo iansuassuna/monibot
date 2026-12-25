@@ -38,7 +38,7 @@ export interface CallParticipant {
  * token issued on it. Only call rooms the API created qualify: some older sessions have none, or
  * were linked to a call started elsewhere.
  */
-export async function issueCallCredentials(
+export async function enterCall(
   sessionId: string,
   participant: CallParticipant
 ): Promise<MatrixCallCredentials> {
@@ -88,3 +88,9 @@ export async function issueCallCredentials(
     callPassword: sharedKey,
   }
 }
+
+/**
+ * Name still used by `POST /sessions/:id/matrix-credentials`, kept because web, API and worker
+ * deploy separately.
+ */
+export const issueCallCredentials = enterCall

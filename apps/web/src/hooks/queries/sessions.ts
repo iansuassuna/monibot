@@ -67,15 +67,13 @@ export function useEndSession() {
 }
 
 /**
- * Matrix login and call password for joining the session's call in embedded Element Call.
+ * Enters the session's call: returns the Matrix login and call password for embedded Element Call.
  * A mutation, not a query: every call issues an access token, so it must never be refetched or
  * cached.
  */
-export function useMatrixCallCredentials(sessionId: string) {
+export function useEnterCall(sessionId: string) {
   return useMutation({
     mutationFn: async () =>
-      unwrap(
-        await rpc.api.sessions[':id']['matrix-credentials'].$post({ param: { id: sessionId } })
-      ),
+      unwrap(await rpc.api.sessions[':id'].call.$post({ param: { id: sessionId } })),
   })
 }
