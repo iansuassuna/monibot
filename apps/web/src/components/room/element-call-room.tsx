@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { useMatrixCallCredentials } from '@/hooks/queries/sessions'
+import { useEnterCall } from '@/hooks/queries/sessions'
 import { describeError } from '@/lib/errors'
 import { AGENT_STATE_LABELS } from '@/lib/labels'
 import { useAgentStateStore } from '@/stores/agent-state-store'
@@ -26,7 +26,7 @@ interface ElementCallRoomProps {
  */
 export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProps) {
   const router = useRouter()
-  const credentials = useMatrixCallCredentials(sessionId)
+  const credentials = useEnterCall(sessionId)
   const agentState = useAgentStateStore((state) => state.state)
   const sidePanelOpen = useRoomStore((state) => state.sidePanelOpen)
   const toggleSidePanel = useRoomStore((state) => state.toggleSidePanel)

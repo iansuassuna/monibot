@@ -165,6 +165,7 @@ export default defineAgent<ProcessData>({
       onPlaying: showAnswerPlaying,
     })
     const speechStatus = new SpeechStatus(publisher)
+    let studentSpeaking = false
     const questions = new QuestionStream({
       vad,
       stt: speechToText,
@@ -178,6 +179,7 @@ export default defineAgent<ProcessData>({
       onPhase: (phase) => {
         // First: an answer that goes on after a noise is `speaking`, not `idle`.
         answerPause.onPhase(phase)
+        studentSpeaking = phase === 'speaking'
         speechStatus.onPhase(phase)
       },
     })
@@ -302,7 +304,13 @@ export default defineAgent<ProcessData>({
       // transcripts are uploaded there.
       record: false,
     })
+    // After `start`: linking the first student before RoomIO's own listener sees them would leave
+    // it waiting for one, without ever publishing the agent's voice.
     watchStudentPresence(ctx.room, {
+      // The SDK marks `_roomIO` as internal but offers no other way to reach it: a RoomIO created
+      // here cannot start before the session does (1.9.3 throws).
+      follow: (identity) => agentSession._roomIO?.setParticipant(identity),
+      isSpeaking: () => studentSpeaking,
       onLeft: () => {
         logger.info('Student left the call', { sessionId })
         tracker.onStudentLeft()

@@ -1,0 +1,22 @@
+import { idParamsSchema } from '@monibot/types'
+import { Hono } from 'hono'
+import { success } from '../lib/envelope'
+import { validate } from '../lib/validate'
+import { requireSession } from '../middlewares/auth.middleware'
+import { enterCall } from '../services/matrix-students.service'
+
+/** Mounted under `/sessions`, beside `sessionsRoutes`. */
+export const callRoutes = new Hono().post(
+  '/:id/call',
+  requireSession,
+  validate('param', idParamsSchema),
+  async (c) => {
+    const credentials = await enterCall(c.req.valid('param').id, {
+      id: c.var.user.id,
+      name: c.var.user.name,
+    })
+    // An access token and the call password: never cached by the browser or a proxy.
+    c.header('Cache-Control', 'no-store')
+    return c.json(success(credentials), 200)
+  }
+)
