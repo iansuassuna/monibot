@@ -1,6 +1,6 @@
 # Refatoração do MoniBot
 
-> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-22 · teste externo replanejado para o Railway em 2026-12-21
+> **Status:** ordem de execução aprovada em 2026-12-17 ([seção 5](#5-plano-de-execução)) · diagnóstico baseado no commit `074ffaa` · situação revista em 2026-12-24 · teste externo replanejado para o Railway em 2026-12-21
 >
 > Os achados vêm da leitura do código; a coluna *Onde* aponta a evidência. As decisões que dependem da pesquisa estão na [seção 6](#6-decisões-em-aberto).
 
@@ -101,7 +101,6 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 
 | ID | Pri. | Problema | Consequência | Onde |
 |---|---|---|---|---|
-| S1 | P0 | Qualquer conta autenticada lê, entra e acompanha ao vivo qualquer sessão | Um aluno com o ID da sessão (a listagem os fornece) vê a transcrição de outro | [`sessions.routes.ts:53`](../apps/api/src/routes/sessions.routes.ts) |
 | S2 | P0 | **Resolvido antes da chamada.** A API enviava `ragEnabled` e `avatarEnabled` ao aluno, e só a interface os escondia | O participante podia descobrir a condição e escolher a sessão por ela. Durante a chamada, a condição continua visível, por decisão | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts), [`student-session-list.tsx`](../apps/web/src/components/sessions/student-session-list.tsx) |
 | S3 | P0 | **Resolvido.** O SDK registrava falas de alunos no log, inclusive no nível `info`; o `.env.example` vinha com `debug` | O worker agora esconde esses campos em qualquer nível, e o exemplo usa `info` | [`.env.example:2`](../.env.example) |
 | S4 | P1 | `AGENT_SECRET` autentica o worker **e** cifra as chaves das chamadas | Trocar o segredo inutiliza as chaves de sessões abertas | [`sessions.service.ts`](../apps/api/src/services/sessions.service.ts) |
@@ -180,7 +179,7 @@ Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situaç�
 - [x] Depois de 3 logins errados, as tentativas seguintes recebem 429, mesmo com `X-Real-IP` forjado.
 - [x] Branch `refactor` implantada em 2026-12-21 (`start` e depois `deploy`, de uma cópia limpa, sem `.env`). A API aplicou as migrações ao iniciar; os nove serviços e os endereços públicos responderam como antes.
 - [x] Domínio próprio no `web` (2026-12-21): o login funciona só pelo endereço novo; pelo `*.up.railway.app` do `web`, responde 403 (origem inválida). Os endereços do Matrix e do Element Call não mudaram.
-- [x] Cadastro só por convite (2026-12-21): com `AUTH_SIGN_UP_CODE` definido, o cadastro exige o código no cabeçalho `x-sign-up-code` e responde 403 `SIGN_UP_CODE_INVALID` sem ele. No Railway o código é gerado, e o pesquisador o envia só a quem vai testar. Sem a variável, o cadastro continua aberto (local e CI). S1 continua pendente: quem tem conta ainda lê qualquer sessão.
+- [x] Cadastro só por convite (2026-12-21): com `AUTH_SIGN_UP_CODE` definido, o cadastro exige o código no cabeçalho `x-sign-up-code` e responde 403 `SIGN_UP_CODE_INVALID` sem ele. No Railway o código é gerado, e o pesquisador o envia só a quem vai testar. Sem a variável, o cadastro continua aberto (local e CI).
 - [x] Os quatro segredos da `api` no Railway são novos: 48 caracteres, diferentes do `.env.example` e entre si (comparados sem exibir, 2026-12-21). Pelo banco, no mesmo dia: 5 migrações aplicadas, `discarded_turns` presente e nenhuma conta, nem as de demonstração do README (S5), que não devem ser criadas.
 - [x] O Whisper roda no processador, com o `small` (aqui levava 3,8 s por fala). Medido no Railway em 2026-12-21, numa chamada com RAG e avatar: a transcrição levou de 8,7 a 9,9 s por turno depois do primeiro, e 21,4 s no primeiro. A espera total ficou em 11,8 s no segundo turno e 23,8 s no primeiro. Assim não dá para conversar. O speaches avisa que o modelo pede `float16`, que o processador não tem, e cai num tipo mais lento. Com `WHISPER__COMPUTE_TYPE=int8` no speaches do Railway, o aviso sumiu. Nos logs do speaches, 2,6 s de áudio levaram 4,3 s para transcrever (4,1 s de áudio levaram 7,9 s, com o modelo ainda carregando). Na telemetria, a transcrição do segundo turno caiu para 4,9 s e a espera total para 9,1 s (18,1 s no primeiro). Melhorou, mas ainda transcrevia mais devagar que a fala. As métricas do Railway mostraram que o limite não era o processador: o speaches tem limite de 80 núcleos e usou menos de 1 por minuto, em média. O faster-whisper usa 4 threads por padrão. Com `WHISPER__CPU_THREADS=8`, cada fala passou a levar de 0,8 a 1,7 vez a própria duração (antes, de 1,7 a 1,9). Uma fala curta ainda custa cerca de 3 s. A espera total ficou entre 3,4 e 7,4 s depois do primeiro turno (15,2 s no primeiro), na faixa do teste pela VPN com o modelo na nuvem (3,6 a 5,9 s). Fica `int8` com 8 threads. O modelo `base` só entra se a qualidade da transcrição permitir. Decidir junto com o item "Escolher a configuração do Whisper" abaixo. O worker também registra falta de processador ("process not scheduled").
 - [x] O tempo de transcrição no Railway não é estável. Em 2026-12-22, com a mesma configuração, cada fala levou de 2,9 a 7,3 vezes a própria duração em duas chamadas (até 33 s) e, depois de um novo `deploy`, de 0,5 a 1,0 vez na maioria (de 1,7 a 4,6 s). A primeira fala depois de um tempo parado ainda levou de 7 a 10 s. Na fala mais lenta, o speaches usou em média 0,6 núcleo, o que sugere falta de processador na máquina compartilhada; a causa não foi confirmada. Serve para testar a chamada, não para medir latência.
@@ -198,6 +197,12 @@ Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situaç�
   - Esse turno foi descartado (`incomplete_measurements`), embora a resposta tenha sido ouvida inteira. O aluno falou antes da saudação; ela foi cancelada pela pergunta, e o `TurnTracker` tomou o fim da saudação pelo fim da resposta. Corrigido no mesmo dia: o fim da saudação não fecha turno nenhum. Reproduzido localmente, com um agravante: se a saudação terminava durante a busca, o aluno ficava sem resposta.
   - O que o aluno diz nos 3 primeiros segundos da primeira fala do MoniBot é ignorado, sem aviso. É uma proteção do LiveKit contra eco (`aecWarmupDuration`). **Decidir:** desligar (o navegador já trata eco, mas isso precisa de teste com caixa de som) ou manter e orientar os alunos a esperar a saudação.
   - O serviço do modelo de linguagem, com um modelo gratuito, recusou pedidos por excesso (429) nos testes locais de 2026-12-24. O turno fica sem resposta. Considerar na escolha do modelo da coleta.
+  - Revisão antes de levar a `refactor` para a `main` (PR 41, 2026-12-24), com efeito nos dados:
+    - Quando o modelo ou a voz falha antes do áudio, o turno é descartado com o motivo `answer_failed`. Antes, a pergunta era juntada com a seguinte, em um só turno, com os tempos de transcrição somados.
+    - O que o aluno disse antes de sair não entra na pergunta da volta: nem no texto, nem no `sttLatencyMs`, nem no histórico enviado ao modelo.
+    - Uma transcrição sem resposta é abandonada depois de 30 s; antes, depois de 10 minutos.
+    - O `deploy` do Railway só envia o `agent-worker` depois que a `api` nova está no ar. Testado só com uma CLI simulada; falta conferir no próximo `deploy`, junto com o valor vazio de `LLM_REASONING_EFFORT` no `secrets`.
+  - [ ] Cortar uma resposta longa antes do primeiro áudio fecha a sessão de voz, e o MoniBot sai da chamada: o SDK conta cada frase abortada como erro e desiste depois de 3. Aprovado em 2026-12-24: um TTS próprio, que trata o aborto como cancelamento. Em um PR separado.
 - Repetir o teste depois da etapa 7.
 
 Não usar dados reais de alunos: a fala e as transcrições passam pelo Railway, pelo LiveKit Cloud e pelo serviço do modelo de linguagem, todos fora do Brasil. Para uma coleta lá, o termo de consentimento e a aprovação ética precisam prever isso (decisão 8 da seção 6). As latências do Railway não são comparáveis com as locais.
@@ -294,8 +299,6 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [x] Gerar `turnId` no worker, enviá-lo nos eventos e na telemetria, e torná-lo único por sessão em `interaction_logs` e `discarded_turns`; reenvio não cria outra linha (D1, T4). Feito em 2026-12-23. Testado com a resposta da API presa por 12 s: o worker reenviou, e ficou uma linha. Os turnos anteriores ficam com `turn_id` nulo; no banco local, nenhum dos 68 estava repetido.
 - [x] Guardar as respostas individuais do TAM, com valor nulo para as avaliações antigas (D2). Feito em 2026-12-23. A API também passou a exigir as 4 respostas de cada construto; antes, aceitava qualquer quantidade.
 - [x] Criar `session_participants` (sessão, usuário, entrada) (D3). Feito em 2026-12-23. O sistema registra a conta de quem entra na chamada e a hora da primeira entrada; abrir a página não conta. O pesquisador vê os nomes em *Sessões*, e a exportação de participantes traz só o identificador da conta, o mesmo da exportação de avaliações.
-  - A sessão continua aberta a qualquer aluno com conta: o registro não bloqueia ninguém. O tipo de acesso (pública, privada ou por convite) vai para reunião.
-  - Como identificar os participantes diante da LGPD também vai para reunião. O código no lugar do nome foi desenhado, mas não implementado.
   - As sessões anteriores ficam sem participantes. Com vários alunos na mesma sessão, falta registrar quem falou em cada turno.
 - [x] Registrar turnos descartados com o motivo, separados dos turnos válidos (D4): tabela `discarded_turns`, contagem no painel e exportação própria.
 - [x] Turnos perdidos quando o aluno fala por cima da resposta: o LiveKit avisa do turno novo antes de entregar a resposta interrompida, e o worker descartava os dois. Agora cada medição é ligada à resposta a que pertence. O motivo de qualquer outro descarte fica no banco e em `docker/data/external.log`.
@@ -343,7 +346,6 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 
 #### Fase 2 — Acesso e ciclo de vida da sessão na API (G)
 
-- [ ] Autorizar o aluno por participação na sessão em leitura, token, credenciais, SSE e avaliação (S1; depende da decisão 5).
 - [x] Criar um contrato de sessão para o aluno, sem condições experimentais (S2). Feito em 2026-12-23. O aluno recebe só título, status e tipo de chamada; RAG, avatar e modelo vão só para o pesquisador e o worker. O questionário informa à parte se há avatar para avaliar, o que o aluno já viu na chamada.
   - **Decidido em 2026-12-23:** a chamada fica como está. Com RAG, o aluno continua vendo "Consultando o material", a cor do avatar durante a busca e as fontes. Motivos do pesquisador: ajuda no debug, mostra que o MoniBot não travou, e a maioria dos alunos não sabe o que é RAG.
   - **Para a metodologia:** a comparação é entre "LLM com RAG e fontes visíveis" e "LLM isolado". Não dá para separar o efeito da resposta do efeito do painel, e quem fizer as duas condições pode notar a diferença. Mudar isso só antes da coleta.
@@ -377,7 +379,7 @@ Ainda sem data. Antes de uma coleta valendo, o mínimo recomendado são os itens
 - [x] Limpar o `CLAUDE.md` (T6).
 - [ ] Retirar as senhas do README (S5).
 
-**Dependências:** 0 → 1 → 2. As fases 3 e 4 podem ocorrer em paralelo depois da 2. Se a coleta estiver próxima, as fases 0 e 1 mais os itens S1 e S2 são o mínimo recomendado antes dela.
+**Dependências:** 0 → 1 → 2. As fases 3 e 4 podem ocorrer em paralelo depois da 2. Se a coleta estiver próxima, as fases 0 e 1 mais o item S2 são o mínimo recomendado antes dela.
 
 ## 5.2 Pontos de interesse para a refatoração
 
@@ -444,9 +446,9 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 |---|---|---|
 | 1 | Railway: backup do Postgres, com teste de restauração. Adiado: fazer antes do passo 8 | Serviços ligados |
 | 2 | Teste em duas redes, que fecha a etapa 3 (feito em 2026-12-24) | Outra pessoa, em outra rede |
-| 3 | Levar a `refactor` para a `main` (feito em 2026-12-24) | Passo 2 |
+| 3 | Levar a `refactor` para a `main` (feito em 2026-12-24, PR 39). A `main` é a base dos próximos PRs | Passo 2 |
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
-| 5 | Acesso: quem participou (D3, feito), só as próprias sessões (S1) e condição escondida do aluno (S2, feito) | Decisões 5 e 9 |
+| 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
 | 7 | Etapas 6 e 7, com a avaliação do *Embedded Package*, e repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência e começar a coleta | Decisões 1, 2, 7 e 8 |
@@ -457,7 +459,7 @@ As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) 
 
 Decididas em 2026-12-22 e só iniciadas depois da etapa 8. Falta definir se vêm antes ou depois da coleta: as duas podem mudar o que é medido.
 
-- **Vários alunos na mesma sessão.** A sala do MoniBot passa a comportar mais de um aluno. Hoje ele ouve só o primeiro que entra ([seção 5.2](#52-pontos-de-interesse-para-a-refatoração)): será preciso ouvir cada um e registrar quem falou em cada turno. Por isso, o registro de participantes (D3) e o acesso (S1) já devem aceitar vários alunos por sessão.
+- **Vários alunos na mesma sessão.** A sala do MoniBot passa a comportar mais de um aluno. Hoje ele ouve só o primeiro que entra ([seção 5.2](#52-pontos-de-interesse-para-a-refatoração)): será preciso ouvir cada um e registrar quem falou em cada turno. Por isso, o registro de participantes (D3) já deve aceitar vários alunos por sessão.
 - **Página de montagem do pipeline.** Editar o pipeline e os protocolos, ver onde cada parte roda e as métricas associadas. Depende das portas da etapa 8.
 
 ## 6. Decisões em aberto
@@ -468,11 +470,9 @@ Decididas em 2026-12-22 e só iniciadas depois da etapa 8. Falta definir se vêm
 | 2 | O que fazer com os dados `livekit_web`? | Tratá-los como piloto, analisados à parte |
 | 3 | O modo LiveKit direto continua? | **Decidido:** sai na etapa 5 |
 | 4 | Cada sessão tem um ou vários alunos? | **Decidido:** vários, como funcionalidade depois da refatoração ([seção 5.3](#53-próximos-passos-até-a-coleta)). Até lá, um por sessão |
-| 5 | Como o aluno é associado à sessão? Ela é pública, privada ou por convite? | Em reunião. Por enquanto, qualquer aluno com conta entra e fica registrado (decidido em 2026-12-23). A recomendação para a coleta continua: o pesquisador atribui, o que também permite controlar a ordem das condições |
 | 6 | Vincular chamadas externas ainda é necessário? | **Decidido:** sai na etapa 5 |
 | 7 | Reduzir a latência do LLM (modelo menor, histórico ou resposta limitados)? | Decidir antes da coleta e fora da refatoração: muda o que está sendo medido |
 | 8 | Onde roda a coleta: Railway ou laboratório? | Decidir com o comitê de ética, porque o Railway guarda os dados nos EUA. Até lá, o Railway recebe só dados de teste. A coleta inteira usa um só ambiente, porque o processador e a rede mudam as latências |
-| 9 | Como identificar os participantes, diante da LGPD? | Em reunião, e a palavra final é do comitê de ética. Proposta desenhada: código no lugar do nome, exclusão a pedido e corte da ligação com a conta no fim da coleta |
 
 ## 7. Regras de execução
 
@@ -524,3 +524,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-24 | Status "Entendendo" na chamada, sem depender do modelo de transcrição | Aprovado |
 | 2026-12-24 | Resposta pausada enquanto a fala do aluno por cima dela é transcrita | Aprovado |
 | 2026-12-24 | Backup do Postgres do Railway adiado para antes da coleta | Decidido pelo pesquisador |
+| 2026-12-24 | TTS próprio, para que uma resposta cortada não feche a sessão de voz | Aprovado, depois de reproduzir o problema |
