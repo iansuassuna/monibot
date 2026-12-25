@@ -99,7 +99,7 @@ Segundo o README, havia **50 sessões** no banco em 10/11: 27 no Element Call e 
 - **Comparação dos dados:** sessões LiveKit e Element Call não são diretamente comparáveis, e o painel ainda as mistura.
 - **Ambiente:** funciona apenas localmente; não há implantação em produção nem integração contínua.
 - **Element Call:** não há teste automático da interface.
-- **Dados e acesso:** a análise de 17/12 encontrou risco de turnos duplicados, respostas individuais do TAM não salvas, falta de registro de participantes e acesso amplo demais às sessões. Os detalhes estão no [`REFATORACAO.md`](REFATORACAO.md).
+- **Dados e acesso:** a análise de 17/12 encontrou risco de turnos duplicados, respostas individuais do TAM não salvas e falta de registro de participantes. Os detalhes estão no [`REFATORACAO.md`](REFATORACAO.md).
 
 ## 7. A confirmar
 

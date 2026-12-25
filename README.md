@@ -12,13 +12,11 @@ The whole system can also run on Railway, for tests over the internet (*On Railw
 
 ## Status
 
-As of 2026-12-24. The plan, its open items and every decision are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
+As of 2026-12-24. The plan and the technical decisions are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
 
 - **Working end to end**: a voice call through Element Call in the four conditions, per-turn telemetry, the SUS/TAM questionnaire, metrics and exports. Tested locally and, with two students on different networks, on Railway.
 - **Refactoring**: stages 1 to 5 of 8 are done, among them the external test and the single Matrix call flow. Stages 6 to 8 (call backend, call frontend, ports and adapters) have not started.
 - **Not ready for real student data.** Still open before the data collection:
-  - who can open a session: today, any signed-in account can open any session;
-  - how to identify participants under the LGPD, which depends on the ethics committee;
   - where the collection runs, and with which LLM and Whisper model;
   - a database backup with a tested restore, and deleting the test sessions.
 
@@ -136,7 +134,7 @@ Browsers only allow the microphone on a secure page, so other people cannot join
 bash docker/external/external.sh start
 ```
 
-It applies pending migrations and writes its log to `docker/data/external.log`. Open the address it prints: `localhost` does not work in this mode. **Do not use it with real student data yet**: any signed-in account can open any session, and anyone on the VPN can sign up unless `AUTH_SIGN_UP_CODE` is set.
+It applies pending migrations and writes its log to `docker/data/external.log`. Open the address it prints: `localhost` does not work in this mode. **Do not use it with real student data yet**: anyone on the VPN can sign up unless `AUTH_SIGN_UP_CODE` is set.
 
 ### On Railway
 
@@ -187,7 +185,7 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 
 ### Who took part in each session
 
-Any signed-in user can join an open session, and `session_participants` records who did: session, account and the time they **first** joined the call. Opening the page is not joining, and leaving and coming back changes nothing.
+`session_participants` records who joined each session: session, account and the time they **first** joined the call. Opening the page is not joining, and leaving and coming back changes nothing.
 
 - *Sessões* shows the names, to researchers only. The *Participantes (CSV)* export carries the account id, the same `userId` as the evaluations export, and never the name.
 - A researcher who joins to test is recorded too: filter by `userRole`.
