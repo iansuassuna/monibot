@@ -96,6 +96,52 @@ export class ElementCallWidgetDriver extends WidgetDriver {
     return { roomId: room, delayId: response.delay_id }
   }
 
+  /** Refuses any other room. Call it only from `async` methods, where the throw is a rejection. */
+  private sessionRoom(roomId: string | null): string {
+    if (roomId !== null && roomId !== this.roomId) {
+      throw new Error("Sticky events are confined to the session's room")
+    }
+    return this.roomId
+  }
+
+  /** Element Call's presence in `matrix_2_0` mode (MSC4354). */
+  override async sendStickyEvent(
+    stickyDurationMs: number,
+    eventType: string,
+    content: unknown,
+    roomId: string | null = null
+  ): Promise<ISendEventDetails> {
+    const room = this.sessionRoom(roomId)
+    const response = await this.client._unstable_sendStickyEvent(
+      room,
+      stickyDurationMs,
+      null,
+      eventType as RoomEventType,
+      content as RoomEventContent
+    )
+    return { roomId: room, eventId: response.event_id }
+  }
+
+  /** The widget API passes the delay first; the SDK takes the sticky duration first. */
+  override async sendDelayedStickyEvent(
+    delay: number,
+    stickyDurationMs: number,
+    eventType: string,
+    content: unknown,
+    roomId: string | null = null
+  ): Promise<ISendDelayedEventDetails> {
+    const room = this.sessionRoom(roomId)
+    const response = await this.client._unstable_sendStickyDelayedEvent(
+      room,
+      stickyDurationMs,
+      { delay },
+      null,
+      eventType as RoomEventType,
+      content as RoomEventContent
+    )
+    return { roomId: room, delayId: response.delay_id }
+  }
+
   override async cancelScheduledDelayedEvent(delayId: string): Promise<void> {
     await this.client._unstable_cancelScheduledDelayedEvent(delayId)
   }
@@ -173,6 +219,21 @@ export class ElementCallWidgetDriver extends WidgetDriver {
       .map(rawEvent)
   }
 
+  /**
+   * What `ClientWidgetApi` pushes every time Element Call loads; later events arrive through the
+   * host's feed. The remaining lifetime is recomputed: Element Call counts it from the moment it
+   * gets the event, so the synced value would keep a participant who is gone after a reload.
+   */
+  override async readStickyEvents(roomId: string): Promise<IRoomEvent[]> {
+    if (roomId !== this.roomId) return []
+    const now = Date.now()
+    return Array.from(this.client.getRoom(roomId)?._unstable_getStickyEvents() ?? [], (event) => {
+      const raw = rawEvent(event)
+      const ttl = Math.max(0, event.unstableStickyExpiresAt - now)
+      return { ...raw, unsigned: { ...raw.unsigned, msc4354_sticky_duration_ttl_ms: ttl } }
+    })
+  }
+
   /** The homeserver's LiveKit. A transport with `url` makes Element Call ask it for the token too. */
   override async getRtcTransports(): Promise<IRtcTransportsResult> {
     return { rtc_transports: await this.client.getRTCTransports() }
@@ -196,20 +257,5 @@ export class ElementCallWidgetDriver extends WidgetDriver {
     return error instanceof MatrixError
       ? { matrix_api_error: error.asWidgetApiErrorData() }
       : undefined
-  }
-
-  /** Sticky events (MSC4354) are unused in Element Call's compatibility mode. */
-  override async readStickyEvents(): Promise<IRoomEvent[]> {
-    return []
-  }
-
-  // Unused in compatibility mode, so not implemented. The base class throws synchronously, so
-  // Element Call would get no answer at all; a rejected promise becomes an error reply.
-  override async sendStickyEvent(): Promise<ISendEventDetails> {
-    throw new Error('Sticky events (MSC4354) are not supported by this widget host')
-  }
-
-  override async sendDelayedStickyEvent(): Promise<ISendDelayedEventDetails> {
-    throw new Error('Sticky events (MSC4354) are not supported by this widget host')
   }
 }
