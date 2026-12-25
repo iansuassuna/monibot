@@ -202,7 +202,7 @@ Configuração no PR 15, na branch `refactor` (a `main` com o Railway). Situaç�
     - O que o aluno disse antes de sair não entra na pergunta da volta: nem no texto, nem no `sttLatencyMs`, nem no histórico enviado ao modelo.
     - Uma transcrição sem resposta é abandonada depois de 30 s; antes, depois de 10 minutos.
     - O `deploy` do Railway só envia o `agent-worker` depois que a `api` nova está no ar. Testado só com uma CLI simulada; falta conferir no próximo `deploy`, junto com o valor vazio de `LLM_REASONING_EFFORT` no `secrets`.
-  - [ ] Cortar uma resposta longa antes do primeiro áudio fecha a sessão de voz, e o MoniBot sai da chamada: o SDK conta cada frase abortada como erro e desiste depois de 3. Aprovado em 2026-12-24: um TTS próprio, que trata o aborto como cancelamento. Em um PR separado.
+  - [x] Cortar uma resposta longa antes do primeiro áudio fechava a sessão de voz, e o MoniBot saía da chamada: o SDK conta cada frase abortada como erro e desiste depois de 3. Feito em 2026-12-25 (PR 43), com um TTS próprio que trata o aborto como cancelamento; o pedido ao servidor de voz é o mesmo. Reproduzido em chamada local com modelo simulado: antes ele saía, agora responde à pergunta retomada. Com a voz realmente fora do ar, uma resposta de 4 ou mais frases ainda pode fechar a sessão. Falta o `deploy` no Railway.
 - Repetir o teste depois da etapa 7.
 
 Não usar dados reais de alunos: a fala e as transcrições passam pelo Railway, pelo LiveKit Cloud e pelo serviço do modelo de linguagem, todos fora do Brasil. Para uma coleta lá, o termo de consentimento e a aprovação ética precisam prever isso (decisão 8 da seção 6). As latências do Railway não são comparáveis com as locais.
