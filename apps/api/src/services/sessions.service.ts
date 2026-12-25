@@ -14,9 +14,6 @@ import { and, desc, eq, isNull, ne } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { openSecret, sealSecret } from '../lib/secret-box'
-import { sessionEventHub } from '../lib/session-event-hub'
-import { retireSessionAgent } from './livekit.service'
-import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
 
 export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => ({
   id: row.id,
@@ -48,9 +45,11 @@ export function hasAdoptedCallRoom(row: TutoringSessionRow): boolean {
 /** Element Call's shared-key password for a call room the API creates (128 bits). */
 const newCallPassword = () => randomBytes(16).toString('base64url')
 
-/** Creates a session with its own encrypted Matrix call room. */
-export async function createSession(input: CreateTutoringSession): Promise<TutoringSession> {
-  const matrixRoomId = await createCallRoom(input.title)
+/** Stores a new session for a call room that already exists, with a new call key. */
+export async function insertSession(
+  input: CreateTutoringSession,
+  matrixRoomId: string
+): Promise<TutoringSession> {
   const [row] = await getDb()
     .insert(tutoringSessions)
     .values({
@@ -184,17 +183,12 @@ export async function markSessionActive(row: TutoringSessionRow): Promise<Tutori
   return updated ?? row
 }
 
-export async function endSession(id: string): Promise<TutoringSession> {
-  const row = await getSessionRow(id)
-  if (row.status === 'ended') return toTutoringSession(row)
+/** Ends the session. Its call key is erased: it is only needed while the agent is in the call. */
+export async function markSessionEnded(row: TutoringSessionRow): Promise<TutoringSessionRow> {
   const [updated] = await getDb()
     .update(tutoringSessions)
-    // The call key is only needed while the agent is in the call.
     .set({ status: 'ended', endedAt: new Date(), e2eeKeyCiphertext: null })
-    .where(eq(tutoringSessions.id, id))
+    .where(eq(tutoringSessions.id, row.id))
     .returning()
-  sessionEventHub.publishEnded(id)
-  await retireSessionAgent(row.livekitRoomName, id)
-  if (row.matrixRoomId) await closeCallRoom(row.matrixRoomId, id)
-  return toTutoringSession(updated ?? row)
+  return updated ?? row
 }
