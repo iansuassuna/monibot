@@ -15,7 +15,7 @@ The whole system can also run on Railway, for tests over the internet (*On Railw
 As of 2026-12-24. The plan and the technical decisions are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
 
 - **Working end to end**: a voice call through Element Call in the four conditions, per-turn telemetry, the SUS/TAM questionnaire, metrics and exports. Tested locally and, with two students on different networks, on Railway.
-- **Refactoring**: stages 1 to 5 of 8 are done, among them the external test and the single Matrix call flow. Stages 6 to 8 (call backend, call frontend, ports and adapters) have not started.
+- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25, still without a full voice call. One key per participant comes next, then stages 7 and 8 (call frontend, ports and adapters).
 - **Not ready for real student data.** Still open before the data collection:
   - where the collection runs, and with which LLM and Whisper model;
   - a database backup with a tested restore, and deleting the test sessions.
@@ -77,6 +77,14 @@ bun run up                      # everything, ready to use; the first run downlo
 | `bun run down` | Stops and removes the containers; the data stays in their volumes |
 | `bun run panel` | Opens a web panel to browse Synapse (*Synapse panel* below) |
 
+`bun run up` keeps containers that are already running, and they keep the configuration they started with. **After updating from a version older than 2026-12-25**, stop MoniBot (Ctrl+C) and recreate Synapse and Element Call once, from the repository root. The accounts and rooms stay in Synapse's volume:
+
+```bash
+podman compose -f docker/docker-compose.yml --env-file .env up -d --no-deps --force-recreate synapse element-call
+```
+
+Recreate both: with only Element Call updated, nobody can join a call; with only Synapse updated, calls stay in the earlier mode. Then run `bun run up` again.
+
 Open http://localhost:3000 and sign up (leave the invitation code empty unless `AUTH_SIGN_UP_CODE` is set). Accounts start as **students**; promote a researcher with:
 
 ```bash
@@ -120,9 +128,11 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 
 MoniBot joins an Element Call call as a regular participant: it shows up as **MoniBot** in the call, hears the students and answers, with Element Call's shared-key end-to-end encryption on.
 
-Each session gets its own room, created by the API as `@monibot` (room v11, invite-only, history visible from joining, members allowed to publish their MatrixRTC membership), with a generated call password stored sealed. Students join from the web app (*How a tutoring call works* above): no Element Call login, no link to share. A reload or rejoin uses the same Matrix device, so MoniBot keeps hearing the student, and issuing the call credentials makes sure the agent is in the call. Ending the session removes the members and pending invites, revokes the students' devices and the bot leaves.
+Each session gets its own room, created by the API as `@monibot` (room v11, invite-only, history visible from joining, members allowed to publish their MatrixRTC membership), with a generated call password stored sealed. Students join from the web app (*How a tutoring call works* above): no Element Call login, no link to share. A reload or rejoin uses the same Matrix device but gets a new identity in the call: MoniBot follows the newest one, so it keeps hearing the student. Each join brings the agent back if it has left. Ending the session removes the members and pending invites, revokes the students' devices and the bot leaves.
 
-Once the student joins, Synapse forwards their `call.member` event (MSC4143) to the API, which finds the LiveKit room they are connected to and dispatches the agent there as `@monibot:localhost:MONIBOT`. The API then publishes MoniBot's own MatrixRTC membership, which is what makes Element Call show it; if the worker dies, Synapse withdraws it about 30 s later (MSC4140 delayed leave).
+Once the student joins, Synapse forwards their `m.rtc.member` event (MSC4143) to the API, which finds the LiveKit room they are connected to and dispatches the agent there as `@monibot:localhost:MONIBOT`. The API then publishes MoniBot's own MatrixRTC membership, which is what makes Element Call show it; if the worker dies, Synapse withdraws it about 30 s later (MSC4140 delayed leave).
+
+Element Call runs in its `matrix_2_0` mode, set by `matrix_rtc_mode` in its `config.json`: call memberships are sticky events (MSC4354), which Synapse keeps only with `msc4354_enabled`. MoniBot also accepts `compatibility`, the mode used until 2026-12-25. The way back is in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (step 6.1, in Portuguese).
 
 Every session records its call client (`call_client`: `element_call` or `livekit_web`) for the methodology — see the footer.
 
@@ -302,7 +312,7 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 ## Known limitations
 
 - **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from Synapse. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
-- **One student per session**: MoniBot hears only the first person to join the call, researchers included. Several students in one session are planned for after the refactoring.
+- **One student per session**: MoniBot hears only one person, the last to join the call, researchers included. Several students in one session are planned for after the refactoring.
 - **The first 3 seconds of MoniBot's first speech**: what the student says then is ignored, without warning (LiveKit's echo protection). Ask students to wait for the greeting.
 - **A class on one network** shares one IP, and the sign-in limits count by IP: of 6 simultaneous sign-ins, 3 were refused (measured locally). Space them out.
 - **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS, as `docker/external` does for tests.
@@ -310,7 +320,7 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 - **Sessions from before Matrix became mandatory** (`livekit_web`, or linked to a call started elsewhere) keep their data and can still be evaluated and ended, but no longer joined.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A hosted LLM avoids this (*Hosted LLM* above); a smaller model, a shorter history or capped answers would also help (not applied).
-- **Element Call widget host**: encrypted to-device messages are not supported (Element Call logs an error; unused with a shared key) and sticky events (MSC4354) are refused: compatibility mode does not use them.
+- **Element Call widget host**: encrypted to-device messages are not supported (Element Call logs an error; unused with a shared key). Sticky events (MSC4354) are sent and read only in the session's own room.
 - **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is in `interaction_logs` and `discarded_turns`.
 - **Coqui TTS** is not wired in; Piper (through speaches) is the TTS engine.
 - On rootless Podman, `localhost` can resolve to `::1` where published ports may not answer; use `127.0.0.1` in scripts if a request hangs.

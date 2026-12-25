@@ -3,9 +3,9 @@
  * through the real API, speaks a question synthesized by the deployment's own Piper voice, and
  * the run asserts the agent's state transitions, the avatar condition and the persisted telemetry.
  *
- * The student joins like Element Call does: call credentials from the API, the LiveKit address and
- * token from the homeserver, the shared E2EE key, and a published `call.member` that makes the API
- * dispatch the agent.
+ * The student joins like Element Call does in `matrix_2_0`: call credentials from the API, the
+ * LiveKit address and token from the homeserver, the shared E2EE key, and a sticky `m.rtc.member`
+ * under a `member.id` of this join only, which makes the API dispatch the agent.
  *
  * Usage: bun --env-file=../../.env scripts/voice-e2e.ts <sessionId>
  * Env: WEB_ORIGIN (API reached through the web proxy), SPEACHES_BASE_URL, TTS_MODEL,
@@ -52,6 +52,9 @@ const TURN_TIMEOUT_MS = 120_000
 /** An agent already in the room (student rejoining) does not greet again. */
 const GREETING_GRACE_MS = 8_000
 const HEARD_BEFORE_LEAVING_MS = 2_500
+const CALL_SLOT_ID = 'm.call#ROOM'
+/** What Element Call asks for. The leave lasts as long as the join, or the join would outlive it. */
+const MEMBERSHIP_STICKY_MS = 60 * 60 * 1000
 
 async function signIn(email: string, password: string): Promise<string> {
   const response = await fetch(`${origin}/api/auth/sign-in/email`, {
@@ -139,7 +142,7 @@ async function joinCall(): Promise<CallJoin> {
     if (!response.ok) throw new Error(`Matrix ${method} ${path} failed: ${response.status}`)
     return response.json() as Promise<unknown>
   }
-  const membershipId = `${credentials.userId}:${credentials.deviceId}`
+  const memberId = crypto.randomUUID()
   const { transports } = (await matrix('GET', '/_matrix/client/v1/rtc/transports')) as {
     transports: { type: string; url?: string }[]
   }
@@ -149,32 +152,36 @@ async function joinCall(): Promise<CallJoin> {
     server_name: credentials.userId.slice(credentials.userId.indexOf(':') + 1),
     url: livekitUrl,
     room_id: credentials.roomId,
-    slot_id: 'm.call#ROOM',
-    member_id: membershipId,
+    slot_id: CALL_SLOT_ID,
+    member_id: memberId,
   })) as { jwt: string }
-  const stateKey = `_${credentials.userId}_${credentials.deviceId}_m.call`
-  const membershipPath = `/_matrix/client/v3/rooms/${encodeURIComponent(credentials.roomId)}/state/org.matrix.msc3401.call.member/${encodeURIComponent(stateKey)}`
+  const publishMembership = (membership: object) =>
+    matrix(
+      'PUT',
+      `/_matrix/client/v3/rooms/${encodeURIComponent(credentials.roomId)}/send/m.rtc.member/${crypto.randomUUID()}?org.matrix.msc4354.sticky_duration_ms=${MEMBERSHIP_STICKY_MS}`,
+      { slot_id: CALL_SLOT_ID, msc4354_sticky_key: memberId, ...membership }
+    )
   return {
     serverUrl: livekitUrl,
     token: jwt,
     e2ee: sharedKeyE2eeOptions(credentials.callPassword),
-    // Shaped like Element Call's own membership (compatibility mode, state events).
     announce: async () => {
-      await matrix('PUT', membershipPath, {
-        application: 'm.call',
-        call_id: '',
-        scope: 'm.room',
-        device_id: credentials.deviceId,
-        membershipID: membershipId,
-        expires: 4 * 60 * 60 * 1000,
-        created_ts: Date.now(),
-        foci_preferred: [{ type: 'livekit', url: livekitUrl }],
-        focus_active: { type: 'livekit', focus_selection: 'multi_sfu' },
-        'm.call.intent': 'audio',
+      await publishMembership({
+        application: { type: 'm.call', intent: 'm.audio' },
+        member: {
+          id: memberId,
+          membership: 'join',
+          user_id: credentials.userId,
+          device_id: credentials.deviceId,
+        },
+        transports: {
+          published: [{ type: 'm.livekit', url: livekitUrl }],
+          can_subscribe: ['m.livekit'],
+        },
       })
     },
     leave: async () => {
-      await matrix('PUT', membershipPath, {})
+      await publishMembership({ member: { id: memberId, membership: 'leave' } })
     },
   }
 }

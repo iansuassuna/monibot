@@ -74,7 +74,7 @@ render() {
   "default_server_config": {
     "m.homeserver": { "base_url": "https://$matrix", "server_name": "$matrix" }
   },
-  "matrix_rtc_mode": "compatibility"
+  "matrix_rtc_mode": "matrix_2_0"
 }
 JSON
   # Mounted into a container that runs as another user; it holds no secrets.

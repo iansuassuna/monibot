@@ -7,6 +7,6 @@ cat > /app/config.json <<JSON
   "default_server_config": {
     "m.homeserver": { "base_url": "https://$MATRIX_SERVER_NAME", "server_name": "$MATRIX_SERVER_NAME" }
   },
-  "matrix_rtc_mode": "compatibility"
+  "matrix_rtc_mode": "matrix_2_0"
 }
 JSON
