@@ -121,8 +121,15 @@ export async function startElementCallHost(
       .catch(() => undefined)
   })
 
+  // The LiveKit SDK in Element Call disconnects on `beforeunload`, so the server publishes the
+  // student's leave while the page is still waiting for the next document. If that leave reached
+  // Element Call, it would join again, and nobody would take that membership back.
+  const stopSync = () => client.stopClient()
+  window.addEventListener('beforeunload', stopSync)
+
   iframe.src = url
   return () => {
+    window.removeEventListener('beforeunload', stopSync)
     api.stop()
     api.removeAllListeners()
     client.stopClient()
