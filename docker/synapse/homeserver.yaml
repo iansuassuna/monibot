@@ -37,6 +37,9 @@ app_service_config_files:
 experimental_features:
   msc4502_enabled: true
   msc4512_enabled: true
+  # Sticky events, which carry the call memberships of `matrix_2_0` and MoniBot's in both modes.
+  # Without this, Synapse sends them as ordinary events and says nothing.
+  msc4354_enabled: true
 matrix_rtc:
   transports:
     # The same text as lk-jwt-service's LIVEKIT_URL, which refuses any other.

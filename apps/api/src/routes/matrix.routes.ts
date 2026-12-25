@@ -1,6 +1,6 @@
 import { createLogger } from '@monibot/logger'
 import {
-  matrixCallMemberEventSchema,
+  matrixMembershipEventSchema,
   matrixTransactionParamsSchema,
   matrixTransactionSchema,
 } from '@monibot/types'
@@ -8,11 +8,15 @@ import { Hono } from 'hono'
 import { RecentIds } from '../lib/recent-ids'
 import { validate } from '../lib/validate'
 import { requireMatrixWebhookSecret } from '../middlewares/internal-auth.middleware'
-import { handleCallMemberEvent } from '../services/matrix.service'
+import { handleMembershipEvent } from '../services/matrix.service'
 
 const logger = createLogger('MatrixAppService')
 
-const CALL_MEMBER_TYPES = new Set(['m.call.member', 'org.matrix.msc3401.call.member'])
+const MEMBERSHIP_TYPES = new Set([
+  'm.call.member',
+  'org.matrix.msc3401.call.member',
+  'm.rtc.member',
+])
 
 /**
  * The homeserver resends a whole transaction when it did not see our answer in time, so events
@@ -33,8 +37,8 @@ export const matrixRoutes = new Hono()
     async (c) => {
       const { txnId } = c.req.valid('param')
       for (const raw of c.req.valid('json').events) {
-        if (!CALL_MEMBER_TYPES.has(raw.type)) continue
-        const event = matrixCallMemberEventSchema.safeParse(raw)
+        if (!MEMBERSHIP_TYPES.has(raw.type)) continue
+        const event = matrixMembershipEventSchema.safeParse(raw)
         if (!event.success) {
           logger.warn('Ignored malformed call membership event', {
             txnId,
@@ -48,7 +52,7 @@ export const matrixRoutes = new Hono()
         }
         // One failing event must not fail the transaction, or the homeserver retries it forever.
         try {
-          const result = await handleCallMemberEvent(event.data)
+          const result = await handleMembershipEvent(event.data)
           logger.info('Call membership handled', { txnId, roomId: event.data.room_id, ...result })
         } catch (error) {
           logger.error('Call membership handling failed', {

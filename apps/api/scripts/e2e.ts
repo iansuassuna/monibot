@@ -6,11 +6,12 @@
  * Env: API_BASE_URL (default http://localhost:$API_PORT), AGENT_SECRET, MATRIX_WEBHOOK_SECRET,
  * DATABASE_URL, WEB_ORIGIN, E2E_REPORT_PATH (optional JSON report path), MATRIX_BOT_USER_ID
  * (default @monibot:localhost), MATRIX_AS_TOKEN and MATRIX_HOMESERVER_URL (default
- * http://127.0.0.1:8008), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
+ * http://127.0.0.1:8008), LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET and LIVEKIT_AGENT_NAME
+ * (default monibot), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
  *
  * Ollama and LiveKit may be offline: the API endpoints that need them must then fail with
- * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call token checks do
- * need LiveKit, where lk-jwt-service creates the room.
+ * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call token and call
+ * membership checks do need LiveKit, and Synapse must deliver its events to this API.
  */
 import { isDeepStrictEqual } from 'node:util'
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
@@ -18,6 +19,8 @@ import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import { type SessionEvent, type SessionEventType, sessionEventSchemas } from '@monibot/types'
 import { eq } from 'drizzle-orm'
+import { AgentDispatchClient } from 'livekit-server-sdk'
+import { agentLeave, agentMembershipId, MEMBERSHIP_STICKY_MS } from '../src/lib/matrix-rtc'
 
 const logger = createLogger('ApiE2E')
 
@@ -883,17 +886,6 @@ await check(
   }
 )
 
-await check('agent presence is not announced before any student joined the call', async () => {
-  const { status, json } = await call(`/api/sessions/${audioOnlySessionId}/agent-presence`, {
-    headers: { 'x-agent-secret': agentSecret },
-    body: { state: 'joined' },
-  })
-  assert(status === 200, `status ${status}`)
-  const result = dataOf<{ matrixMembership: string }>(json)
-  assert(result.matrixMembership === 'not_applicable', `outcome ${result.matrixMembership}`)
-  return status
-})
-
 await check(
   'matrix webhook does not dispatch for a member not connected to LiveKit (or 503 if LiveKit is down)',
   async () => {
@@ -1032,6 +1024,8 @@ await check('a session gets its own invite-only Matrix call room', async () => {
   assert(content('m.room.join_rules')?.join_rule === 'invite', 'invite-only room')
   const events = content('m.room.power_levels')?.events as Record<string, number> | undefined
   assert(events?.['org.matrix.msc3401.call.member'] === 0, 'members may publish call memberships')
+  assert(events?.['m.rtc.member'] === 0, 'members may publish sticky call memberships')
+  assert(content('org.matrix.msc4143.rtc.slot')?.status === 'open', 'the call slot is open')
   return status
 })
 
@@ -1170,9 +1164,9 @@ await check('students cannot see who took part in the sessions (403)', async () 
 })
 
 /** The student's own Matrix API call, as Element Call makes it. */
-function asStudent(path: string, body: unknown) {
+function asStudent(path: string, body: unknown, method = 'POST') {
   return fetch(new URL(path, homeserverUrl), {
-    method: 'POST',
+    method,
     headers: { authorization: `Bearer ${issuedAccessToken}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -1193,13 +1187,17 @@ async function advertisedLivekitUrl() {
 }
 
 /** Asks Synapse for a LiveKit token, a request it forwards to lk-jwt-service. */
-function homeserverCallToken(roomId: string, livekitUrl: string) {
+function homeserverCallToken(
+  roomId: string,
+  livekitUrl: string,
+  memberId = `${callMember.userId}:${callMember.deviceId}`
+) {
   return asStudent('/_matrix/client/v1/rtc/livekit/get_token', {
     server_name: botUserId.slice(botUserId.indexOf(':') + 1),
     url: livekitUrl,
     room_id: roomId,
     slot_id: 'm.call#ROOM',
-    member_id: `${callMember.userId}:${callMember.deviceId}`,
+    member_id: memberId,
   })
 }
 
@@ -1216,6 +1214,302 @@ await check('only members of the call room get a LiveKit token', async () => {
   const outsider = await homeserverCallToken(otherRoomId, url)
   assert(outsider.status === 403, `outsider: status ${outsider.status}`)
   return outsider.status
+})
+
+/** The bot's own Matrix API call, as the appservice makes it. */
+async function asBot(path: string, method: string, body?: unknown) {
+  const url = new URL(path, homeserverUrl)
+  url.searchParams.set('user_id', botUserId)
+  const response = await fetch(url, {
+    method,
+    headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  assert(response.status === 200, `${method} ${url.pathname}: ${response.status}`)
+  return response.json()
+}
+
+const livekitUrl = required('LIVEKIT_URL')
+const dispatchClient = new AgentDispatchClient(
+  livekitUrl.replace(/^ws/, 'http'),
+  required('LIVEKIT_API_KEY'),
+  required('LIVEKIT_API_SECRET')
+)
+const agentName = process.env.LIVEKIT_AGENT_NAME ?? 'monibot'
+let livekitRoom = ''
+
+/** Connects the student to LiveKit under `memberId`. Signalling alone makes them a participant. */
+async function enterLivekit(memberId: string) {
+  const token = await homeserverCallToken(callRoomId, await advertisedLivekitUrl(), memberId)
+  assert(token.status === 200, `LiveKit token: ${token.status}`)
+  const { jwt } = (await token.json()) as { jwt: string }
+  const claims = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString()) as {
+    video: { room: string }
+  }
+  livekitRoom = claims.video.room
+  const query = new URLSearchParams({ access_token: jwt, protocol: '15', sdk: 'js' })
+  const socket = new WebSocket(`${livekitUrl}/rtc?${query}`)
+  await new Promise<void>((resolve, reject) => {
+    socket.onmessage = () => resolve()
+    socket.onclose = () => reject(new Error('LiveKit refused the connection'))
+  })
+  return socket
+}
+
+/** Content of the memberships Element Call sends in `matrix_2_0`. */
+const stickyMembership = (memberId: string, membership: 'join' | 'leave') => ({
+  slot_id: 'm.call#ROOM',
+  member:
+    membership === 'leave'
+      ? { id: memberId, membership }
+      : { id: memberId, membership, user_id: callMember.userId, device_id: callMember.deviceId },
+  ...(membership === 'join' && {
+    application: { type: 'm.call' },
+    transports: {
+      published: [{ type: 'm.livekit', url: livekitUrl }],
+      can_subscribe: ['m.livekit'],
+    },
+  }),
+  msc4354_sticky_key: memberId,
+})
+
+async function sendStickyMembership(memberId: string, membership: 'join' | 'leave') {
+  const response = await asStudent(
+    `/_matrix/client/v3/rooms/${encodeURIComponent(callRoomId)}/send/m.rtc.member/${crypto.randomUUID()}?org.matrix.msc4354.sticky_duration_ms=${MEMBERSHIP_STICKY_MS}`,
+    stickyMembership(memberId, membership),
+    'PUT'
+  )
+  assert(response.status === 200, `sticky ${membership}: ${response.status}`)
+}
+
+/** Hands events straight to the API, which has handled them when this returns. */
+async function deliver(...events: object[]) {
+  const { status } = await call(
+    `/api/matrix/_matrix/app/v1/transactions/txn-${crypto.randomUUID()}`,
+    { method: 'PUT', headers: { authorization: `Bearer ${matrixSecret}` }, body: { events } }
+  )
+  assert(status === 200, `transaction: ${status}`)
+}
+
+async function sessionDispatches() {
+  const dispatches = await dispatchClient.listDispatch(livekitRoom)
+  return dispatches.filter(
+    ({ agentName: name, metadata }) => name === agentName && metadata.includes(callSessionId)
+  )
+}
+
+async function until<T>(what: string, probe: () => Promise<T | undefined>): Promise<T> {
+  const deadline = Date.now() + 10_000
+  while (Date.now() < deadline) {
+    const found = await probe()
+    if (found !== undefined) return found
+    await Bun.sleep(100)
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+const dispatchedAgent = () =>
+  until('the agent dispatch', async () => {
+    const dispatches = await sessionDispatches()
+    assert(dispatches.length <= 1, `${dispatches.length} dispatches of one session`)
+    return dispatches[0]?.id
+  })
+
+async function callSessionRow() {
+  const { json } = await call(`/api/sessions/${callSessionId}`, {
+    headers: { 'x-agent-secret': agentSecret },
+  })
+  return dataOf<{ status: string; livekitRoomName: string }>(json)
+}
+
+const [firstMember, secondMember] = [crypto.randomUUID(), crypto.randomUUID()]
+let studentSocket: WebSocket | undefined
+
+await check('Synapse reaches this API', async () => {
+  // After failed deliveries it waits up to 8.5 minutes to try again; a ping ends the wait.
+  await asBot('/_matrix/client/v1/appservice/monibot/ping', 'POST', {})
+  return 200
+})
+
+await check('a sticky membership left behind does not open the call', async () => {
+  await deliver({
+    type: 'm.rtc.member',
+    room_id: callRoomId,
+    sender: callMember.userId,
+    origin_server_ts: Date.now() - 10 * 60_000,
+    content: stickyMembership(crypto.randomUUID(), 'join'),
+  })
+  const { status } = await callSessionRow()
+  assert(status === 'scheduled', `session ${status}`)
+  return 200
+})
+
+await check('a student joining with a sticky membership gets the agent in their room', async () => {
+  studentSocket = await enterLivekit(firstMember)
+  await sendStickyMembership(firstMember, 'join')
+  await dispatchedAgent()
+  const session = await callSessionRow()
+  assert(session.status === 'active', `session ${session.status}`)
+  assert(session.livekitRoomName === livekitRoom, `room ${session.livekitRoomName}`)
+  return 200
+})
+
+await check('a rejoin under a new member id outlives the late leave of the old one', async () => {
+  const [before] = await sessionDispatches()
+  assert(before, 'the first join was dispatched')
+  // Without its dispatch, the session gets another only if the API follows the new membership.
+  await dispatchClient.deleteDispatch(before.id, livekitRoom)
+  studentSocket?.close()
+  studentSocket = await enterLivekit(secondMember)
+  await sendStickyMembership(secondMember, 'join')
+  const dispatchId = await dispatchedAgent()
+
+  await sendStickyMembership(firstMember, 'leave')
+  const event = {
+    type: 'm.rtc.member',
+    room_id: callRoomId,
+    sender: callMember.userId,
+    origin_server_ts: Date.now(),
+  }
+  await deliver(
+    { ...event, content: stickyMembership(firstMember, 'leave') },
+    { ...event, content: stickyMembership(secondMember, 'join') },
+    { ...event, content: stickyMembership(secondMember, 'join') }
+  )
+  assert((await dispatchedAgent()) === dispatchId, 'a leave or a renewal replaced the agent')
+  assert((await callSessionRow()).status === 'active', 'the session is still active')
+  return 200
+})
+
+await check('a student joining with a state membership still gets the agent', async () => {
+  const [before] = await sessionDispatches()
+  assert(before, 'the rejoin was dispatched')
+  await dispatchClient.deleteDispatch(before.id, livekitRoom)
+  studentSocket?.close()
+  const membershipID = `${callMember.userId}:${callMember.deviceId}`
+  studentSocket = await enterLivekit(membershipID)
+  const stateKey = `_${callMember.userId}_${callMember.deviceId}_m.call`
+  const response = await asStudent(
+    `/_matrix/client/v3/rooms/${encodeURIComponent(callRoomId)}/state/org.matrix.msc3401.call.member/${encodeURIComponent(stateKey)}`,
+    {
+      application: 'm.call',
+      call_id: '',
+      device_id: callMember.deviceId,
+      membershipID,
+      focus_active: { type: 'livekit', focus_selection: 'multi_sfu' },
+      foci_preferred: [{ type: 'livekit', url: livekitUrl }],
+    },
+    'PUT'
+  )
+  assert(response.status === 200, `state membership: ${response.status}`)
+  await dispatchedAgent()
+  return 200
+})
+studentSocket?.close()
+
+const DELAYED_EVENTS = '/_matrix/client/unstable/org.matrix.msc4140'
+
+async function pendingLeaves() {
+  const { delayed_events } = (await asBot(`${DELAYED_EVENTS}/delayed_events`, 'GET')) as {
+    delayed_events: { delay_id: string; room_id: string; delay_ms: number }[]
+  }
+  return delayed_events.filter((event) => event.room_id === callRoomId)
+}
+
+interface StickyEvent {
+  type: string
+  sender: string
+  origin_server_ts: number
+  content: { member?: { id: string; membership: string }; transports?: unknown }
+}
+
+let syncs = 0
+
+/** MoniBot's memberships, newest last, as a student who opens the call now receives them. */
+async function botMemberships() {
+  const url = new URL('/_matrix/client/v3/sync', homeserverUrl)
+  // Synapse answers a repeated first sync from a cache; another limit makes it a new one.
+  syncs += 1
+  url.searchParams.set('filter', JSON.stringify({ room: { timeline: { limit: syncs } } }))
+  const response = await fetch(url, {
+    headers: { authorization: `Bearer ${issuedAccessToken}` },
+  })
+  const { rooms } = (await response.json()) as {
+    rooms: {
+      join: Record<
+        string,
+        { timeline: { events: StickyEvent[] }; msc4354_sticky?: { events: StickyEvent[] } }
+      >
+    }
+  }
+  const room = rooms.join[callRoomId]
+  return [...(room?.timeline.events ?? []), ...(room?.msc4354_sticky?.events ?? [])]
+    .filter(({ type, sender }) => type === 'm.rtc.member' && sender === botUserId)
+    .sort((a, b) => a.origin_server_ts - b.origin_server_ts)
+}
+
+const botMembership = async () => (await botMemberships()).at(-1)?.content.member?.membership
+
+async function reportPresence(state: 'joined' | 'heartbeat' | 'left') {
+  const { status, json } = await call(`/api/sessions/${callSessionId}/agent-presence`, {
+    headers: { 'x-agent-secret': agentSecret },
+    body: { state },
+  })
+  assert(status === 200, `${state}: ${status}`)
+  return dataOf<{ matrixMembership: string }>(json).matrixMembership
+}
+
+await check('MoniBot shows in the call with a leave ready before it', async () => {
+  assert((await reportPresence('joined')) === 'published', 'published')
+  const membership = (await botMemberships()).at(-1)
+  assert(membership?.content.member?.membership === 'join', 'students receive the membership')
+  assert(membership.content.member.id === agentMembershipId(botUserId), 'its LiveKit identity')
+  const [leave, ...others] = await pendingLeaves()
+  assert(leave && others.length === 0, `${others.length + 1} pending leaves`)
+  assert(leave.delay_ms === 30_000, `leave after ${leave.delay_ms} ms`)
+  assert((await reportPresence('heartbeat')) === 'refreshed', 'a heartbeat holds the leave back')
+  assert((await botMemberships()).length === 1, 'a heartbeat sent the membership again')
+  return 200
+})
+
+await check('a leave scheduled before an API restart does not hide MoniBot', async () => {
+  await asBot(
+    `${DELAYED_EVENTS}/rooms/${encodeURIComponent(callRoomId)}/delayed_event/m.rtc.member/${crypto.randomUUID()}`,
+    'PUT',
+    {
+      delay_ms: 1000,
+      content: agentLeave(botUserId),
+      'org.matrix.msc4354.sticky_duration_ms': MEMBERSHIP_STICKY_MS,
+    }
+  )
+  assert((await reportPresence('joined')) === 'published', 'published again')
+  await Bun.sleep(1500)
+  assert((await botMembership()) === 'join', 'the old leave removed MoniBot')
+  assert((await pendingLeaves()).length === 1, 'only the new leave is pending')
+  return 200
+})
+
+await check(
+  'MoniBot leaves the call without heartbeats, and returns with the next one',
+  async () => {
+    const [leave] = await pendingLeaves()
+    assert(leave, 'a leave is pending')
+    // What the homeserver does by itself 30 s after the last heartbeat.
+    await asBot(`${DELAYED_EVENTS}/delayed_events/${leave.delay_id}`, 'POST', { action: 'send' })
+    assert((await botMembership()) === 'leave', 'the delayed leave ends the membership')
+    assert((await reportPresence('heartbeat')) === 'published', 'announced again')
+    assert((await botMembership()) === 'join', 'back in the call')
+    return 200
+  }
+)
+
+await check('MoniBot leaves the call when the worker says so', async () => {
+  // Sent together, as when the worker stops during a heartbeat.
+  const [, left] = await Promise.all([reportPresence('heartbeat'), reportPresence('left')])
+  assert(left === 'removed', `outcome ${left}`)
+  assert((await botMembership()) === 'leave', 'the membership ended')
+  assert((await pendingLeaves()).length === 0, 'no leave stays pending')
+  return 200
 })
 
 await check('ending a session closes the call room the API created', async () => {

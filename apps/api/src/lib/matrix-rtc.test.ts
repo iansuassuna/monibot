@@ -1,21 +1,27 @@
 import { describe, expect, test } from 'bun:test'
-import type { LivekitFocus, MatrixCallMemberEvent } from '@monibot/types'
 import {
+  type LivekitFocus,
+  type MatrixCallMemberEvent,
+  matrixMembershipEventSchema,
+} from '@monibot/types'
+import {
+  agentLeave,
   agentLivekitIdentity,
   agentMembership,
   agentMembershipId,
-  agentMembershipStateKey,
   callFocusFromRoomState,
   callMembershipStateKey,
   callRoomCreation,
   hashedLivekitIdentity,
+  isMembershipRenewalDue,
   isReplayedMembership,
   isSessionDevice,
   LIVE_MEMBERSHIP_MAX_AGE_MS,
   livekitFocusOf,
   livekitIdentityOf,
+  MEMBERSHIP_STICKY_MS,
   membersToRemove,
-  pendingMembershipLeaves,
+  pendingAgentLeaves,
   pollUntil,
   roomCreatedBy,
   sessionDeviceId,
@@ -137,24 +143,65 @@ describe('livekitFocusOf', () => {
 })
 
 describe('agentMembership', () => {
-  test('keeps the plain membershipID: clients derive the hash from it', () => {
-    const { content } = agentMembership({ userId: BOT, focus: FOCUS, createdTs: 1 })
-    expect(content.membershipID).toBe('@monibot:localhost:MONIBOT')
+  const content = agentMembership(BOT, FOCUS)
+
+  test('keeps the plain member id: clients derive the LiveKit identity from it', () => {
+    expect(hashedLivekitIdentity(BOT, content.member.id)).toBe(agentLivekitIdentity(BOT))
     expect(agentMembershipId(BOT)).toBe('@monibot:localhost:MONIBOT')
   })
 
-  test('uses the state key format Element Call uses for its own members', () => {
-    expect(agentMembership({ userId: BOT, focus: FOCUS, createdTs: 1 }).stateKey).toBe(
-      '_@monibot:localhost_MONIBOT_m.call'
-    )
+  test('has every field without which Element Call discards the membership', () => {
+    expect(content.slot_id.startsWith(`${content.application.type}#`)).toBe(true)
+    expect(content.member).toMatchObject({ user_id: BOT, device_id: 'MONIBOT', membership: 'join' })
+    expect(content.transports).toEqual({ published: [FOCUS], can_subscribe: ['livekit'] })
   })
 
-  test('advertises the members’ focus verbatim and joins the multi-SFU call as audio', () => {
-    const { content } = agentMembership({ userId: BOT, focus: FOCUS, createdTs: 42 })
-    expect(content.foci_preferred).toEqual([FOCUS])
-    expect(content.focus_active).toEqual({ type: 'livekit', focus_selection: 'multi_sfu' })
-    expect(content['m.call.intent']).toBe('audio')
-    expect(content.created_ts).toBe(42)
+  test('its leave carries the same sticky key, or it would not replace the join', () => {
+    const leave = agentLeave(BOT)
+    expect(leave.msc4354_sticky_key).toBe(content.msc4354_sticky_key)
+    expect(leave.member).toEqual({ id: content.member.id, membership: 'leave' })
+    expect(leave).not.toHaveProperty('application')
+  })
+})
+
+describe('isMembershipRenewalDue', () => {
+  test('is not due on each heartbeat, which would fill the room with events', () => {
+    expect(isMembershipRenewalDue(0, 10_000)).toBe(false)
+  })
+
+  test('is due early enough to fail for several minutes before the membership expires', () => {
+    expect(isMembershipRenewalDue(0, MEMBERSHIP_STICKY_MS - 10 * 60_000)).toBe(true)
+  })
+})
+
+describe('matrixMembershipEventSchema', () => {
+  const sticky = (content: Record<string, unknown>) => ({
+    type: 'm.rtc.member',
+    room_id: '!room:localhost',
+    sender: '@aluno:localhost',
+    origin_server_ts: 0,
+    content,
+  })
+  const join = {
+    slot_id: 'm.call#ROOM',
+    application: { type: 'm.call', intent: 'video' },
+    member: { id: 'uuid', membership: 'join', user_id: '@aluno:localhost', device_id: 'D' },
+    transports: { published: [{ type: 'm.livekit', url: 'ws://sfu' }], can_subscribe: [] },
+  }
+
+  test('refuses a sticky membership that does not say whether it is a join or a leave', () => {
+    const member = { id: 'uuid' }
+    expect(matrixMembershipEventSchema.safeParse(sticky({ ...join, member })).success).toBe(false)
+  })
+
+  test('refuses one without a member id, which would give a wrong LiveKit identity', () => {
+    const member = { membership: 'join' }
+    expect(matrixMembershipEventSchema.safeParse(sticky({ ...join, member })).success).toBe(false)
+  })
+
+  test('a leave needs nothing but the member id, as Element Call sends it', () => {
+    const leave = { slot_id: 'm.call#ROOM', member: { id: 'uuid', membership: 'leave' } }
+    expect(matrixMembershipEventSchema.safeParse(sticky(leave)).success).toBe(true)
   })
 })
 
@@ -217,6 +264,15 @@ describe('callRoomCreation', () => {
     const events = request.power_level_content_override.events
     expect(events['org.matrix.msc3401.call.member']).toBe(0)
     expect(events['m.call.member']).toBe(0)
+    expect(events['m.rtc.member']).toBe(0)
+  })
+
+  test('opens the call slot without encryption, and only the bot may change it', () => {
+    const slot = request.initial_state.find(({ type }) => type === 'org.matrix.msc4143.rtc.slot')
+    expect(slot?.state_key).toBe(agentMembership(BOT, FOCUS).slot_id)
+    expect(slot?.content).toEqual({ status: 'open', application: { type: 'm.call' } })
+    const { events, users } = request.power_level_content_override
+    expect(events['org.matrix.msc4143.rtc.slot']).toBe(users[BOT] ?? 0)
   })
 
   test('keeps the room closed to anyone the API did not invite', () => {
@@ -317,31 +373,30 @@ describe('session devices', () => {
   })
 })
 
-describe('pendingMembershipLeaves', () => {
+describe('pendingAgentLeaves', () => {
   const ROOM = '!room:localhost'
-  const KEY = agentMembershipStateKey(BOT)
-  const delayed = (id: string, roomId: string, type: string, stateKey: string) => ({
+  const delayed = (id: string, roomId: string, type: string, content: Record<string, unknown>) => ({
     delay_id: id,
     room_id: roomId,
     type,
-    state_key: stateKey,
+    content,
   })
 
   test('finds the agent leaves scheduled before an API restart (lost from memory, still pending)', () => {
     const pending = [
-      delayed('a', ROOM, 'org.matrix.msc3401.call.member', KEY),
-      delayed('b', ROOM, 'org.matrix.msc3401.call.member', KEY),
+      delayed('a', ROOM, 'm.rtc.member', agentLeave(BOT)),
+      delayed('b', ROOM, 'm.rtc.member', agentLeave(BOT)),
     ]
-    expect(pendingMembershipLeaves(pending, ROOM, KEY)).toEqual(['a', 'b'])
+    expect(pendingAgentLeaves(pending, ROOM, BOT)).toEqual(['a', 'b'])
   })
 
-  test('leaves other rooms, other members and other event types alone', () => {
+  test('leaves other rooms, other memberships and other event types alone', () => {
     const pending = [
-      delayed('other-room', '!outra:localhost', 'org.matrix.msc3401.call.member', KEY),
-      delayed('other-key', ROOM, 'org.matrix.msc3401.call.member', '_@aluno:localhost_X_m.call'),
-      delayed('other-type', ROOM, 'm.room.message', ''),
+      delayed('other-room', '!outra:localhost', 'm.rtc.member', agentLeave(BOT)),
+      delayed('other-member', ROOM, 'm.rtc.member', { msc4354_sticky_key: 'uuid' }),
+      delayed('state-format', ROOM, 'org.matrix.msc3401.call.member', {}),
     ]
-    expect(pendingMembershipLeaves(pending, ROOM, KEY)).toEqual([])
+    expect(pendingAgentLeaves(pending, ROOM, BOT)).toEqual([])
   })
 })
 

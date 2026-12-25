@@ -127,7 +127,46 @@ export const matrixCallMemberEventSchema = z.object({
 })
 export type MatrixCallMemberEvent = z.infer<typeof matrixCallMemberEventSchema>
 
-export const MATRIX_WEBHOOK_ACTIONS = ['dispatched', 'member_left', 'ignored'] as const
+/**
+ * MSC4143 `m.rtc.member` event of a member in `matrix_2_0`: a sticky message event (MSC4354), so it
+ * has no `state_key`. Each join has its own `member.id`, and only a leave naming that id ends it:
+ * one user can hold several memberships at once.
+ */
+export const matrixRtcMemberEventSchema = z.object({
+  type: z.literal('m.rtc.member'),
+  event_id: z.string().optional(),
+  room_id: z.string(),
+  sender: z.string(),
+  origin_server_ts: z.number().int(),
+  content: z.union([
+    z.looseObject({
+      member: z.looseObject({ id: z.string().min(1), membership: z.literal('join') }),
+      application: z.looseObject({ type: z.string() }),
+      transports: z.looseObject({
+        published: z.array(z.union([livekitFocusSchema, z.looseObject({ type: z.string() })])),
+      }),
+    }),
+    z.looseObject({
+      member: z.looseObject({ id: z.string().min(1), membership: z.literal('leave') }),
+    }),
+  ]),
+})
+export type MatrixRtcMemberEvent = z.infer<typeof matrixRtcMemberEventSchema>
+
+/** Call membership in either format: Element Call's `compatibility` or `matrix_2_0`. */
+export const matrixMembershipEventSchema = z.discriminatedUnion('type', [
+  matrixCallMemberEventSchema,
+  matrixRtcMemberEventSchema,
+])
+export type MatrixMembershipEvent = z.infer<typeof matrixMembershipEventSchema>
+
+/** `membership_ended`: one of the sender's memberships is over; they may still hold another. */
+export const MATRIX_WEBHOOK_ACTIONS = [
+  'dispatched',
+  'member_left',
+  'membership_ended',
+  'ignored',
+] as const
 
 export const matrixWebhookResultSchema = z.object({
   action: z.enum(MATRIX_WEBHOOK_ACTIONS),

@@ -8,10 +8,22 @@ import {
 } from '@monibot/types'
 
 const CALL_MEMBER_EVENT_TYPES = new Set(['m.call.member', 'org.matrix.msc3401.call.member'])
-/** Element Call's own membership lifetime; members renew or drop well before it lapses. */
-const MEMBERSHIP_EXPIRES_MS = 4 * 60 * 60 * 1000
 
-export const AGENT_CALL_MEMBER_EVENT_TYPE = 'org.matrix.msc3401.call.member'
+/** Membership of a `matrix_2_0` member (MSC4143), sent as a sticky event (MSC4354). */
+export const RTC_MEMBER_EVENT_TYPE = 'm.rtc.member'
+
+/** The slot of a room's one call; matrix-js-sdk writes `ROOM` where MSC4196 has `room`. */
+const CALL_SLOT_ID = 'm.call#ROOM'
+const RTC_SLOT_EVENT_TYPE = 'org.matrix.msc4143.rtc.slot'
+
+/**
+ * How long the homeserver keeps showing a membership to whoever enters the room (the maximum of
+ * MSC4354). A leave must last as long as the join it replaces: the one that expires last wins.
+ */
+export const MEMBERSHIP_STICKY_MS = 60 * 60 * 1000
+
+/** Age at which the agent's membership is sent again; half its life leaves room for failed attempts. */
+const MEMBERSHIP_RENEWAL_MS = MEMBERSHIP_STICKY_MS / 2
 
 /** MatrixRTC `membershipID` of the agent, in the format Element Call uses for its own members. */
 export function agentMembershipId(botUserId: string): string {
@@ -34,45 +46,48 @@ export function agentLivekitIdentity(botUserId: string): string {
   return hashedLivekitIdentity(botUserId, agentMembershipId(botUserId))
 }
 
-/** State key of the agent's membership, in the format Element Call uses for its own members. */
-export function agentMembershipStateKey(botUserId: string): string {
-  return callMembershipStateKey(botUserId, AGENT_MATRIX_DEVICE_ID)
-}
-
 /** State key of a device's MatrixRTC membership, as Element Call writes it (`_@user_DEVICE_m.call`). */
 export function callMembershipStateKey(userId: string, deviceId: string): string {
   return `_${userId}_${deviceId}_m.call`
 }
 
-export interface AgentMembershipInput {
-  userId: string
-  focus: LivekitFocus
-  createdTs: number
-}
-
 /**
- * MatrixRTC membership (MSC4143) announcing the agent in the call, shaped like the ones Element
- * Call publishes for its users so it renders the agent's LiveKit participant as a member.
+ * `m.rtc.member` content announcing the agent in the call, shaped like the ones Element Call
+ * publishes for its users so it renders the agent's LiveKit participant as a member. Element Call
+ * reads it in both of its modes.
  */
-export function agentMembership({ userId, focus, createdTs }: AgentMembershipInput) {
+export function agentMembership(botUserId: string, focus: LivekitFocus) {
+  const id = agentMembershipId(botUserId)
   return {
-    stateKey: agentMembershipStateKey(userId),
-    content: {
-      application: 'm.call',
-      call_id: '',
-      scope: 'm.room',
+    slot_id: CALL_SLOT_ID,
+    application: { type: 'm.call', intent: 'audio' },
+    member: {
+      id,
+      membership: 'join',
+      user_id: botUserId,
       device_id: AGENT_MATRIX_DEVICE_ID,
-      membershipID: agentMembershipId(userId),
-      expires: MEMBERSHIP_EXPIRES_MS,
-      created_ts: createdTs,
-      foci_preferred: [focus],
-      focus_active: { type: 'livekit', focus_selection: 'multi_sfu' },
-      'm.call.intent': 'audio',
     },
+    transports: { published: [focus], can_subscribe: [focus.type] },
+    msc4354_sticky_key: id,
   }
 }
 
-/** First LiveKit focus of a membership's `foci_preferred`. */
+/** `m.rtc.member` content that ends the agent's membership. */
+export function agentLeave(botUserId: string) {
+  const id = agentMembershipId(botUserId)
+  return {
+    slot_id: CALL_SLOT_ID,
+    member: { id, membership: 'leave' },
+    msc4354_sticky_key: id,
+  }
+}
+
+/** Whether a membership published at `publishedAt` must be sent again before it expires. */
+export function isMembershipRenewalDue(publishedAt: number, now: number): boolean {
+  return now - publishedAt >= MEMBERSHIP_RENEWAL_MS
+}
+
+/** First LiveKit focus of a list of them (`foci_preferred`, or the transports of MSC4143). */
 export function livekitFocusOf(foci: unknown): LivekitFocus | undefined {
   if (!Array.isArray(foci)) return undefined
   for (const focus of foci) {
@@ -142,8 +157,6 @@ export async function pollUntil<T>(
   }
 }
 
-const CALL_MEMBER_EVENT_TYPE_LEGACY = 'm.call.member'
-
 export interface CallRoomCreationInput {
   name: string
   botUserId: string
@@ -151,8 +164,8 @@ export interface CallRoomCreationInput {
 
 /**
  * `POST /createRoom` body for a tutoring session's call room: invite-only, members may publish
- * their MatrixRTC membership (state events default to power 50 otherwise), and students see
- * nothing from before they joined.
+ * their MatrixRTC membership in either format (state events default to power 50 otherwise), only
+ * the bot opens or closes the call's slot, and students see nothing from before they joined.
  */
 export function callRoomCreation({ name, botUserId }: CallRoomCreationInput) {
   return {
@@ -162,7 +175,12 @@ export function callRoomCreation({ name, botUserId }: CallRoomCreationInput) {
     room_version: '11',
     power_level_content_override: {
       users: { [botUserId]: 100 },
-      events: { [AGENT_CALL_MEMBER_EVENT_TYPE]: 0, [CALL_MEMBER_EVENT_TYPE_LEGACY]: 0 },
+      events: {
+        'org.matrix.msc3401.call.member': 0,
+        'm.call.member': 0,
+        [RTC_MEMBER_EVENT_TYPE]: 0,
+        [RTC_SLOT_EVENT_TYPE]: 100,
+      },
     },
     initial_state: [
       { type: 'm.room.join_rules', state_key: '', content: { join_rule: 'invite' } },
@@ -171,6 +189,12 @@ export function callRoomCreation({ name, botUserId }: CallRoomCreationInput) {
         type: 'm.room.history_visibility',
         state_key: '',
         content: { history_visibility: 'joined' },
+      },
+      {
+        type: RTC_SLOT_EVENT_TYPE,
+        state_key: CALL_SLOT_ID,
+        // MSC4143 allows `encryption` here only in encrypted rooms, and this one is not.
+        content: { status: 'open', application: { type: 'm.call' } },
       },
     ],
   }
@@ -232,24 +256,26 @@ export interface DelayedEventSummary {
   delay_id: string
   room_id: string
   type: string
-  state_key?: string
+  content: Record<string, unknown>
 }
 
 /**
- * Scheduled leaves for one call membership. The API forgets its delay ids when it restarts, but
- * the homeserver still holds them; an old one firing after a re-publish would remove the agent.
+ * Scheduled leaves of the agent's membership in `roomId`. The API forgets its delay ids when it
+ * restarts, but the homeserver still holds them; an old one firing after a re-publish would remove
+ * the agent.
  */
-export function pendingMembershipLeaves(
+export function pendingAgentLeaves(
   delayed: DelayedEventSummary[],
   roomId: string,
-  stateKey: string
+  botUserId: string
 ): string[] {
+  const stickyKey = agentMembershipId(botUserId)
   return delayed
     .filter(
       (event) =>
         event.room_id === roomId &&
-        event.type === AGENT_CALL_MEMBER_EVENT_TYPE &&
-        event.state_key === stateKey
+        event.type === RTC_MEMBER_EVENT_TYPE &&
+        event.content.msc4354_sticky_key === stickyKey
     )
     .map((event) => event.delay_id)
 }
