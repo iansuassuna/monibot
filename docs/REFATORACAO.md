@@ -299,6 +299,7 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
 - [x] `test:voice-e2e`: publicar a entrada e a saída do aluno em `m.rtc.member` (PR 54); antes, ele imitava o `compatibility`. A volta com outro `member.id` está no `test:e2e`, sem áudio. A entrada e a saída novas foram conferidas no Synapse e no LiveKit; o teste de voz completo ainda não foi rodado.
 - [x] Trocar `compatibility` por `matrix_2_0` no Element Call (PR 54). A `password` no link mantém a chave compartilhada.
 - [ ] Testar o Element Call no `matrix_2_0` com o MoniBot na mesma chamada, com voz: perguntar, recarregar a página, voltar e ser ouvido. Em 2026-12-25 só foi conferido no navegador, sem microfone e com um participante no lugar do worker: entrada, MoniBot visível, recarregar, desligar e sessão encerrada pelo pesquisador.
+- [ ] Decidir se o pedido de credenciais também deve chamar o MoniBot de volta no `matrix_2_0`. No `compatibility`, ele já o chama antes de o aluno entrar de novo (`wasInCall`, no `call.service.ts`). No `matrix_2_0`, tudo depende do evento da entrada: se o Synapse demorar a entregá-lo, ou se o aluno levar mais de 5 s para se conectar ao LiveKit, o MoniBot atrasa ou não vem. É o mesmo risco que a primeira entrada já tem nos dois modos.
 - [ ] Medir a latência nos dois modos, no mesmo commit e na mesma máquina, com as mesmas perguntas. Só o modo muda entre as medições.
 
 **Para a metodologia (2026-12-25):** a chamada passou do modo `compatibility` para o `matrix_2_0`.
