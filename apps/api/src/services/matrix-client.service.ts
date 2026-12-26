@@ -82,6 +82,14 @@ export async function joinRoom(roomId: string): Promise<boolean> {
   throw upstreamUnavailable('Matrix', response.body)
 }
 
+const joinedRoomsResponseSchema = z.object({ joined_rooms: z.array(z.string()) })
+
+/** Whether the bot is a member of the room right now. */
+export async function isInRoom(roomId: string): Promise<boolean> {
+  const body = await expectOk('GET', '/_matrix/client/v3/joined_rooms')
+  return joinedRoomsResponseSchema.parse(body).joined_rooms.includes(roomId)
+}
+
 /** Sets a display name unless the user already has it (each change is announced to every room). */
 export async function ensureDisplayName(
   displayName: string,

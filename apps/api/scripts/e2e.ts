@@ -1534,6 +1534,12 @@ await check('ending a session closes the call room the API created', async () =>
   return status
 })
 
+await check('the worker leaving after the room closed is not an error', async () => {
+  const outcome = await reportPresence('left')
+  assert(outcome === 'not_applicable', `outcome ${outcome}`)
+  return 200
+})
+
 await check(
   'ending the session revokes the issued Matrix login, erases the key and refuses new logins',
   async () => {
