@@ -118,5 +118,11 @@ export function TutoringRoom({ sessionId }: { sessionId: string }) {
     )
   }
 
-  return <ElementCallRoom sessionId={sessionId} sessionTitle={session.data.title} />
+  return (
+    <ElementCallRoom
+      sessionId={sessionId}
+      sessionTitle={session.data.title}
+      sessionStatus={session.data.status}
+    />
+  )
 }

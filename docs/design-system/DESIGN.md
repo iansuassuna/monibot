@@ -52,7 +52,7 @@ Both **Light Mode** (`#fbfcfd` canvas, `#ffffff` cards) and **Dark Mode** (`#0c1
   - `thinking` (`Pensando`): `#e8e8ff` / `#433c80` (L) · `#242240` / `#b7b5fc` (D)
   - `speaking` (`Falando`): `#d2f0ff` / `#004d85` (L) · `#052a3e` / `#75c8fc` (D)
 - **Element Call Shell Alignment**: `--call-surface` (`#ffffff` L / `#101317` D), `--call-tile` (`#f0f2f5` L / `#1d1f24` D), `--call-control` (`#ffffff` L / `#26282d` D), `--call-border` (`#bdc4cc` L / `#3c3f44` D).
-- **RAG Cosine Similarity Tiers & Diff**: High `>= 0.85` (`#e6f5f0` / `#084c3b` L · `#102a22` / `#6ee7b7` D), Moderate `0.65–0.84` (`#fef6e6` / `#613800` L · `#2a2110` / `#fcd34d` D), Low `< 0.65` (`#feeceb` / `#7a160e` L · `#2c1414` / `#fca5a5` D). Diff highlight `#fbff7a` / `#212121` (L) · `#4d4b0f` / `#fef9c3` (D) reserved strictly for Playground `Diff`.
+- **RAG Cosine Similarity Tiers & Diff**: High `>= 0.45` (`#e6f5f0` / `#084c3b` L · `#102a22` / `#6ee7b7` D), Moderate `0.35–0.44` (`#fef6e6` / `#613800` L · `#2a2110` / `#fcd34d` D), Low `< 0.35` (`#feeceb` / `#7a160e` L · `#2c1414` / `#fca5a5` D). Diff highlight `#fbff7a` / `#212121` (L) · `#4d4b0f` / `#fef9c3` (D) reserved strictly for Playground `Diff`.
 
 ```yaml
 colors:

@@ -13,6 +13,11 @@ interface AgentStateStore {
   state: AgentState
   transcript: TranscriptEntry[]
   sources: AgentSource[]
+  /**
+   * Whether any answer has brought sources. Answers without them send an empty list, with or
+   * without RAG, so `sources` alone cannot tell whether the page may show the sources section.
+   */
+  sourcesShown: boolean
   lastEventAt: number
   /** Whether MoniBot is in the call. */
   presenceRevision: number
@@ -28,6 +33,7 @@ const initialState = {
   state: 'idle' as AgentState,
   transcript: [] as TranscriptEntry[],
   sources: [] as AgentSource[],
+  sourcesShown: false,
   lastEventAt: 0,
   presenceRevision: 0,
   agentPresent: false,
@@ -67,11 +73,13 @@ export const useAgentStateStore = create<AgentStateStore>()(
               at: event.at,
             })
           }
+          const sources = event.sources ?? current.sources
           return {
             state: event.state,
             lastEventAt: event.at,
             transcript,
-            sources: event.sources ?? current.sources,
+            sources,
+            sourcesShown: current.sourcesShown || sources.length > 0,
           }
         }),
       applyPresence: (present) =>

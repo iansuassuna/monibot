@@ -64,12 +64,14 @@ function CalmThreeDots() {
 
 /**
  * Live tutoring room side panel (Stitch Screen 6): top streaming transcript with `.typeset-chat`
- * bubbles and inline calm agent activity, plus bottom retrieved course-material sources.
+ * bubbles and inline calm agent activity, plus bottom retrieved course-material sources once an
+ * answer brings them. Until then nothing here may tell the student that sources could come.
  */
 export function SidePanel() {
   const agentState = useAgentStateStore((state) => state.state)
   const transcript = useAgentStateStore((state) => state.transcript)
   const sources = useAgentStateStore((state) => state.sources)
+  const sourcesShown = useAgentStateStore((state) => state.sourcesShown)
   const endRef = useRef<HTMLDivElement>(null)
   const inlineActivity = INLINE_ACTIVITY_LABELS[agentState]
 
@@ -88,7 +90,7 @@ export function SidePanel() {
 
   return (
     <aside
-      aria-label="Transcrição e fontes do material"
+      aria-label={sourcesShown ? 'Transcrição e fontes do material' : 'Transcrição'}
       className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
     >
       <section className="flex min-h-0 flex-[54] flex-col">
@@ -171,49 +173,51 @@ export function SidePanel() {
         </ScrollArea>
       </section>
 
-      <section className="flex min-h-0 flex-[46] flex-col border-border border-t">
-        <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
-          <div className="flex items-center gap-2">
-            <h2 className="font-semibold text-[13px] text-foreground">Fontes do material</h2>
-            <Badge
-              variant="outline"
-              className="h-5 min-w-5 justify-center rounded-full border-border bg-muted px-1.5 font-mono text-[11px] font-medium text-foreground tabular-nums"
-            >
-              {sources.length}
-            </Badge>
+      {sourcesShown && (
+        <section className="flex min-h-0 flex-[46] flex-col border-border border-t">
+          <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
+            <div className="flex items-center gap-2">
+              <h2 className="font-semibold text-[13px] text-foreground">Fontes do material</h2>
+              <Badge
+                variant="outline"
+                className="h-5 min-w-5 justify-center rounded-full border-border bg-muted px-1.5 font-mono text-[11px] font-medium text-foreground tabular-nums"
+              >
+                {sources.length}
+              </Badge>
+            </div>
           </div>
-        </div>
 
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="flex flex-col gap-3 p-3.5">
-            {sources.length === 0 ? (
-              <Empty className="border py-6">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <BookOpen aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyDescription className="text-xs">
-                    Os trechos consultados pelo MoniBot aparecem aqui durante a resposta.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              sources.map((source, idx) => (
-                <RagSourceCard
-                  key={`${source.documentTitle}:${source.score}:${source.excerpt.slice(0, 64)}`}
-                  index={idx + 1}
-                  documentTitle={source.documentTitle}
-                  score={source.score}
-                  excerpt={source.excerpt}
-                  isCode={source.isCode}
-                  density="compact"
-                  copyable
-                />
-              ))
-            )}
-          </div>
-        </ScrollArea>
-      </section>
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="flex flex-col gap-3 p-3.5">
+              {sources.length === 0 ? (
+                <Empty className="border py-6">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <BookOpen aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyDescription className="text-xs">
+                      Os trechos consultados pelo MoniBot aparecem aqui durante a resposta.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ) : (
+                sources.map((source, idx) => (
+                  <RagSourceCard
+                    key={`${source.documentTitle}:${source.score}:${source.excerpt.slice(0, 64)}`}
+                    index={idx + 1}
+                    documentTitle={source.documentTitle}
+                    score={source.score}
+                    excerpt={source.excerpt}
+                    isCode={source.isCode}
+                    density="compact"
+                    copyable
+                  />
+                ))
+              )}
+            </div>
+          </ScrollArea>
+        </section>
+      )}
     </aside>
   )
 }

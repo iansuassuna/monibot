@@ -32,7 +32,7 @@ export interface CallLobbyJoinSelection {
 
 export interface CallLobbyProps {
   sessionTitle: string
-  sessionStatus?: 'scheduled' | 'active'
+  sessionStatus: 'scheduled' | 'active'
   phase: CallEntryPhase
   onJoin: (selection: CallLobbyJoinSelection) => void
 }
@@ -46,12 +46,7 @@ const METER_BAR_HEIGHTS = [
  * Controlled pre-call lobby screen (Stitch Screen 5) that prepares microphone selection and
  * level verification while preserving strict participant experimental blinding.
  */
-export function CallLobby({
-  sessionTitle,
-  sessionStatus = 'active',
-  phase,
-  onJoin,
-}: CallLobbyProps) {
+export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLobbyProps) {
   const titleId = useId()
   const gradientId = useId()
   const mic = useMicrophonePreview()

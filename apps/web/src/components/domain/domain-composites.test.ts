@@ -4,8 +4,8 @@ import { formatAgentStateText, getAgentStateVisual } from './agent-state-pill'
 import { formatSimilarityScore, getSimilarityTier } from './rag-source-card'
 
 describe('getSimilarityTier', () => {
-  test('classifies high cosine similarity from 0.85 inclusive up to 1 and above', () => {
-    expect(getSimilarityTier(0.85)).toEqual({
+  test('classifies high cosine similarity from 0.45 inclusive up to 1 and above', () => {
+    expect(getSimilarityTier(0.45)).toEqual({
       tier: 'high',
       symbol: '●',
       label: 'Alta',
@@ -15,22 +15,22 @@ describe('getSimilarityTier', () => {
     expect(getSimilarityTier(1.02)).toMatchObject({ tier: 'high', symbol: '●', label: 'Alta' })
   })
 
-  test('classifies moderate cosine similarity between 0.65 inclusive and below 0.85', () => {
-    expect(getSimilarityTier(0.849)).toEqual({
+  test('classifies moderate cosine similarity from 0.35, the default retrieval floor, to below 0.45', () => {
+    expect(getSimilarityTier(0.449)).toEqual({
       tier: 'moderate',
       symbol: '◐',
       label: 'Média',
       badgeClassName: 'bg-sim-moderate-bg text-sim-moderate-fg border-sim-moderate-fg/25',
     })
-    expect(getSimilarityTier(0.65)).toMatchObject({
+    expect(getSimilarityTier(0.35)).toMatchObject({
       tier: 'moderate',
       symbol: '◐',
       label: 'Média',
     })
   })
 
-  test('classifies low cosine similarity below 0.65 and degrades non-finite scores safely', () => {
-    expect(getSimilarityTier(0.649)).toEqual({
+  test('classifies low cosine similarity below 0.35 and degrades non-finite scores safely', () => {
+    expect(getSimilarityTier(0.349)).toEqual({
       tier: 'low',
       symbol: '▲',
       label: 'Baixa',

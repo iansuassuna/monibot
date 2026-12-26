@@ -12,7 +12,7 @@ Material de projeto da etapa 7, feito no Stitch em 2026-12-25 e copiado para cá
 
 O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em `.claude/rules/04-frontend-nextjs.md`). As exceções são estas, em que vale o código:
 
-- **Faixas de similaridade (0,85 e 0,65):** não servem para o modelo de embeddings em uso. Os valores medidos estão em `packages/types/src/constants.ts`.
+- **Faixas de similaridade:** as maquetes e o plano trazem 0,85 e 0,65, que não servem para o modelo de embeddings em uso. Valem 0,45 (Alta) e 0,35 (Média), definidos em `packages/types/src/constants.ts` e já corrigidos no `DESIGN.md`.
 - **Estilo do shadcn/ui:** o material diz `base-nova`; o app usa `radix-nova` (`apps/web/components.json`).
 - **Estados do MoniBot:** o material tem cinco; o app tem seis.
 - **Questionário:** as três perguntas da maquete são ilustrativas. Valem os 10 itens do SUS que estão no app.
