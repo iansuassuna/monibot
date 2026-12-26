@@ -102,6 +102,18 @@ export function useSessions() {
 - Never put `NODE_ENV` in `.env`: `next build` with `NODE_ENV=development` fails prerendering (`useContext` of null).
 - Next runs on Node, not the Bun runtime (`bun --bun next build` breaks prerendering).
 
+## Design system (mandatory)
+
+`docs/design-system/DESIGN.md` is the source of truth for how the web app looks. Every visual change in `apps/web` follows it.
+
+- **Before** changing a screen or a component, read `docs/design-system/README.md`, the relevant sections of `DESIGN.md` (tokens, typography, components, layout density) and the screen's image in `docs/design-system/screens/`.
+- Use the tokens in `globals.css`. Never add a color, font size, radius or spacing that `DESIGN.md` does not define; if one is missing, ask, then update `DESIGN.md` in the same pull request.
+- When the sources disagree: research invariants (`CLAUDE.md`) and the validated questionnaire items first, then the exceptions listed in the design system's `README.md`, then `DESIGN.md`, then the Stitch screens. The screens are mockups: never copy their data, thresholds, questions or claims about the study.
+- If a change must depart from `DESIGN.md`, say so in the pull request. A lasting exception goes in that `README.md`.
+- `src/components/ui/` comes from the shadcn CLI (`bunx shadcn@latest add <component> -c apps/web`; check with `--diff` before overwriting). The style is the one in `apps/web/components.json` (`radix-nova`), not the `base-nova` that `DESIGN.md` names. Domain components compose these primitives.
+- **Before declaring it done**, compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.
+- A visual change that students see is a change to the study's interface: record it, dated, in the methodology (`docs/REFATORACAO.md`).
+
 ## Styling
 
 - Tailwind CSS + shadcn/ui (`src/components/ui/`). `cn()` for conditional classes. No inline `style` except for genuinely dynamic values (a progress bar width, a chart series color).
