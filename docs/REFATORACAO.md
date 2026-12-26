@@ -145,8 +145,8 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
-| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Falta a medição da latência |
-| 6.2 | Uma chave por participante | Plano aprovado e prova feita em 2026-12-25; nada em uso ainda. A troca (onda 3) espera a medição da latência da 6.1 |
+| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
+| 6.2 | Uma chave por participante | Plano aprovado e prova feita em 2026-12-25; nada em uso ainda. A medição da latência que a troca (onda 3) esperava foi feita (6.1) |
 | 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
 
@@ -303,17 +303,33 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
   - Uma chamada pelo navegador, com microfone, na condição RAG com avatar: perguntar, recarregar a página, fechar a aba, voltar e encerrar. O MoniBot ouviu e respondeu em todas as etapas: 4 turnos completos, nenhum descartado, 1 deles com material recuperado.
 - [x] Repetir a chamada de voz no Railway. Feita em 2026-12-25, no `matrix_2_0`, e passou.
 - [ ] Decidir se o pedido de credenciais também deve chamar o MoniBot de volta no `matrix_2_0`. No `compatibility`, ele já o chama antes de o aluno entrar de novo (`wasInCall`, no `call.service.ts`). No `matrix_2_0`, tudo depende do evento da entrada: se o Synapse demorar a entregá-lo, ou se o aluno levar mais de 5 s para se conectar ao LiveKit, o MoniBot atrasa ou não vem. É o mesmo risco que a primeira entrada já tem nos dois modos. O plano da 6.2 resolve isso nas sessões com sala criptografada, a partir da onda 3: o MoniBot é chamado antes de o aluno entrar.
-- [ ] Medir a latência nos dois modos, no mesmo commit e na mesma máquina, com as mesmas perguntas. Só o modo muda entre as medições. Precisa vir antes da troca da 6.2: com a sala criptografada, a comparação com o `compatibility` deixa de ser possível.
+- [x] Medir a latência nos dois modos, no mesmo commit e na mesma máquina, com as mesmas perguntas. Precisava vir antes da troca da 6.2: com a sala criptografada, a comparação com o `compatibility` deixa de ser possível. Feita em 2026-12-25 (abaixo).
 
 **Para a metodologia (2026-12-25):** a chamada passou do modo `compatibility` para o `matrix_2_0`.
 
 - **O que muda:** o formato da presença na chamada, e a identidade do aluno no LiveKit, que é nova a cada entrada. Recarregar a página no meio de uma pergunta conta como sair e voltar, mesmo quando a identidade antiga ainda está na sala: a fala é descartada, e o turno ainda sem áudio vai para `discarded_turns` como `student_left`.
 - **O que não muda:** prompt, modelos, busca, criptografia e a definição de cada latência.
-- **Latência:** o efeito **não foi medido**. Nas quatro chamadas de teste de 2026-12-25, o total foi de 2,3 s, 2,5 s, 2,8 s e 11,2 s (nesta, a primeira palavra do LLM na nuvem levou 6,2 s). São poucos turnos e não há medição do `compatibility` nas mesmas condições: não servem de comparação. Até a medição, não junte turnos dos dois modos.
+- **Latência:** medida em 2026-12-25, **sem diferença clara** entre os modos (abaixo). A amostra é pequena e não prova que eles são iguais: continue a separar os turnos dos dois modos.
 - **Como separar as sessões:** o modo não é gravado. Use o `codeVersion` de `inference_config`, que sai nas exportações: a sessão é do `matrix_2_0` se esse commit contém o merge do PR 54 (`git merge-base --is-ancestor <merge do PR 54> <codeVersion>`). Limites:
   - Ele fica vazio com `bun run dev` e nas sessões em que o MoniBot não entrou.
   - Ele é a versão do worker, não a do Element Call. Um contêiner antigo do Element Call continua no modo anterior: recrie-o ([README](../README.md#quick-start)) e confira o `matrix_rtc_mode` em `/config.json` antes de uma sessão que valha.
   - `-dirty` quer dizer que os arquivos diferiam do commit: confira à mão.
+
+**Medição da latência nos dois modos (2026-12-25).** Local, no commit `a888503`, com a senha compartilhada, a transcrição na GPU (`large-v3-turbo`) e o LLM na nuvem (`nvidia/nemotron-3.5-super-vl:free`). Usou a página real e o Element Call 0.30.2 no Chrome, com RAG e avatar ligados. Só o modo mudou: as mesmas 5 perguntas gravadas, na mesma ordem, em 6 chamadas alternadas (`compatibility`, `matrix_2_0`, `matrix_2_0`, `compatibility`, `matrix_2_0`, `compatibility`). São 15 turnos completos por modo.
+
+| Mediana por turno, em ms (menor a maior) | `compatibility` | `matrix_2_0` |
+|---|---|---|
+| Transcrição (`sttLatencyMs`) | 1043 (999 a 1067) | 1044 (1012 a 1096) |
+| Busca (`ragLatencyMs`) | 39 (32 a 43) | 37 (33 a 42) |
+| Primeira palavra do LLM (`llmTtftMs`) | 681 (525 a 1416) | 616 (449 a 980) |
+| Síntese da primeira frase (`ttsLatencyMs`) | 269 (88 a 406) | 199 (89 a 477) |
+| Total (`totalE2eLatencyMs`) | 2909 (2461 a 3892) | 2803 (2405 a 4973) |
+| Ouvido no navegador, depois do fim da pergunta | 2944 (2589 a 3995) | 2838 (2540 a 5116) |
+
+- **Diferença no total:** na média por pergunta, o `matrix_2_0` ficou 87 ms mais lento, com intervalo de 95% (*bootstrap*) de 212 ms mais rápido a 425 ms mais lento. Um só turno, de 4973 ms, inverte o sinal: sem ele, o `matrix_2_0` fica 77 ms mais rápido.
+- **Entrada:** da entrada na chamada até a saudação, cerca de 2,2 s nos dois modos (3 chamadas em cada).
+- **Limites:** uma diferença menor que cerca de 0,4 s não pode ser descartada. A voz das perguntas é sintética. A busca não encontrou material para nenhuma delas, então o LLM respondeu sem trechos.
+- **Dados que ficaram de fora:** estavam previstas 8 chamadas. O serviço gratuito do LLM passou a recusar pedidos (429) no terceiro turno da sétima, e essa e a oitava não entram na comparação. A sétima teve 2 turnos completos no `compatibility`, de 2794 e 2562 ms; a oitava, nenhum.
 
 **Como voltar ao `compatibility`:**
 
@@ -568,7 +584,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; falta a medição da latência), chaves por participante (plano aprovado e prova feita em 2026-12-25) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (plano aprovado e prova feita em 2026-12-25) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
