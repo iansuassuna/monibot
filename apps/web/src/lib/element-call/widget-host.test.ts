@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import {
-  ELEMENT_CALL_CLIENT_THEME_ACTION,
-  ELEMENT_CALL_DEVICE_MUTE_ACTION,
-  ELEMENT_CALL_JOIN_ACTION,
-} from './call-bridge'
+import { WidgetApiToWidgetAction } from 'matrix-widget-api'
+import { ELEMENT_CALL_DEVICE_MUTE_ACTION, ELEMENT_CALL_JOIN_ACTION } from './call-bridge'
 import {
   createWidgetBridgeController,
   normalizePreferredAudioDeviceLabel,
@@ -63,16 +60,12 @@ async function stopWhileSyncing() {
   return { iframe, syncing, later: requests.slice(atStop) }
 }
 
-function createFakeBridgeApi(initiallyReady = false) {
-  let ready = initiallyReady
+function createFakeBridgeApi() {
   const sent: Array<{ action: string; data: Record<string, unknown> }> = []
   const listeners: Array<() => void> = []
 
   const api: ReadyBridgeApiLike = {
     transport: {
-      get ready() {
-        return ready
-      },
       async send(action, data) {
         sent.push({ action: String(action), data })
         return {}
@@ -87,7 +80,6 @@ function createFakeBridgeApi(initiallyReady = false) {
     api,
     sent,
     markReady() {
-      ready = true
       for (const listener of listeners.splice(0)) {
         listener()
       }
@@ -112,8 +104,8 @@ describe('normalizePreferredAudioDeviceLabel', () => {
 })
 
 describe('createWidgetBridgeController', () => {
-  test('queues live setTheme updates until ready and sends io.element.join + unmute guard for explicit mic', async () => {
-    const fake = createFakeBridgeApi(false)
+  test('waits for ClientWidgetApi ready before flushing queued ThemeChange and explicit mic join', async () => {
+    const fake = createFakeBridgeApi()
     const controller = createWidgetBridgeController(fake.api, 'USB Mic Pro')
 
     controller.setTheme('light')
@@ -124,7 +116,7 @@ describe('createWidgetBridgeController', () => {
     await Bun.sleep(0)
 
     expect(fake.sent).toEqual([
-      { action: ELEMENT_CALL_CLIENT_THEME_ACTION, data: { name: 'dark' } },
+      { action: WidgetApiToWidgetAction.ThemeChange, data: { name: 'dark' } },
       { action: ELEMENT_CALL_JOIN_ACTION, data: { audioInput: 'USB Mic Pro', videoInput: null } },
       { action: ELEMENT_CALL_DEVICE_MUTE_ACTION, data: { audio_enabled: true } },
     ])
@@ -132,21 +124,22 @@ describe('createWidgetBridgeController', () => {
     controller.setTheme('light')
     await Bun.sleep(0)
     expect(fake.sent.at(-1)).toEqual({
-      action: ELEMENT_CALL_CLIENT_THEME_ACTION,
+      action: WidgetApiToWidgetAction.ThemeChange,
       data: { name: 'light' },
     })
   })
 
   test('does not send io.element.join when using system default mic (null) and stops sending after dispose', async () => {
-    const fake = createFakeBridgeApi(true)
+    const fake = createFakeBridgeApi()
     const controller = createWidgetBridgeController(fake.api, null)
+    fake.markReady()
     await Bun.sleep(0)
     expect(fake.sent).toEqual([])
 
     controller.setTheme('light')
     await Bun.sleep(0)
     expect(fake.sent).toEqual([
-      { action: ELEMENT_CALL_CLIENT_THEME_ACTION, data: { name: 'light' } },
+      { action: WidgetApiToWidgetAction.ThemeChange, data: { name: 'light' } },
     ])
 
     controller.dispose()

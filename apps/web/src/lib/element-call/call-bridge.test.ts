@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { WidgetApiToWidgetAction } from 'matrix-widget-api'
 import {
   buildEtapa7WidgetFlags,
   ELEMENT_CALL_CLIENT_THEME_ACTION,
@@ -68,15 +69,17 @@ describe('buildEtapa7WidgetFlags', () => {
 })
 
 describe('sendElementCallTheme', () => {
-  test('sends org.matrix.msc2873.client_theme with { name: theme } for live Compound theme sync', async () => {
+  test('sends WidgetApiToWidgetAction.ThemeChange ("theme_change") with { name: theme } for live Compound theme sync', async () => {
     const { transport, sent } = createRecordingTransport()
+
+    expect(ELEMENT_CALL_CLIENT_THEME_ACTION).toBe(WidgetApiToWidgetAction.ThemeChange)
 
     await sendElementCallTheme(transport, 'dark')
     await sendElementCallTheme(transport, 'light')
 
     expect(sent).toEqual([
-      { action: ELEMENT_CALL_CLIENT_THEME_ACTION, data: { name: 'dark' } },
-      { action: ELEMENT_CALL_CLIENT_THEME_ACTION, data: { name: 'light' } },
+      { action: WidgetApiToWidgetAction.ThemeChange, data: { name: 'dark' } },
+      { action: WidgetApiToWidgetAction.ThemeChange, data: { name: 'light' } },
     ])
   })
 })
