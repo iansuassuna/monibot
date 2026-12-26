@@ -28,9 +28,10 @@ SHIM=""
 trap '[ -z "$SHIM" ] || rm -rf "$SHIM"' EXIT
 
 # The CLI evaluates railway.ts with Node, which this project does not otherwise need (Bun does not
-# work for it). Without Node, this runs it in a container that sees the repository and the CLI only.
+# work for it). Without a Node that reads TypeScript (some distributions build it without), this runs
+# it in a container that sees the repository and the CLI only.
 ensure_node() {
-  command -v node >/dev/null && return 0
+  case "$(node -p 'process.features.typescript' 2>/dev/null)" in strip | transform) return 0 ;; esac
   local cli_dir
   cli_dir="$(dirname "$(readlink -f "$(command -v railway)")")"
   SHIM="$(mktemp -d)"
