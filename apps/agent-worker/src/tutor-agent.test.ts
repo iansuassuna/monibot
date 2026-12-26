@@ -7,7 +7,7 @@ import type { QuestionStream } from './question-stream'
 import { TurnTracker } from './turn-tracker'
 
 // It reads the worker's environment, which a unit test does not have.
-mock.module('./api-client', () => ({ retrieveChunks: () => Promise.reject(new Error('unused')) }))
+mock.module('./env', () => ({ env: {} }))
 const { TutorAgent } = await import('./tutor-agent')
 
 function createCall() {

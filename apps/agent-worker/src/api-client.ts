@@ -109,7 +109,7 @@ export function retrieveChunks(input: RetrieveRequest): Promise<RetrieveResponse
   return request('/api/knowledge/retrieve', { method: 'POST', body: input }, retrieveResponseSchema)
 }
 
-/** A 4xx response means the payload itself is invalid and is not retryable. */
+/** Timeouts and rate limits can succeed on retry with the same payload. */
 async function upload<Schema extends z.ZodType>(
   path: string,
   body: unknown,
@@ -118,7 +118,13 @@ async function upload<Schema extends z.ZodType>(
   try {
     return await request(path, { method: 'POST', body }, schema)
   } catch (error) {
-    if (error instanceof ApiRequestError && error.status >= 400 && error.status < 500) {
+    if (
+      error instanceof ApiRequestError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.status !== 429
+    ) {
       throw new TelemetryRejectedError(error.status, error.message)
     }
     throw error
