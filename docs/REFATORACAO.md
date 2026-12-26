@@ -521,6 +521,8 @@ Onda 5, depois que a chamada no Railway funcionar:
   - Condição sem dados aparece como "—", e não como 0. O desvio padrão da latência também, quando há um só turno. Se a atualização automática falha, os dados continuam na tela, com um aviso e o horário deles.
   - Limite: no SUS e no TAM, o desvio padrão de uma única avaliação ainda aparece como 0,0, porque a API não informa quantas avaliações há.
   - Só a tela do pesquisador mudou: nada mudou para o aluno, nem nos dados gravados ou nos cálculos.
+- [x] **Questionário (2026-12-26):** as perguntas não ficam mais dentro de uma caixa, cuja borda atravessava o enunciado. O espaço entre elas é menor, e as opções ocupam a largura toda do cartão. A tela de entrada foi comparada com a maquete e não precisou mudar. A mensagem de agradecimento do fim, que aparecia espremida em uma coluna estreita, ocupa a largura do cartão.
+  - **Para a metodologia (2026-12-26):** o aluno vê a diferença só na aparência do questionário: sem caixas, com opções um pouco mais largas e com menos rolagem (a etapa do SUS ficou cerca de 9% mais baixa no computador e 5% no celular). Em uma pergunta sem resposta, aparecem só a barra vermelha à esquerda e a mensagem, e as opções não se deslocam mais para o lado. As perguntas, a ordem, a numeração, a escala, os rótulos, as etapas e as respostas obrigatórias são os mesmos. Como a aparência pode influenciar as respostas, sessões anteriores e posteriores devem ser separadas na análise, como já pede a nota da Etapa 7. Prompt, modelos, busca, voz e latências não mudaram.
 
 ### Etapa 8 — Ports & Adapters
 

@@ -91,7 +91,7 @@ interface LikertGroupProps {
 function LikertGroup({ form, field, items, numbered }: LikertGroupProps) {
   const invalid = Boolean(form.formState.errors[field])
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-6">
       {items.map((statement, index) => (
         <Controller
           key={statement}
@@ -219,7 +219,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   if (createEvaluation.isSuccess) {
     return (
       <Card className="items-center p-6 text-center sm:p-8">
-        <CardHeader className="items-center gap-2">
+        <CardHeader className="w-full justify-items-center gap-2">
           <CheckCircle2 className="size-10 text-success" aria-hidden="true" />
           <CardTitle className="font-semibold text-xl tracking-[-0.02em]">
             Obrigado pela avaliação!
