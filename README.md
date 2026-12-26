@@ -207,7 +207,7 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 ### What the student can tell about the condition
 
 - **Before joining, nothing.** Any student can join any open session, so the API does not send them whether it has RAG or the avatar, nor the LLM. Only researchers list sessions with their condition. Titles are shown to students: do not write the condition in them.
-- **During the call, it shows, by decision (2026-12-23).** With RAG, the status says *Consultando o material*, the avatar changes color while it searches, and the panel lists the sources. This helps the student study, shows that MoniBot is not stuck, and helps debugging.
+- **During the call, it shows, by decision (2026-12-23).** With RAG, the status says *Consultando o material*, the avatar changes color while it searches, and the panel lists the sources: *Fontes do material* appears with the first source and stays until the student leaves the page, even if a later answer has none. Until then, and in every session without RAG, the panel shows only the transcript. This helps the student study, shows that MoniBot is not stuck, and helps debugging.
 - **For the methodology:** the comparison is between *LLM + RAG with visible sources* and *LLM alone*. A better score may come from the answers, from the panel, or from both, and the data cannot tell them apart. Any change to this belongs before the data collection.
 
 ### Configuration recorded with each session

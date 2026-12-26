@@ -501,6 +501,12 @@ Onda 5, depois que a chamada no Railway funcionar:
 - **Para a metodologia (2026-12-26):** a experiência visual e o ritual de entrada do aluno mudaram na Etapa 7 (tela única com teste de microfone, aviso de tela compartilhada, tema sincronizado com fundo liso e estados claros). Como isso pode afetar escores SUS e TAM de facilidade de uso, **sessões anteriores e posteriores a esta mudança devem ser separadas na análise**. Prompt, modelos, busca, voz e definição das latências não mudaram.
 - [x] **Folha de estilos do shadcn (2026-12-26):** faltava importar `shadcn/tailwind.css` no `globals.css`, e parte dos estilos dos componentes não era aplicada. No laboratório, os três itens da barra lateral pareciam selecionados, o separador do cabeçalho não aparecia e os diálogos abriam sem animação.
   - **Para a metodologia (2026-12-26):** o aluno vê três diferenças: a barra de rolagem do painel lateral da chamada, antes invisível, aparece com 10 px de largura ao passar o mouse; o menu de microfone abre com uma animação de 0,1 s; e, no tema escuro, o botão da opção marcada no questionário fica preenchido com a cor de destaque. Prompt, modelos, busca, voz e latências não mudaram.
+- [x] **Ajustes da tela da chamada (2026-12-26):** as faixas de relevância das fontes vinham da maquete e não serviam para o modelo de embeddings em uso, a seção de fontes aparecia vazia também nas sessões sem RAG, e dois avisos de estado estavam errados.
+  - **Para a metodologia (2026-12-26):** o aluno vê quatro diferenças. Prompt, modelos, busca, voz e latências não mudaram.
+    - **Relevância das fontes:** "Alta" a partir de 0,45 e "Média" a partir de 0,35. Antes, os limites eram 0,85 e 0,65, e trechos relevantes (de 0,44 a 0,55) apareciam como "Baixa". Só o rótulo mudou: os trechos buscados são os mesmos.
+    - **Seção *Fontes do material*:** aparece quando chega a primeira fonte e continua na tela, mesmo que uma resposta seguinte não tenha fontes. Antes disso, e em toda sessão sem RAG, o painel mostra só a transcrição, na altura toda.
+    - **Estado da sessão na tela de entrada:** uma sessão ainda não iniciada aparece como "Agendada". Antes, toda sessão aparecia como "Em andamento".
+    - **Estado do MoniBot:** quando ele sai da chamada, só o aviso de saída aparece. Antes, o indicador do topo dizia "Entrando…" ao mesmo tempo.
 
 ### Etapa 8 — Ports & Adapters
 

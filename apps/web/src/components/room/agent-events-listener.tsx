@@ -1,7 +1,12 @@
 'use client'
 
 import { createLogger } from '@monibot/logger'
-import { type SessionEventType, type StudentSession, sessionEventSchemas } from '@monibot/types'
+import {
+  type SessionEventType,
+  type StudentSession,
+  sessionEventSchemas,
+  type TutoringSessionStatus,
+} from '@monibot/types'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent } from 'react'
 import type { z } from 'zod'
@@ -39,7 +44,7 @@ interface AgentEventsListenerProps {
 /**
  * Follows the session's live events from the API's SSE stream: a page that embeds Element Call is
  * not in the LiveKit room, so it cannot read the DataChannel. MoniBot's states and presence go to the
- * agent-state store; the end of the session goes to its cached summary. `EventSource` reconnects by
+ * agent-state store; the session's status goes to its cached summary. `EventSource` reconnects by
  * itself (e.g. when the API restarts) and then receives the current state again.
  */
 export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsListenerProps) {
@@ -57,22 +62,29 @@ export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsLis
   useEffect(() => {
     const url = rpc.api.sessions[':id'].events.$url({ param: { id: sessionId } })
     const source = new EventSource(url, { withCredentials: true })
+    const queryKey = sessionKeys.summary(sessionId)
+    const updateStatus = (status: TutoringSessionStatus) =>
+      queryClient.setQueryData<StudentSession>(
+        queryKey,
+        (summary) => summary && { ...summary, status }
+      )
+    // Not refetched at once: a failure would replace the page with an error.
+    const expireSummary = () =>
+      void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
     const finish = () => {
       // The server closes the stream too, and `EventSource` would reconnect to it forever.
       source.close()
-      const queryKey = sessionKeys.summary(sessionId)
-      queryClient.setQueryData<StudentSession>(
-        queryKey,
-        (summary) => summary && { ...summary, status: 'ended' }
-      )
-      // Not refetched at once: a failure would replace the notice with an error.
-      void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
+      updateStatus('ended')
+      expireSummary()
     }
     source.addEventListener('snapshot', (message) => {
       const snapshot = parseEvent('snapshot', sessionEventSchemas.snapshot, message)
       if (snapshot?.agentState) applyEvent(snapshot.agentState)
       if (snapshot?.status === 'ended') finish()
-      else if (snapshot) reportPresence(snapshot.agentPresent)
+      else if (snapshot) {
+        updateStatus(snapshot.status)
+        reportPresence(snapshot.agentPresent)
+      }
     })
     source.addEventListener('agent-presence', (message) => {
       const event = parseEvent('agent-presence', sessionEventSchemas['agent-presence'], message)
@@ -85,6 +97,8 @@ export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsLis
     source.addEventListener('ended', finish)
     return () => {
       source.close()
+      // The session became active during the call, and no event says so.
+      expireSummary()
       // Now, not at the next start: another session's room would render with this one's state.
       reset()
     }

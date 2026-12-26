@@ -87,6 +87,12 @@ export const RETRIEVAL_MAX_TOP_K = 20
  * (relevant passages ≈ 0.44–0.55, unrelated ≈ 0.15–0.29). Re-tune when the model or material changes.
  */
 export const RETRIEVAL_DEFAULT_MIN_SCORE = 0.35
+/**
+ * Relevance labels shown with a source: *Alta* from the first, *Média* from the second, *Baixa*
+ * below. Display only, from the same calibration as `RETRIEVAL_DEFAULT_MIN_SCORE`.
+ */
+export const SIMILARITY_HIGH_MIN_SCORE = 0.45
+export const SIMILARITY_MODERATE_MIN_SCORE = RETRIEVAL_DEFAULT_MIN_SCORE
 
 export const SUS_ITEM_COUNT = 10
 /** Items of each TAM construct: usefulness and ease of use. */

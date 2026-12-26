@@ -12,13 +12,19 @@ import { useAgentStateStore } from '@/stores/agent-state-store'
 import { useRoomStore } from '@/stores/room-store'
 import { AgentAwayNotice } from './agent-away-notice'
 import { AgentEventsListener } from './agent-events-listener'
-import { type CallEntryPhase, CallLobby, type CallLobbyJoinSelection } from './call-lobby'
+import {
+  type CallEntryPhase,
+  CallLobby,
+  type CallLobbyJoinSelection,
+  type CallLobbyProps,
+} from './call-lobby'
 import { ElementCallFrame } from './element-call-frame'
 import { SidePanel } from './side-panel'
 
 interface ElementCallRoomProps {
   sessionId: string
   sessionTitle: string
+  sessionStatus: CallLobbyProps['sessionStatus']
 }
 
 function formatElapsedDuration(totalSeconds: number): string {
@@ -34,7 +40,7 @@ function formatElapsedDuration(totalSeconds: number): string {
  * and sources beside it from the agent's live events. The call opens only once MoniBot is in it,
  * and he is called back if he leaves while the student is there.
  */
-export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProps) {
+export function ElementCallRoom({ sessionId, sessionTitle, sessionStatus }: ElementCallRoomProps) {
   const router = useRouter()
   const credentials = useEnterCall(sessionId)
   const agentArrival = useAwaitAgent(sessionId)
@@ -78,6 +84,7 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
   }
   // It opens once MoniBot has arrived, and stays open if he leaves.
   const openCall = agentArrived ? credentials.data : undefined
+  const agentAway = studentInCall && !agentPresent
 
   useEffect(() => {
     if (!openCall) {
@@ -132,7 +139,12 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
         <AgentEventsListener sessionId={sessionId} onAgentAbsent={handleAgentAbsent} />
       )}
       {!openCall ? (
-        <CallLobby sessionTitle={sessionTitle} phase={entryPhase()} onJoin={handleLobbyJoin} />
+        <CallLobby
+          sessionTitle={sessionTitle}
+          sessionStatus={sessionStatus}
+          phase={entryPhase()}
+          onJoin={handleLobbyJoin}
+        />
       ) : (
         <div className="flex h-[calc(100dvh-3.5rem)] flex-col gap-3 px-4 py-3">
           <header className="flex h-14 shrink-0 items-center justify-between gap-4 rounded-xl border border-border bg-card px-4">
@@ -149,11 +161,9 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
             </div>
 
             <div className="flex shrink-0 items-center justify-center">
-              <AgentStatePill
-                state={agentState}
-                joining={!studentInCall || !agentPresent}
-                showPrefix
-              />
+              {!agentAway && (
+                <AgentStatePill state={agentState} joining={!studentInCall} showPrefix />
+              )}
             </div>
 
             <Button
@@ -168,14 +178,12 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
             </Button>
           </header>
 
-          {studentInCall && !agentPresent && (
-            <AgentAwayNotice calling={agentArrival.isPending} onCall={callAgent} />
-          )}
+          {agentAway && <AgentAwayNotice calling={agentArrival.isPending} onCall={callAgent} />}
 
           <div
             className={
               sidePanelOpen
-                ? 'grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_24rem]'
+                ? 'grid min-h-0 flex-1 gap-4 max-lg:grid-rows-2 lg:grid-cols-[1fr_24rem]'
                 : 'flex min-h-0 flex-1'
             }
           >

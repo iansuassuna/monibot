@@ -82,7 +82,7 @@ export function useSessions() {
 - The iframe needs `allow="microphone; camera; display-capture; autoplay; clipboard-write; speaker-selection; screen-wake-lock"`. `ClientWidgetApi.stop()` neither removes its iframe `load` listener nor clears its `contentLoaded` timer, so a host must never be attached to an iframe it no longer owns: `startElementCallHost` takes an `AbortSignal` and quits before attaching (React StrictMode's double effect would otherwise attach a second, stopped host that logs "timed out waiting for contentLoaded" and syncs a Matrix client for nothing), and new credentials remount the iframe (`key`).
 - The host stops syncing on `beforeunload`. A reload disconnects LiveKit before the page is gone, the server publishes the delegated leave, and an Element Call that saw it would join again: in `matrix_2_0` each join has its own `member.id`, so that membership would stay in the call as a ghost until it expires (up to 1 h).
 - The avatar condition lives in the call (the agent's video track), not in the page.
-- `AgentEventsListener` reads the session's one event stream (`EventSource` on `rpc…events.$url()`, payloads in `sessionEventSchemas`). Each connection starts with a `snapshot` of the current state, so a page that reconnects needs no other request. On `ended`, or a snapshot of an ended session, it must close the `EventSource`, which would otherwise reconnect forever, and mark the cached `sessionKeys.summary(id)` as ended (without refetching at once: a failure would show an error instead), which makes `TutoringRoom` show that the session is over.
+- `AgentEventsListener` reads the session's one event stream (`EventSource` on `rpc…events.$url()`, payloads in `sessionEventSchemas`). Each connection starts with a `snapshot` of the current state, so a page that reconnects needs no other request. Its `status` updates the cached `sessionKeys.summary(id)`, which the lobby shows, and leaving the room expires that cache, because no event says that the session became active. On `ended`, or a snapshot of an ended session, it must close the `EventSource`, which would otherwise reconnect forever, and mark the cached `sessionKeys.summary(id)` as ended (without refetching at once: a failure would show an error instead), which makes `TutoringRoom` show that the session is over.
 
 ## Forms
 
@@ -90,7 +90,7 @@ export function useSessions() {
 
 ## Experimental controls in the UI
 
-- Never let participants see which experimental condition they are in beyond what the condition itself shows. In the call, the *Consultando o material* status and the sources panel stay visible with RAG, by decision (README, *What the student can tell about the condition*).
+- Never let participants see which experimental condition they are in beyond what the condition itself shows. In the call, the *Consultando o material* status and the sources section stay visible with RAG, by decision (README, *What the student can tell about the condition*). The section appears with the first source and then stays (`sourcesShown` in `agent-state-store.ts`); before that, nothing in the panel, `aria-label`s included, may mention sources.
 
 ## Charts
 

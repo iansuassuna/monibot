@@ -1,5 +1,6 @@
 'use client'
 
+import { SIMILARITY_HIGH_MIN_SCORE, SIMILARITY_MODERATE_MIN_SCORE } from '@monibot/types'
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -17,12 +18,12 @@ export interface SimilarityTierInfo {
 
 /**
  * Classifies a cosine similarity score into MoniBot's three semantic RAG relevance tiers:
- * - `>= 0.85` -> `● Alta` (`--sim-high-*`)
- * - `0.65..0.849` -> `◐ Média` (`--sim-moderate-*`)
- * - `< 0.65` (or non-finite) -> `▲ Baixa` (`--sim-low-*`)
+ * - from `SIMILARITY_HIGH_MIN_SCORE` -> `● Alta` (`--sim-high-*`)
+ * - from `SIMILARITY_MODERATE_MIN_SCORE` -> `◐ Média` (`--sim-moderate-*`)
+ * - below it (or non-finite) -> `▲ Baixa` (`--sim-low-*`)
  */
 export function getSimilarityTier(score: number): SimilarityTierInfo {
-  if (!Number.isFinite(score) || score < 0.65) {
+  if (!Number.isFinite(score) || score < SIMILARITY_MODERATE_MIN_SCORE) {
     return {
       tier: 'low',
       symbol: '▲',
@@ -30,7 +31,7 @@ export function getSimilarityTier(score: number): SimilarityTierInfo {
       badgeClassName: 'bg-sim-low-bg text-sim-low-fg border-sim-low-fg/25',
     }
   }
-  if (score >= 0.85) {
+  if (score >= SIMILARITY_HIGH_MIN_SCORE) {
     return {
       tier: 'high',
       symbol: '●',
