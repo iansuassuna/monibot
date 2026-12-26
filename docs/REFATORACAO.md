@@ -420,7 +420,8 @@ Onda 5, depois que a chamada no Railway funcionar:
 - Se só um trecho se perdeu, o MoniBot responde ao que ouviu, como antes.
 - **Para a metodologia:** os dois casos vão para `discarded_turns`, com o motivo novo `transcription_failed`. Sem `agentResponse`, nada foi ouvido; com ela, faltou um trecho. Antes, o primeiro caso não era gravado, e o segundo contava como turno válido, com a pergunta incompleta e sem o tempo do trecho perdido. O pedido para repetir não entra no que o LLM lê nem conta como resposta.
 - O limite continua em 30 s: em uma transcrição travada, o aluno só é avisado depois disso.
-- **Conferido localmente** no navegador, com a página e o Element Call reais, e voz, transcrição e LLM simulados: transcrição travada, falha enquanto o aluno falava por cima de uma resposta, trecho perdido e, depois de cada caso, uma pergunta respondida. **Falta** conferir no Railway, com voz real.
+- **Conferido localmente** no navegador, com a página e o Element Call reais, e voz, transcrição e LLM simulados: transcrição travada, falha enquanto o aluno falava por cima de uma resposta, trecho perdido e, depois de cada caso, uma pergunta respondida.
+- **Com voz real, local** (transcrição, busca, síntese e o LLM `meta-llama/llama-3.1-8b-instruct`): `test:voice-e2e` com 14 de 14 nas quatro condições. Em uma quinta chamada, o serviço de voz ficou congelado durante a pergunta: aos 30 s, o MoniBot pediu que ela fosse repetida, a perda foi gravada, e a pergunta seguinte teve resposta. **Falta** conferir no Railway.
 
 **Medição que falta:** a latência depois da troca, com as mesmas perguntas e a mesma máquina da 6.1.
 
