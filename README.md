@@ -60,6 +60,7 @@ The browser only talks to the web origin: Next.js proxies `/api/*` to the API, s
 
 - [Bun](https://bun.sh) 1.4+
 - Linux, with rootless Podman and a Compose provider (or Docker: set `CONTAINER_RUNTIME=docker`)
+- About 5 GB of free memory with a hosted LLM, and more with the local one: `bun run up` stops when there is less (`SKIP_MEMORY_CHECK=1` runs it anyway)
 - About 10 GB of disk for models; an NVIDIA GPU is optional (*Speech on the GPU* below; Ollama runs on the CPU in this setup)
 
 ## Quick start
