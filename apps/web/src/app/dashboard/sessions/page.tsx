@@ -7,13 +7,12 @@ export const metadata: Metadata = { title: 'Sessões' }
 export default function SessionsPage() {
   return (
     <>
-      <div>
-        <h1 className="font-semibold text-2xl">Sessões de monitoria</h1>
-        <p className="text-muted-foreground">
-          Crie sessões e defina as condições experimentais (RAG × Avatar).
+      <CreateSessionForm>
+        <h1 className="font-semibold text-2xl tracking-tight">Sessões experimentais</h1>
+        <p className="text-muted-foreground text-sm">
+          Gerencie salas de monitoria do estudo fatorial 2×2 (RAG × Avatar).
         </p>
-      </div>
-      <CreateSessionForm />
+      </CreateSessionForm>
       <SessionsTable />
     </>
   )

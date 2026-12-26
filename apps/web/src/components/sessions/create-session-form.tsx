@@ -2,14 +2,15 @@
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createTutoringSessionSchema } from '@monibot/types'
-import { ChevronDown, ChevronUp, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ChevronUp, Plus } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
+import { toast } from 'sonner'
 import type { z } from 'zod'
 import { ConditionBadge } from '@/components/domain/condition-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
@@ -17,13 +18,26 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useCreateSession } from '@/hooks/queries/sessions'
+import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
 
 type FormInput = z.input<typeof createTutoringSessionSchema>
 type FormOutput = z.output<typeof createTutoringSessionSchema>
 
-export function CreateSessionForm() {
+const CONDITION_SWITCHES = [
+  { name: 'ragEnabled', label: 'RAG' },
+  { name: 'avatarEnabled', label: 'Avatar' },
+] as const
+
+interface CreateSessionFormProps {
+  /** Page title, on the same line as the button that opens the form. */
+  children: ReactNode
+}
+
+export function CreateSessionForm({ children }: CreateSessionFormProps) {
   const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const createSession = useCreateSession()
   const form = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(createTutoringSessionSchema),
@@ -34,154 +48,142 @@ export function CreateSessionForm() {
       llmModel: undefined,
     },
   })
+  const { setFocus } = form
   const { errors } = form.formState
   const ragEnabled = form.watch('ragEnabled') ?? true
   const avatarEnabled = form.watch('avatarEnabled') ?? true
 
-  // Keyboard shortcut `N` toggles the new-session composer when no form control has focus.
+  usePageShortcut('n', () => setOpen((prev) => !prev))
+
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key.toLowerCase() !== 'n') return
-      const target = event.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return
-      }
-      event.preventDefault()
-      setOpen((prev) => !prev)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+    if (open) setFocus('title')
+  }, [open, setFocus])
+
+  const close = () => {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  const submit = form.handleSubmit((values) =>
+    createSession.mutate(values, {
+      onSuccess: () => {
+        form.reset()
+        toast.success('Sessão criada.')
+        // The researcher may have moved on while the call room was being created.
+        const { activeElement, body } = document
+        if (activeElement === body || formRef.current?.contains(activeElement)) close()
+        else setOpen(false)
+      },
+    })
+  )
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <CardTitle className="text-base">Nova sessão experimental</CardTitle>
-            <CardDescription>
-              O MoniBot cria uma chamada criptografada. As condições experimentais ficam fixas
-              durante toda a sessão.
-            </CardDescription>
-          </div>
-          <CollapsibleTrigger asChild>
-            <Button type="button" size="sm" variant={open ? 'outline' : 'default'}>
-              {open ? (
-                <>
-                  <ChevronUp aria-hidden="true" />
-                  Recolher
-                </>
-              ) : (
-                <>
-                  <Plus aria-hidden="true" />
-                  Nova sessão
-                  <Kbd className="ml-1 bg-primary-foreground/15 text-primary-foreground">N</Kbd>
-                  <ChevronDown aria-hidden="true" className="sr-only" />
-                </>
+    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-1">{children}</div>
+        <CollapsibleTrigger asChild>
+          <Button ref={triggerRef} type="button" size="sm">
+            <Plus aria-hidden="true" />
+            Nova sessão
+            <Kbd className="bg-primary-foreground/15 text-primary-foreground">N</Kbd>
+          </Button>
+        </CollapsibleTrigger>
+      </div>
+
+      <CollapsibleContent>
+        <Card>
+          <CardContent>
+            <form ref={formRef} className="flex flex-col gap-3" onSubmit={submit}>
+              <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                <div className="flex min-w-60 flex-1 flex-col gap-1.5">
+                  <Label htmlFor="title" className="text-muted-foreground text-xs">
+                    Título da sessão
+                  </Label>
+                  <Input
+                    id="title"
+                    className="h-8"
+                    placeholder="Monitoria — Laços de repetição"
+                    aria-invalid={Boolean(errors.title)}
+                    aria-describedby={errors.title ? 'title-error' : undefined}
+                    {...form.register('title')}
+                  />
+                </div>
+
+                <div className="flex w-full flex-col gap-1.5 sm:w-44">
+                  <Label htmlFor="llmModel" className="text-muted-foreground text-xs">
+                    Modelo LLM
+                  </Label>
+                  <Input
+                    id="llmModel"
+                    className="h-8 font-mono text-xs"
+                    placeholder="Padrão do servidor"
+                    {...form.register('llmModel', {
+                      setValueAs: (value: unknown) =>
+                        typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined,
+                    })}
+                  />
+                </div>
+
+                {CONDITION_SWITCHES.map(({ name, label }) => (
+                  <div key={name} className="flex h-8 items-center gap-2">
+                    <Controller
+                      control={form.control}
+                      name={name}
+                      render={({ field }) => (
+                        <Switch
+                          id={name}
+                          checked={field.value ?? true}
+                          onCheckedChange={field.onChange}
+                        />
+                      )}
+                    />
+                    <Label htmlFor={name}>{label}</Label>
+                  </div>
+                ))}
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-medium text-muted-foreground text-xs">Célula 2×2</span>
+                  <ConditionBadge
+                    ragEnabled={ragEnabled}
+                    avatarEnabled={avatarEnabled}
+                    className="h-8 rounded-lg"
+                  />
+                </div>
+
+                <div className="ml-auto flex items-center gap-2">
+                  <Button type="submit" size="sm" disabled={createSession.isPending}>
+                    {createSession.isPending && <Spinner aria-hidden="true" />}
+                    {createSession.isPending ? 'Criando…' : 'Criar sessão'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className="size-8"
+                    aria-label="Recolher formulário"
+                    onClick={close}
+                  >
+                    <ChevronUp aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+
+              {errors.title && (
+                <p id="title-error" className="text-destructive text-xs">
+                  Informe um título.
+                </p>
               )}
-            </Button>
-          </CollapsibleTrigger>
-        </CardHeader>
-
-        <CollapsibleContent>
-          <CardContent className="border-border border-t pt-4">
-            <form
-              className="grid gap-4 md:grid-cols-2"
-              onSubmit={form.handleSubmit(async (values) => {
-                await createSession.mutateAsync(values)
-                form.reset()
-                setOpen(false)
-              })}
-            >
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="title">Título da sessão</Label>
-                <Input
-                  id="title"
-                  placeholder="Monitoria — Laços de repetição"
-                  aria-invalid={Boolean(errors.title)}
-                  {...form.register('title')}
-                />
-                {errors.title && <p className="text-destructive text-xs">Informe um título.</p>}
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="llmModel">Modelo LLM</Label>
-                <Input
-                  id="llmModel"
-                  className="font-mono text-xs"
-                  placeholder="Padrão do servidor"
-                  {...form.register('llmModel', {
-                    setValueAs: (value: unknown) =>
-                      typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined,
-                  })}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-muted/25 p-3">
-                <div>
-                  <Label htmlFor="ragEnabled">RAG ativado</Label>
-                  <p className="text-muted-foreground text-xs">
-                    LLM + material da disciplina vs. LLM isolado
-                  </p>
-                </div>
-                <Controller
-                  control={form.control}
-                  name="ragEnabled"
-                  render={({ field }) => (
-                    <Switch
-                      id="ragEnabled"
-                      checked={field.value ?? true}
-                      onCheckedChange={field.onChange}
-                    />
-                  )}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-lg border border-border bg-muted/25 p-3">
-                <div>
-                  <Label htmlFor="avatarEnabled">Avatar ativado</Label>
-                  <p className="text-muted-foreground text-xs">Presença visual vs. apenas áudio</p>
-                </div>
-                <Controller
-                  control={form.control}
-                  name="avatarEnabled"
-                  render={({ field }) => (
-                    <Switch
-                      id="avatarEnabled"
-                      checked={field.value ?? true}
-                      onCheckedChange={field.onChange}
-                    />
-                  )}
-                />
-              </div>
-
+              <p className="text-muted-foreground text-xs">
+                O MoniBot cria uma chamada criptografada. A condição (RAG × Avatar) não pode ser
+                alterada depois.
+              </p>
               {createSession.error && (
-                <Alert variant="destructive" className="md:col-span-2">
-                  {describeError(createSession.error)}
-                </Alert>
+                <Alert variant="destructive">{describeError(createSession.error)}</Alert>
               )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-2">
-                <div className="flex items-center gap-2 text-muted-foreground text-xs">
-                  <span>Célula 2×2 selecionada:</span>
-                  <ConditionBadge ragEnabled={ragEnabled} avatarEnabled={avatarEnabled} />
-                </div>
-                <Button type="submit" disabled={createSession.isPending}>
-                  {createSession.isPending && <Spinner aria-hidden="true" />}
-                  {createSession.isPending ? 'Criando…' : 'Criar sessão'}
-                </Button>
-              </div>
             </form>
           </CardContent>
-        </CollapsibleContent>
-      </Card>
+        </Card>
+      </CollapsibleContent>
     </Collapsible>
   )
 }
