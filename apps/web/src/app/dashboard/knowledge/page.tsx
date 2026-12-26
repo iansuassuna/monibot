@@ -9,15 +9,16 @@ export default function KnowledgePage() {
   return (
     <>
       <div>
-        <h1 className="font-semibold text-2xl">Estúdio da base de conhecimento</h1>
-        <p className="text-muted-foreground">
-          Notas de aula, listas de exercícios, provas anteriores e códigos de Fundamentos de
-          Programação.
+        <h1 className="font-semibold text-2xl">Base de conhecimento</h1>
+        <p className="text-muted-foreground text-sm">
+          Material de Fundamentos de Programação e comparação das respostas com e sem RAG.
         </p>
       </div>
-      <div className="grid gap-6 xl:grid-cols-2">
-        <DocumentForm />
-        <DocumentsTable />
+      <div className="@container">
+        <div className="grid gap-6 @5xl:grid-cols-[2fr_3fr]">
+          <DocumentForm />
+          <DocumentsTable />
+        </div>
       </div>
       <RagPlayground />
     </>

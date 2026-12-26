@@ -2,12 +2,14 @@
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createKnowledgeDocumentSchema, DEFAULT_COURSE, KNOWLEDGE_CATEGORIES } from '@monibot/types'
-import { Upload } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -16,98 +18,173 @@ import { Textarea } from '@/components/ui/textarea'
 import { useCreateDocument } from '@/hooks/queries/knowledge'
 import { describeError } from '@/lib/errors'
 import { CATEGORY_LABELS } from '@/lib/labels'
+import { readTextFile, TEXT_FILE_EXTENSIONS, type TextFileProblem } from '@/lib/read-text-file'
+import { FileDropArea, type LoadedFile } from './file-drop-area'
 
 type FormInput = z.input<typeof createKnowledgeDocumentSchema>
 type FormOutput = z.output<typeof createKnowledgeDocumentSchema>
 
-const ACCEPTED_FILES = '.txt,.md,.markdown,.py,.c,.h,.cpp,.java,.js,.ts'
+const FILE_PROBLEMS: Record<TextFileProblem, string> = {
+  format: `não é de um formato aceito. Use ${TEXT_FILE_EXTENSIONS.join(', ')}.`,
+  empty: 'está vazio.',
+  encoding: 'não está em UTF-8. Salve o arquivo em UTF-8 e tente de novo.',
+  unreadable: 'não pôde ser lido. Tente de novo.',
+}
 
 export function DocumentForm() {
   const createDocument = useCreateDocument()
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [loadedFile, setLoadedFile] = useState<LoadedFile | null>(null)
+  const [reading, setReading] = useState(false)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const titleFromFile = useRef('')
+  const lastRead = useRef(0)
   const form = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(createKnowledgeDocumentSchema),
     defaultValues: { title: '', category: 'lecture_slides', course: DEFAULT_COURSE, rawText: '' },
   })
-  const { errors } = form.formState
+  const { errors, isSubmitted } = form.formState
 
-  async function loadFile(file: File | undefined) {
+  async function loadFiles(files: File[]) {
+    const [file] = files
     if (!file) return
-    form.setValue('rawText', await file.text(), { shouldValidate: true })
-    if (!form.getValues('title')) form.setValue('title', file.name.replace(/\.[^.]+$/, ''))
+    if (files.length > 1) {
+      setFileError('Escolha um arquivo por vez.')
+      return
+    }
+    const read = ++lastRead.current
+    setReading(true)
+    const result = await readTextFile(file)
+    if (read !== lastRead.current) return
+    setReading(false)
+    if (!result.ok) {
+      const kept = form.getValues('rawText') === '' ? '' : ' O conteúdo anterior foi mantido.'
+      setFileError(`“${file.name}” ${FILE_PROBLEMS[result.reason]}${kept}`)
+      return
+    }
+
+    setFileError(null)
+    setLoadedFile({ name: file.name, edited: false })
+    form.setValue('rawText', result.text, { shouldValidate: true })
+    const title = form.getValues('title')
+    if (title.trim() === '' || title === titleFromFile.current) {
+      form.setValue('title', result.title, { shouldValidate: isSubmitted })
+      titleFromFile.current = result.title
+    }
+  }
+
+  function clear() {
+    form.reset()
+    setLoadedFile(null)
+    setFileError(null)
+    titleFromFile.current = ''
   }
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Adicionar material</CardTitle>
-        <CardDescription>
+        <CardTitle className="font-semibold">
+          <h2>Adicionar material</h2>
+        </CardTitle>
+        <CardDescription className="text-[13px]">
           Texto, markdown ou código. Blocos de código entre ``` nunca são divididos na indexação.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="@container">
         <form
-          className="grid gap-4 md:grid-cols-2"
-          onSubmit={form.handleSubmit(async (values) => {
-            await createDocument.mutateAsync(values)
-            form.reset()
-          })}
-        >
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="doc-title">Título</Label>
-            <Input
-              id="doc-title"
-              placeholder="Ex.: Aula 05 — Funções e Escopo"
-              aria-invalid={Boolean(errors.title)}
-              {...form.register('title')}
-            />
-            {errors.title && <p className="text-destructive text-xs">Informe um título.</p>}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="doc-category">Categoria</Label>
-            <NativeSelect id="doc-category" {...form.register('category')}>
-              {KNOWLEDGE_CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {CATEGORY_LABELS[category]}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="flex flex-col gap-2 md:col-span-2">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="doc-text">Conteúdo</Label>
-              <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-input bg-muted/30 px-2.5 py-1 text-primary text-xs hover:bg-accent">
-                <Upload className="size-3.5" aria-hidden="true" />
-                Carregar arquivo (.md, .txt, .c, .py…)
-                <input
-                  type="file"
-                  accept={ACCEPTED_FILES}
-                  className="sr-only"
-                  onChange={(event) => loadFile(event.target.files?.[0])}
-                />
-              </Label>
-            </div>
-            <Textarea
-              id="doc-text"
-              rows={9}
-              className="font-mono text-xs"
-              aria-invalid={Boolean(errors.rawText)}
-              {...form.register('rawText')}
-            />
-            {errors.rawText && (
-              <p className="text-destructive text-xs">O conteúdo não pode ficar vazio.</p>
-            )}
-          </div>
-          {createDocument.error && (
-            <Alert variant="destructive" className="md:col-span-2">
-              {describeError(createDocument.error)}
-            </Alert>
+          noValidate
+          onSubmit={form.handleSubmit((values) =>
+            createDocument.mutate(values, { onSuccess: clear })
           )}
-          <div className="flex justify-end md:col-span-2">
-            <Button type="submit" disabled={createDocument.isPending}>
-              {createDocument.isPending && <Spinner aria-hidden="true" />}
-              {createDocument.isPending ? 'Indexando (gerando embeddings)…' : 'Indexar material'}
-            </Button>
-          </div>
+        >
+          <fieldset
+            disabled={createDocument.isPending}
+            className="grid min-w-0 gap-4 @xl:grid-cols-2"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="doc-title">Título</Label>
+              <Input
+                id="doc-title"
+                placeholder="Ex.: Aula 05 — Funções e Escopo"
+                aria-invalid={Boolean(errors.title)}
+                aria-describedby={errors.title && 'doc-title-error'}
+                {...form.register('title')}
+              />
+              {errors.title && (
+                <p id="doc-title-error" role="alert" className="text-destructive text-xs">
+                  {errors.title.type === 'too_big'
+                    ? 'Use no máximo 300 caracteres.'
+                    : 'Informe um título.'}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="doc-category">Categoria</Label>
+              <NativeSelect id="doc-category" {...form.register('category')}>
+                {KNOWLEDGE_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {CATEGORY_LABELS[category]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-2 @xl:col-span-2">
+              <FileDropArea
+                file={loadedFile}
+                disabled={createDocument.isPending}
+                onFiles={loadFiles}
+              />
+              {fileError && (
+                <p role="alert" className="break-words text-destructive text-xs">
+                  {fileError}
+                </p>
+              )}
+              <Collapsible open={pasteOpen} onOpenChange={setPasteOpen}>
+                <CollapsibleTrigger asChild>
+                  <Button type="button" variant="ghost" size="sm" className="group -ml-2 px-2">
+                    <ChevronDown
+                      className="transition-transform group-data-[state=closed]:-rotate-90"
+                      aria-hidden="true"
+                    />
+                    Colar texto
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="pt-1">
+                  <Textarea
+                    rows={9}
+                    aria-label="Conteúdo do material"
+                    className="font-mono text-xs"
+                    aria-invalid={Boolean(errors.rawText)}
+                    aria-describedby={errors.rawText && 'doc-text-error'}
+                    {...form.register('rawText', {
+                      onChange: (event: { target: { value: string } }) => {
+                        const empty = event.target.value === ''
+                        setLoadedFile((file) => (file && !empty ? { ...file, edited: true } : null))
+                      },
+                    })}
+                  />
+                </CollapsibleContent>
+              </Collapsible>
+              {errors.rawText && (
+                <p id="doc-text-error" role="alert" className="text-destructive text-xs">
+                  O conteúdo não pode ficar vazio. Escolha um arquivo ou cole o texto.
+                </p>
+              )}
+            </div>
+
+            {createDocument.error && (
+              <Alert variant="destructive" className="@xl:col-span-2">
+                {describeError(createDocument.error)}
+              </Alert>
+            )}
+            <div className="flex justify-end @xl:col-span-2">
+              <Button type="submit" disabled={reading}>
+                {createDocument.isPending && <Spinner aria-hidden="true" />}
+                {createDocument.isPending ? 'Indexando (gerando embeddings)…' : 'Indexar material'}
+              </Button>
+            </div>
+          </fieldset>
         </form>
       </CardContent>
     </Card>
