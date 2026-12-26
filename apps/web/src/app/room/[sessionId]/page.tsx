@@ -8,10 +8,5 @@ export const metadata: Metadata = { title: 'Sala de monitoria' }
 export default async function RoomPage({ params }: PageProps<'/room/[sessionId]'>) {
   const { sessionId } = await params
   await requireServerSession(`/room/${sessionId}`)
-  return (
-    <>
-      <SiteHeader />
-      <TutoringRoom sessionId={sessionId} />
-    </>
-  )
+  return <TutoringRoom sessionId={sessionId} siteHeader={<SiteHeader sessionsLink />} />
 }

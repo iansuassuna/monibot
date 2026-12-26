@@ -97,7 +97,7 @@ function CalmWaveform({ size }: { size: 'sm' | 'md' }) {
       viewBox="0 0 16 14"
       fill="none"
       aria-hidden="true"
-      className="shrink-0"
+      className="shrink-0 max-sm:hidden"
     >
       <rect
         x="1"
@@ -141,7 +141,8 @@ function CalmWaveform({ size }: { size: 'sm' | 'md' }) {
 
 /**
  * Calm voice-agent status pill covering all 6 canonical `AgentState` values with polite live-region
- * semantics and reduced-motion compliance.
+ * semantics and reduced-motion compliance. Phones show only the icon and the state, without the
+ * prefix and cut if it does not fit; screen readers always get the whole text.
  */
 export function AgentStatePill({
   state,
@@ -173,13 +174,17 @@ export function AgentStatePill({
           aria-hidden="true"
         />
       )}
-      <span>{formatAgentStateText(state, showPrefix, joining)}</span>
+      <span className="max-sm:sr-only">{formatAgentStateText(state, showPrefix, joining)}</span>
+      <span aria-hidden="true" className="truncate sm:hidden">
+        {visual.label}
+      </span>
       {visual.activity === 'waveform' && <CalmWaveform size={size} />}
       {visual.activity === 'spinner' && (
         <Spinner
           aria-hidden="true"
           className={cn(
             'shrink-0 motion-reduce:animate-none',
+            !joining && 'max-sm:hidden',
             size === 'sm' ? 'size-3' : 'size-3.5'
           )}
         />

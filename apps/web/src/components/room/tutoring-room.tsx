@@ -2,6 +2,7 @@
 
 import { AlertCircle, ArrowRight, CheckCircle2, Info } from 'lucide-react'
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,13 +12,30 @@ import { useSessionSummary } from '@/hooks/queries/sessions'
 import { describeError, SESSION_OUTDATED_MESSAGE } from '@/lib/errors'
 import { ElementCallRoom } from './element-call-room'
 
+interface TutoringRoomProps {
+  sessionId: string
+  /** Rendered on the server. Every state shows it except the open call, which has its own header. */
+  siteHeader: ReactNode
+}
+
+function RoomScreen({ siteHeader, children }: { siteHeader: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      {siteHeader}
+      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-6 sm:px-6">
+        {children}
+      </div>
+    </>
+  )
+}
+
 /** The session's call, once the session is known to be open. */
-export function TutoringRoom({ sessionId }: { sessionId: string }) {
+export function TutoringRoom({ sessionId, siteHeader }: TutoringRoomProps) {
   const session = useSessionSummary(sessionId)
 
   if (session.isPending) {
     return (
-      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-6 sm:px-6">
+      <RoomScreen siteHeader={siteHeader}>
         <Card
           aria-busy="true"
           aria-label="Carregando sala de monitoria"
@@ -34,13 +52,13 @@ export function TutoringRoom({ sessionId }: { sessionId: string }) {
           <Skeleton className="h-32 w-full rounded-xl" />
           <Skeleton className="h-11 w-full rounded-lg" />
         </Card>
-      </div>
+      </RoomScreen>
     )
   }
 
   if (session.error) {
     return (
-      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-6 sm:px-6">
+      <RoomScreen siteHeader={siteHeader}>
         <Card className="w-full max-w-lg rounded-xl p-6 sm:p-7">
           <Alert variant="destructive" className="rounded-xl px-3.5 py-3">
             <AlertCircle aria-hidden="true" className="size-4" />
@@ -50,13 +68,13 @@ export function TutoringRoom({ sessionId }: { sessionId: string }) {
             <AlertDescription>{describeError(session.error)}</AlertDescription>
           </Alert>
         </Card>
-      </div>
+      </RoomScreen>
     )
   }
 
   if (session.data.status === 'ended') {
     return (
-      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-6 sm:px-6">
+      <RoomScreen siteHeader={siteHeader}>
         <Card className="w-full max-w-lg rounded-xl">
           <CardHeader className="gap-2">
             <Badge
@@ -83,13 +101,13 @@ export function TutoringRoom({ sessionId }: { sessionId: string }) {
             </Button>
           </CardContent>
         </Card>
-      </div>
+      </RoomScreen>
     )
   }
 
   if (session.data.callClient !== 'element_call') {
     return (
-      <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-6 sm:px-6">
+      <RoomScreen siteHeader={siteHeader}>
         <Card className="w-full max-w-lg rounded-xl">
           <CardHeader className="gap-2">
             <Badge
@@ -114,13 +132,14 @@ export function TutoringRoom({ sessionId }: { sessionId: string }) {
             </Alert>
           </CardContent>
         </Card>
-      </div>
+      </RoomScreen>
     )
   }
 
   return (
     <ElementCallRoom
       sessionId={sessionId}
+      siteHeader={siteHeader}
       sessionTitle={session.data.title}
       sessionStatus={session.data.status}
     />

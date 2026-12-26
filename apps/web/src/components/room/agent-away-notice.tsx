@@ -8,14 +8,14 @@ interface AgentAwayNoticeProps {
   onCall: () => void
 }
 
-/** Shown over a call MoniBot has left, while he is called back and if he does not come. */
+/** A strip above a call MoniBot has left, while he is called back and if he does not come. */
 export function AgentAwayNotice({ calling, onCall }: AgentAwayNoticeProps) {
   if (calling) {
     return (
       <div
         role="status"
         aria-live="polite"
-        className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/60 px-4 py-2.5 text-foreground text-sm"
+        className="flex items-center gap-2.5 border-border border-b bg-muted/60 px-4 py-2.5 text-foreground text-sm"
       >
         <Spinner aria-hidden="true" className="size-4 shrink-0 text-primary" />
         <span>O MoniBot saiu da chamada. Chamando de novo…</span>
@@ -24,7 +24,7 @@ export function AgentAwayNotice({ calling, onCall }: AgentAwayNoticeProps) {
   }
 
   return (
-    <Alert className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-warning/40 bg-warning/10 px-4 py-3 text-foreground">
+    <Alert className="flex flex-wrap items-center justify-between gap-3 rounded-none border-0 border-warning/40 border-b bg-warning/10 px-4 py-3 text-foreground">
       <div className="flex items-start gap-2.5">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning-ink" />
         <div className="flex flex-col gap-0.5">

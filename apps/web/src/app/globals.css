@@ -4,6 +4,12 @@
 @import "./typeset.css";
 
 @custom-variant dark (&:is(.dark *));
+/* The call and its panel side by side: a wide window, or a low one such as a phone on its side. */
+@custom-variant room-wide {
+  @media (min-width: 64rem), (orientation: landscape) and (min-width: 40rem) {
+    @slot;
+  }
+}
 
 :root {
   color-scheme: light dark;

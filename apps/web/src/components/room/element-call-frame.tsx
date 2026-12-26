@@ -2,8 +2,10 @@
 
 import type { StudentCallCredentials } from '@monibot/types'
 import { AlertCircle } from 'lucide-react'
+import Link from 'next/link'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { type ElementCallHostHandle, startElementCallHost } from '@/lib/element-call/widget-host'
 import { useThemeStore } from '@/stores/theme-store'
 
@@ -79,7 +81,7 @@ export function ElementCallFrame({
 
   if (failed) {
     return (
-      <div className="flex h-full w-full items-center justify-center rounded-xl border border-call-border bg-call-surface p-6">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-call-surface p-6">
         <Alert variant="destructive" className="max-w-md rounded-xl">
           <AlertCircle aria-hidden="true" className="size-4" />
           <AlertTitle className="font-semibold text-sm">
@@ -87,6 +89,9 @@ export function ElementCallFrame({
           </AlertTitle>
           <AlertDescription>Recarregue a página para tentar novamente.</AlertDescription>
         </Alert>
+        <Button asChild variant="outline" className="rounded-lg">
+          <Link href="/">Voltar às minhas monitorias</Link>
+        </Button>
       </div>
     )
   }
@@ -95,7 +100,7 @@ export function ElementCallFrame({
     <iframe
       ref={iframeRef}
       title="Chamada da monitoria (Element Call)"
-      className="h-full min-h-[24rem] w-full rounded-xl border border-call-border bg-call-surface"
+      className="block h-full w-full bg-call-surface"
       allow="microphone; camera; display-capture; autoplay; clipboard-write; speaker-selection; screen-wake-lock"
     />
   )

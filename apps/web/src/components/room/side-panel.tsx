@@ -91,7 +91,7 @@ export function SidePanel() {
   return (
     <aside
       aria-label={sourcesShown ? 'Transcrição e fontes do material' : 'Transcrição'}
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+      className="flex min-h-0 min-w-0 flex-col overflow-hidden border-border border-t bg-card room-wide:border-t-0 room-wide:border-l text-card-foreground"
     >
       <section className="flex min-h-0 flex-[54] flex-col">
         <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
