@@ -23,7 +23,14 @@ export class TutorTts extends openai.TTS {
   private readonly client: OpenAI
 
   constructor({ baseURL, model }: { baseURL: string; model: string }) {
-    const client = new OpenAI({ baseURL, apiKey: 'local', maxRetries: 0 })
+    const client = new OpenAI({
+      baseURL,
+      apiKey: 'local',
+      maxRetries: 0,
+      // Bun shares idle connections between clients, and speaches closes one without notice after
+      // a failed transcription: a sentence sent on it, the request to repeat above all, is lost.
+      fetchOptions: { keepalive: false },
+    })
     super({ client, model })
     this.client = client
   }
