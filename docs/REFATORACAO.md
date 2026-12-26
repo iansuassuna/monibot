@@ -509,6 +509,8 @@ Onda 5, depois que a chamada no Railway funcionar:
     - **Seção *Fontes do material*:** aparece quando chega a primeira fonte e continua na tela, mesmo que uma resposta seguinte não tenha fontes. Antes disso, e em toda sessão sem RAG, o painel mostra só a transcrição, na altura toda.
     - **Estado da sessão na tela de entrada:** uma sessão ainda não iniciada aparece como "Agendada". Antes, toda sessão aparecia como "Em andamento".
     - **Estado do MoniBot:** quando ele sai da chamada, só o aviso de saída aparece. Antes, o indicador do topo dizia "Entrando…" ao mesmo tempo.
+- [x] **Botão "Sair" (2026-12-26):** se o pedido falha, a página continua aberta e mostra um aviso. Antes, ela ia para a entrada na conta com a sessão ainda ativa. Quando dá certo, os dados guardados na aba são apagados, e a próxima conta começa do zero.
+  - **Para a metodologia (2026-12-26):** o aluno só vê diferença quando a saída falha: aparece o aviso "Não foi possível sair. Sua conta continua aberta. Tente novamente.". Prompt, modelos, busca, voz e latências não mudaram.
 
 ### Etapa 8 — Ports & Adapters
 
