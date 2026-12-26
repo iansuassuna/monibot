@@ -46,7 +46,7 @@ export function AnalyticsDashboard() {
       <div className="relative flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-semibold text-2xl">Painel científico</h1>
-          <p className="text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             Latência do pipeline de voz e escores SUS/TAM nos quatro grupos do desenho RAG × Avatar.
           </p>
         </div>
