@@ -149,7 +149,11 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
             </div>
 
             <div className="flex shrink-0 items-center justify-center">
-              <AgentStatePill state={agentState} joining={!agentPresent} showPrefix />
+              <AgentStatePill
+                state={agentState}
+                joining={!studentInCall || !agentPresent}
+                showPrefix
+              />
             </div>
 
             <Button
