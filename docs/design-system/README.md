@@ -1,0 +1,19 @@
+# Design system do MoniBot
+
+Material de projeto da etapa 7, feito no Stitch em 2026-12-25 e copiado para cá em 2026-12-26.
+
+- `DESIGN.md`: cores, tipografia, componentes e estados.
+- `PLAN-DESIGN-SYSTEM-MONIBOT.md`: plano usado para construir o design system.
+- `MONIBOT-AUDIT.md`: auditoria do frontend **antes** da etapa 7.
+- `refs/`: resumo de cada design system de referência.
+- `screens/`: imagens das sete telas do Stitch. São maquetes, com dados inventados. O HTML não foi copiado porque não passa no Biome; ele pode ser exportado do [projeto no Stitch](https://stitch.google.com/projects/17166642287336710912), com a conta que tem acesso.
+
+## Onde o projeto não vale
+
+Quando este material e o código divergem, vale o código. Diferenças conhecidas:
+
+- **Faixas de similaridade (0,85 e 0,65):** não servem para o modelo de embeddings em uso. Os valores medidos estão em `packages/types/src/constants.ts`.
+- **Estilo do shadcn/ui:** o material diz `base-nova`; o app usa `radix-nova` (`apps/web/components.json`).
+- **Estados do MoniBot:** o material tem cinco; o app tem seis.
+- **Questionário:** as três perguntas da maquete são ilustrativas. Valem os 10 itens do SUS que estão no app.
+- **Barra de proporção da latência:** as etapas não somam a latência total, então ela não deve ser implementada.
