@@ -93,87 +93,88 @@ export function AccessibleLikertRow({
   const errorId = `${id}-error`
 
   return (
-    <FieldSet
-      id={id}
-      data-invalid={invalid ? 'true' : undefined}
-      className={cn(
-        'gap-2.5 rounded-xl border border-border/80 bg-card p-4 transition-colors',
-        invalid && 'border-destructive/50 border-l-[5px] border-l-destructive pl-4'
-      )}
-    >
-      <FieldLegend
-        variant="label"
-        className="mb-0 text-pretty font-medium text-foreground text-sm leading-5"
+    // The bar sits on a wrapper because a fieldset starts its side borders halfway down the legend.
+    // It takes its width from the padding, in the card's gutter, so the options never move.
+    <div className={cn('-ml-3 pl-3', invalid && 'border-l-[5px] border-l-destructive pl-[7px]')}>
+      <FieldSet
+        id={id}
+        data-invalid={invalid ? 'true' : undefined}
+        className="has-[>[data-slot=radio-group]]:gap-2"
       >
-        {number !== undefined && (
-          <span className="mr-1.5 font-mono font-semibold text-muted-foreground tabular-nums">
-            {number}.
-          </span>
+        <FieldLegend
+          variant="label"
+          className="mb-2 text-pretty font-medium text-foreground text-sm leading-5"
+        >
+          {number !== undefined && (
+            <span className="mr-1.5 font-mono font-semibold text-muted-foreground tabular-nums">
+              {number}.
+            </span>
+          )}
+          {statement}
+        </FieldLegend>
+
+        {invalid && (
+          <FieldError id={errorId} className="font-medium text-xs">
+            {errorMessage}
+          </FieldError>
         )}
-        {statement}
-      </FieldLegend>
 
-      {invalid && (
-        <FieldError id={errorId} className="font-medium text-xs">
-          {errorMessage}
-        </FieldError>
-      )}
+        <RadioGroup
+          name={name}
+          value={value === undefined ? '' : String(value)}
+          onValueChange={(next) => {
+            const parsed = Number(next)
+            if (Number.isInteger(parsed) && parsed >= LIKERT_MIN && parsed <= LIKERT_MAX) {
+              onChange(parsed)
+            }
+          }}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? errorId : undefined}
+          className="grid grid-cols-1 gap-2 sm:grid-cols-5"
+        >
+          {LIKERT_OPTIONS.map((option) => {
+            const optionId = likertOptionInputId(id, option.point)
+            const selected = value === option.point
 
-      <RadioGroup
-        name={name}
-        value={value === undefined ? '' : String(value)}
-        onValueChange={(next) => {
-          const parsed = Number(next)
-          if (Number.isInteger(parsed) && parsed >= LIKERT_MIN && parsed <= LIKERT_MAX) {
-            onChange(parsed)
-          }
-        }}
-        aria-invalid={invalid || undefined}
-        aria-describedby={invalid ? errorId : undefined}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-5"
-      >
-        {LIKERT_OPTIONS.map((option) => {
-          const optionId = likertOptionInputId(id, option.point)
-          const selected = value === option.point
-
-          return (
-            <label
-              key={option.point}
-              htmlFor={optionId}
-              className={cn(
-                'flex min-h-12 cursor-pointer flex-row items-center justify-start gap-3 rounded-lg border border-input bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60 sm:min-h-[56px] sm:flex-col sm:justify-center sm:gap-1 sm:px-2 sm:py-1.5 sm:text-center',
-                'has-[:focus-visible]:border-focus-high-contrast-ink has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-focus-high-contrast-ink has-[:focus-visible]:outline-offset-0 has-[:focus-visible]:shadow-[0_0_0_6px_var(--focus-high-contrast)]',
-                selected &&
-                  'border-2 border-primary bg-accent text-accent-foreground hover:bg-accent'
-              )}
-            >
-              <span className="flex shrink-0 items-center gap-2 sm:gap-1.5">
-                <RadioGroupItem
-                  id={optionId}
-                  value={String(option.point)}
-                  className="size-4 border-muted-foreground/70 focus-visible:border-focus-high-contrast-ink focus-visible:ring-0 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
-                />
-                <span
-                  className={cn(
-                    'font-mono font-semibold text-[13px] tabular-nums sm:text-[12.5px]',
-                    selected ? 'text-accent-foreground' : 'text-foreground'
-                  )}
-                >
-                  {option.point}
-                </span>
-              </span>
-              <span
+            return (
+              <label
+                key={option.point}
+                htmlFor={optionId}
                 className={cn(
-                  'text-[13px] leading-4 sm:text-[11px] sm:leading-[13px]',
-                  selected ? 'font-semibold text-accent-foreground' : 'text-muted-foreground'
+                  'flex min-h-12 cursor-pointer flex-row items-center justify-start gap-3 rounded-lg border border-input bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60 sm:min-h-[56px] sm:flex-col sm:justify-center sm:gap-1 sm:px-2 sm:py-1.5 sm:text-center',
+                  'has-[:focus-visible]:border-focus-high-contrast-ink has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-focus-high-contrast-ink has-[:focus-visible]:outline-offset-0 has-[:focus-visible]:shadow-[0_0_0_6px_var(--focus-high-contrast)]',
+                  selected &&
+                    'border-2 border-primary bg-accent text-accent-foreground hover:bg-accent'
                 )}
               >
-                {option.label}
-              </span>
-            </label>
-          )
-        })}
-      </RadioGroup>
-    </FieldSet>
+                <span className="flex shrink-0 items-center gap-2 sm:gap-1.5">
+                  <RadioGroupItem
+                    id={optionId}
+                    value={String(option.point)}
+                    className="size-4 border-muted-foreground/70 focus-visible:border-focus-high-contrast-ink focus-visible:ring-0 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+                  />
+                  <span
+                    className={cn(
+                      'font-mono font-semibold text-[13px] tabular-nums sm:text-[12.5px]',
+                      selected ? 'text-accent-foreground' : 'text-foreground'
+                    )}
+                  >
+                    {option.point}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    'text-[13px] leading-4 sm:text-[11px] sm:leading-[13px]',
+                    selected ? 'font-semibold text-accent-foreground' : 'text-muted-foreground'
+                  )}
+                >
+                  {option.label}
+                </span>
+              </label>
+            )
+          })}
+        </RadioGroup>
+      </FieldSet>
+    </div>
   )
 }

@@ -91,7 +91,7 @@ interface LikertGroupProps {
 function LikertGroup({ form, field, items, numbered }: LikertGroupProps) {
   const invalid = Boolean(form.formState.errors[field])
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-6">
       {items.map((statement, index) => (
         <Controller
           key={statement}
