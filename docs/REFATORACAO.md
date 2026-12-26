@@ -516,6 +516,11 @@ Onda 5, depois que a chamada no Railway funcionar:
     - **Estado do MoniBot:** quando ele sai da chamada, só o aviso de saída aparece. Antes, o indicador do topo dizia "Entrando…" ao mesmo tempo.
 - [x] **Botão "Sair" (2026-12-26):** se o pedido falha, a página continua aberta e mostra um aviso. Antes, ela ia para a entrada na conta com a sessão ainda ativa. Quando dá certo, os dados guardados na aba são apagados, e a próxima conta começa do zero.
   - **Para a metodologia (2026-12-26):** o aluno só vê diferença quando a saída falha: aparece o aviso "Não foi possível sair. Sua conta continua aberta. Tente novamente.". Prompt, modelos, busca, voz e latências não mudaram.
+- [x] **Tela de métricas (2026-12-26):** a escolha entre média, mediana (p50) e p95 fica na linha do título e começa na mediana; antes, começava na média. A latência por etapa aparece ao lado do SUS (com a média de referência, 68) e do TAM, que mostram sempre a média. Uma tabela traz a estatística escolhida por condição, e a completa fica em "Estatísticas completas", fechada por padrão.
+  - A barra de exportação mostra quantas contas entraram nas chamadas, incluindo as de pesquisadores, além das sessões e dos turnos. Os cinco arquivos exportados são os mesmos.
+  - Condição sem dados aparece como "—", e não como 0. O desvio padrão da latência também, quando há um só turno. Se a atualização automática falha, os dados continuam na tela, com um aviso e o horário deles.
+  - Limite: no SUS e no TAM, o desvio padrão de uma única avaliação ainda aparece como 0,0, porque a API não informa quantas avaliações há.
+  - Só a tela do pesquisador mudou: nada mudou para o aluno, nem nos dados gravados ou nos cálculos.
 
 ### Etapa 8 — Ports & Adapters
 

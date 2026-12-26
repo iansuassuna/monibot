@@ -97,8 +97,13 @@ export function useSessions() {
 
 ## Charts
 
-- Recharts, through `components/analytics/grouped-bar-chart.tsx`. Conditions map to fixed colors (`CONDITION_SERIES`, CSS vars `--series-1..4`, validated for color-vision deficiency in light and dark); never color by rank and never add a second y-axis.
-- Tooltip and legend text use text tokens, not the series color. Keep the full table view: two light-mode slots are below 3:1 contrast and rely on it.
+- `components/analytics/analytics-dashboard.tsx` holds the queries and the statistic switch (mean, p50, p95; starts on p50), which applies to latency only: SUS and TAM always show the mean and say so.
+- Latency by stage uses Recharts, through `grouped-bar-chart.tsx`. SUS and TAM (`score-cards.tsx`) are plain HTML bars, one row per condition, with the value written beside each bar: SUS from 0 to 100 with a reference line at 68, TAM from 1 to 5. The two TAM constructs differ by label and shape (filled, outlined), not by color.
+- Conditions map to fixed colors (`CONDITION_SERIES`, CSS vars `--chart-1..4`, validated for color-vision deficiency in light and dark); never color by rank and never add a second y-axis. No bar of stage proportions: the stages do not add up to the total.
+- Tooltip and legend text use text tokens, not the series color. Keep the full table (`full-statistics.tsx`, closed by default) and the table of the chosen statistic (`latency-table.tsx`): two light-mode slots are below 3:1 contrast and rely on them.
+- Missing is never 0: a condition without data shows "—", and so does the latency standard deviation with a single turn, which the API sends as 0. RAG is 0 by definition without RAG, so the table shows it muted.
+- Accounts in calls (`analytics-summary.ts`) include researchers, so never label them as participants; the count is left out while it is not loaded.
+- The page refetches every 30 s. A failed refetch keeps the data on screen, with a notice that does not move the page; only a failed first load shows the error instead.
 
 ## Build & env gotchas
 

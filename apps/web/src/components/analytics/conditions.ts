@@ -65,3 +65,12 @@ export const scoreFormatter = new Intl.NumberFormat('pt-BR', {
   maximumFractionDigits: 1,
   minimumFractionDigits: 1,
 })
+
+export const formatMs = (value: number) => `${msFormatter.format(value)} ms`
+export const formatScore = (value: number) => scoreFormatter.format(value)
+
+/** One cell of the design; `data` is undefined only if the API leaves the cell out. */
+export interface ConditionCell {
+  series: ConditionSeries
+  data: ConditionAnalytics | undefined
+}
