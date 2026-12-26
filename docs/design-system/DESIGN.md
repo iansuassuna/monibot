@@ -233,7 +233,7 @@ rounded:
 All layouts share a `4px / 8px` spacing baseline across **three contextual density modes**:
 
 1. **Densa / Laboratório (`max-w-7xl px-4 lg:px-6 py-6`)** — `/dashboard/sessions`, `/dashboard/knowledge`, `/dashboard/analytics`: `Sidebar` + `Breadcrumb` shell (`16rem` rail, collapsible to `3rem`), compact `36px–40px` `Table` rows, flush `1px`-bordered KPI cards (`sm:grid-cols-2 xl:grid-cols-4`), `Collapsible` session form, and side-by-side `Sem RAG` vs `Com RAG` Playground (`lg:grid-cols-2`).
-2. **Imersiva / Sala (`h-[calc(100dvh-3.5rem)]`)** — `/room/[sessionId]`: Full-height `grid lg:grid-cols-[1fr_24rem]` splitting the seamless Element Call iframe (`--call-surface`, `--call-border`, container-query responsive at `750/500/370/320px`) from the collapsible `SidePanel` (`ScrollArea` + `.typeset-chat` transcript + compact `RagSourceCard` items).
+2. **Imersiva / Sala (`h-dvh`)** — `/room/[sessionId]`: one `56px` call header (no site header during the call), then an edge-to-edge grid (side by side in the `room-wide` variant, stacked otherwise; panel up to `24rem`) splitting the seamless Element Call iframe (`--call-surface`, `--call-border`, container-query responsive at `750/500/370/320px`) from the collapsible `SidePanel` (`ScrollArea` + `.typeset-chat` transcript + compact `RagSourceCard` items).
 3. **Calma / Avaliação (`max-w-2xl px-4 py-10`)** — `/evaluation/[sessionId]`: Single-column `672px` reading lane with semantic `Progress`, chunked SUS/TAM/Avatar/Comments `Field` steps, top Error Summary with anchor links, and explicit `Voltar` / `Continuar` / `Enviar avaliação` actions.
 
 ```yaml

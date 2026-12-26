@@ -15,5 +15,6 @@ O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em
 - **Faixas de similaridade:** as maquetes e o plano trazem 0,85 e 0,65, que não servem para o modelo de embeddings em uso. Valem 0,45 (Alta) e 0,35 (Média), definidos em `packages/types/src/constants.ts` e já corrigidos no `DESIGN.md`.
 - **Estilo do shadcn/ui:** o material diz `base-nova`; o app usa `radix-nova` (`apps/web/components.json`).
 - **Estados do MoniBot:** o material tem cinco; o app tem seis.
+- **Tela da chamada:** as citações numeradas nas respostas, o selo "Element Call · Conectado", os botões de chamada próprios e a moldura brilhante são só da maquete. O Element Call desenha os próprios controles.
 - **Questionário:** as três perguntas da maquete são ilustrativas. Valem os 10 itens do SUS que estão no app.
 - **Barra de proporção da latência:** as etapas não somam a latência total, então ela não deve ser implementada.
