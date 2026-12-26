@@ -1,4 +1,4 @@
-# Added by monibot.sh when SPEACHES_GPU=1: speech recognition and synthesis on an NVIDIA GPU.
+# Added by monibot.sh when SPEACHES_GPU=1: speech recognition on an NVIDIA GPU.
 # Needs the NVIDIA driver and `nvidia-container-toolkit`, which describes the GPU to containers (CDI).
 services:
   speaches:
@@ -9,3 +9,15 @@ services:
       # On a GTX 1650, Whisper small runs 2.6 times as fast as in its own 16-bit floats, with the
       # same errors.
       WHISPER__COMPUTE_TYPE: int8_float32
+    # Piper stays on the CPU. speaches lists the processors for it in random order, a new one at each
+    # start; on the GPU its memory pool doubles as sentences get longer and is never given back, until
+    # every transcription fails with `CUDA failed with error out of memory` (seen 2026-12-26, 4 GB).
+    # If another speaches version has a different line, the container stops instead of starting so.
+    command:
+      - sh
+      - -c
+      - >-
+        file=src/speaches/executors/piper/model_manager.py;
+        sed -i 's/providers=list(available_providers)/providers=["CPUExecutionProvider"]/' $$file &&
+        grep -qF 'providers=["CPUExecutionProvider"]' $$file &&
+        exec uvicorn --factory speaches.main:create_app

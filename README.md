@@ -5,7 +5,7 @@ Intelligent virtual teaching assistant for synchronous tutoring in **Fundamentos
 By default everything runs on one machine: PostgreSQL + pgvector, Ollama, faster-whisper and Piper (via [speaches](https://github.com/speaches-ai/speaches)), LiveKit, Synapse and Element Call. Three parts can change through `.env`:
 
 - **The LLM** can be a hosted service, for machines that cannot run it (*Hosted LLM* below).
-- **Speech recognition and synthesis** can run on an NVIDIA GPU (*Speech on the GPU* below).
+- **Speech recognition** can run on an NVIDIA GPU (*Speech on the GPU* below).
 - **Calls from other computers** go through a test server on a VPN and LiveKit Cloud (*Tests from other computers* below).
 
 The whole system can also run on Railway, for tests over the internet (*On Railway* below).
@@ -252,7 +252,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
 | `LLM_REASONING_EFFORT` | — | `none` turns off the reasoning step of hosted models that have one |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
-| `SPEACHES_GPU` | — | `1` runs speech recognition and synthesis on an NVIDIA GPU: see *Speech on the GPU* below |
+| `SPEACHES_GPU` | — | `1` runs speech recognition on an NVIDIA GPU: see *Speech on the GPU* below |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
 | `LOG_LEVEL` | `info` | `bun run up` always uses `info` |
 
@@ -308,7 +308,7 @@ Measured on 2026-12-20 on a GTX 1650 (4 GB), with six questions read by MoniBot'
 | GPU | `small` | 0.8 s | 7 |
 | GPU | `large-v3-turbo` | 1.4 s | 4 |
 
-Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models together use about 1.4 GB of the GPU. Synthetic speech is cleaner than a student's microphone, so expect more errors in calls. In real calls with `large-v3-turbo` on the GPU and a hosted LLM, recognition took about 1.0–1.1 s and the whole response 2.7–3.6 s. Without a GPU keep `small`. **This changes the measured latencies**: choose one setup before a data collection and record it in the methodology.
+`large-v3-turbo` uses about 1.2 GB of the GPU. Speech synthesis stays on the CPU (about 0.05 to 0.2 s for a first sentence, 0.04 to 0.06 s on the GPU): on the GPU its memory grows until Whisper has none left and every transcription fails. Until 2026-12-26 it ran on either one, chosen at random at each start. Synthetic speech is cleaner than a student's microphone, so expect more errors in calls. In real calls with `large-v3-turbo` on the GPU and a hosted LLM, recognition took about 1.0–1.1 s and the whole response 2.7–3.6 s. Without a GPU keep `small`. **This changes the measured latencies**: choose one setup before a data collection and record it in the methodology.
 
 ## Known limitations
 
@@ -320,7 +320,6 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 - **E2EE**: a wrong or missing media key fails silently in LiveKit (the audio is digital silence). The worker logs `their media key has not arrived` or `E2EE key mismatch?` when an unmuted student track stays silent for 5 s; the second can be a false alarm when the student's tab dies.
 - **Older sessions** (`livekit_web`, linked to a call started elsewhere, or with a shared call password, from before 2026-12-26) keep their data and can still be evaluated, exported and ended, but no longer joined: the page asks for a new session.
 - **One API process holds live state in memory**: SSE subscribers and whether MoniBot is in each call. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
-- **Whisper can run out of GPU memory** (seen once on a 4 GB card, 2026-12-26): speaches then fails every transcription with a 500 while its health check still passes. MoniBot keeps asking the student to repeat. Restart it: `podman restart monibot-speaches-1`.
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A hosted LLM avoids this (*Hosted LLM* above); a smaller model, a shorter history or capped answers would also help (not applied).
 - **Element Call widget host**: sticky events (MSC4354) are sent and read only in the session's own room, and media keys only encrypted.
 - **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is in `interaction_logs` and `discarded_turns`.
