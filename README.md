@@ -15,7 +15,7 @@ The whole system can also run on Railway, for tests over the internet (*On Railw
 As of 2026-12-24. The plan and the technical decisions are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
 
 - **Working end to end**: a voice call through Element Call in the four conditions, per-turn telemetry, the SUS/TAM questionnaire, metrics and exports. Tested locally and, with two students on different networks, on Railway.
-- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25, still without a full voice call. One key per participant comes next, then stages 7 and 8 (call frontend, ports and adapters).
+- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25; full voice calls passed locally that day, not yet on Railway. One key per participant comes next, then stages 7 and 8 (call frontend, ports and adapters).
 - **Not ready for real student data.** Still open before the data collection:
   - where the collection runs, and with which LLM and Whisper model;
   - a database backup with a tested restore, and deleting the test sessions.

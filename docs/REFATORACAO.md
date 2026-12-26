@@ -144,8 +144,8 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 3 | Teste externo: tudo no Railway, mídia no LiveKit Cloud (antes pela VPN do laboratório) | Feita em 2026-12-24, no Railway, com o teste em duas redes. O backup foi adiado para antes da coleta. O laboratório fica para depois |
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
-| 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52). Falta uma chamada de voz completa depois dela |
-| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Faltam uma chamada de voz real e a medição da latência |
+| 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
+| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamada de voz real feita no mesmo dia, local. Faltam uma chamada no Railway e a medição da latência |
 | 6.2 | Uma chave por participante | Aguarda a 6.1 |
 | 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
@@ -280,7 +280,7 @@ Feita em 2026-12-25, nos PRs 46, 47, 49 e 52. Resolve A1 e A2 e cobre parte do R
 - [x] Um canal de eventos da sessão, `GET /sessions/:id/events`, que envia o estado atual ao conectar (PR 49).
 - [x] Um serviço de chamada, o `call.service.ts`: criar, entrar, registrar a entrada do aluno e encerrar (A1, PRs 47 e 52). O `sessions.service.ts` só lê e grava `tutoring_sessions`.
 - [x] Removidas as rotas substituídas, `POST /:id/matrix-credentials` e `GET /:id/agent-events` (PR 52). O worker continua a enviar os estados por `POST /:id/agent-events`.
-- [ ] Uma chamada de voz completa (`test:voice-e2e` ou no Railway). Nenhuma foi feita desde essas mudanças; até aqui passaram o `test:e2e` e os testes unitários.
+- [x] Uma chamada de voz completa, local (2026-12-25). Os resultados estão na etapa 6.1.
 - **Fora desta etapa:** recuperar a criação e o encerramento que falham no meio (A3).
 - **Deploy:** a `api` precisa estar no ar antes da `web`, e sem chamada em andamento. Uma página aberta antes do deploy usa as rotas removidas: precisa ser recarregada.
 
@@ -296,9 +296,12 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
 - [x] O MoniBot acompanha a identidade do aluno no LiveKit, que muda a cada entrada (PR 50).
 - [x] Presença do próprio MoniBot (PR 53). A API copiava o foco do `call.member` do aluno, que deixa de existir. Agora o foco vem do Synapse (`/rtc/transports`), e a presença e a saída atrasada são sticky events nos dois modos.
 - [x] Conferir se o Element Call também publica `m.rtc.slot` ao entrar: não publica. Desde o PR 53, as salas novas já nascem com o slot aberto, e só o bot pode alterá-lo; as antigas funcionam sem ele.
-- [x] `test:voice-e2e`: publicar a entrada e a saída do aluno em `m.rtc.member` (PR 54); antes, ele imitava o `compatibility`. A volta com outro `member.id` está no `test:e2e`, sem áudio. A entrada e a saída novas foram conferidas no Synapse e no LiveKit; o teste de voz completo ainda não foi rodado.
+- [x] `test:voice-e2e`: publicar a entrada e a saída do aluno em `m.rtc.member` (PR 54); antes, ele imitava o `compatibility`. A volta com outro `member.id` está no `test:e2e`, sem áudio. O teste de voz completo passou em 2026-12-25 (abaixo).
 - [x] Trocar `compatibility` por `matrix_2_0` no Element Call (PR 54). A `password` no link mantém a chave compartilhada.
-- [ ] Testar o Element Call no `matrix_2_0` com o MoniBot na mesma chamada, com voz: perguntar, recarregar a página, voltar e ser ouvido. Em 2026-12-25 só foi conferido no navegador, sem microfone e com um participante no lugar do worker: entrada, MoniBot visível, recarregar, desligar e sessão encerrada pelo pesquisador.
+- [x] Testar o Element Call no `matrix_2_0` com o MoniBot na mesma chamada, com voz. Feito em 2026-12-25, local, com o LiveKit local e o LLM na nuvem:
+  - `test:voice-e2e` nas quatro condições (RAG e avatar, ligados e desligados): 13 de 13 verificações em cada uma. O MoniBot parou de falar em até 0,13 s depois da saída do aluno.
+  - Uma chamada pelo navegador, com microfone, na condição RAG com avatar: perguntar, recarregar a página, fechar a aba, voltar e encerrar. O MoniBot ouviu e respondeu em todas as etapas: 4 turnos completos, nenhum descartado, 1 deles com material recuperado.
+- [ ] Repetir a chamada no Railway.
 - [ ] Decidir se o pedido de credenciais também deve chamar o MoniBot de volta no `matrix_2_0`. No `compatibility`, ele já o chama antes de o aluno entrar de novo (`wasInCall`, no `call.service.ts`). No `matrix_2_0`, tudo depende do evento da entrada: se o Synapse demorar a entregá-lo, ou se o aluno levar mais de 5 s para se conectar ao LiveKit, o MoniBot atrasa ou não vem. É o mesmo risco que a primeira entrada já tem nos dois modos.
 - [ ] Medir a latência nos dois modos, no mesmo commit e na mesma máquina, com as mesmas perguntas. Só o modo muda entre as medições.
 
@@ -306,7 +309,7 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
 
 - **O que muda:** o formato da presença na chamada, e a identidade do aluno no LiveKit, que é nova a cada entrada. Recarregar a página no meio de uma pergunta conta como sair e voltar, mesmo quando a identidade antiga ainda está na sala: a fala é descartada, e o turno ainda sem áudio vai para `discarded_turns` como `student_left`.
 - **O que não muda:** prompt, modelos, busca, criptografia e a definição de cada latência.
-- **Latência:** o efeito **não foi medido**, nem antes nem depois da troca. Até a medição, não junte turnos dos dois modos.
+- **Latência:** o efeito **não foi medido**. Nas quatro chamadas de teste de 2026-12-25, o total foi de 2,3 s, 2,5 s, 2,8 s e 11,2 s (nesta, a primeira palavra do LLM na nuvem levou 6,2 s). São poucos turnos e não há medição do `compatibility` nas mesmas condições: não servem de comparação. Até a medição, não junte turnos dos dois modos.
 - **Como separar as sessões:** o modo não é gravado. Use o `codeVersion` de `inference_config`, que sai nas exportações: a sessão é do `matrix_2_0` se esse commit contém o merge do PR 54 (`git merge-base --is-ancestor <merge do PR 54> <codeVersion>`). Limites:
   - Ele fica vazio com `bun run dev` e nas sessões em que o MoniBot não entrou.
   - Ele é a versão do worker, não a do Element Call. Um contêiner antigo do Element Call continua no modo anterior: recrie-o ([README](../README.md#quick-start)) e confira o `matrix_rtc_mode` em `/config.json` antes de uma sessão que valha.
@@ -480,7 +483,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
   - **Decisão de 2026-12-25:** migrar para o `matrix_2_0` mesmo assim, depois da etapa 6 e antes da etapa 7 ([etapas 6.1 e 6.2](#etapas-61-e-62--migração-para-o-matrix_2_0)). O `widget-driver` passará a aceitar sticky events, e o MoniBot, a acompanhar a identidade nova do aluno.
   - **Conferido em 2026-12-25**, em um ambiente descartável e sem o Element Call: em sala sem criptografia, o application service recebe legíveis as entradas e saídas em `m.rtc.member`; em sala criptografada, recebe só `m.room.encrypted`.
   - **Feito em 2026-12-25:** o `widget-driver` aceita sticky events (PR 51), o MoniBot acompanha a identidade nova (PR 50), e o modo configurado é o `matrix_2_0` (PR 54).
-  - **Falta testar:** uma chamada de voz real no `matrix_2_0`, com o MoniBot.
+  - **Testado em 2026-12-25:** chamada de voz real no `matrix_2_0`, com o MoniBot, local. Falta no Railway.
 - **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
 - **Webhook do LiveKit:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. No Railway o `lk-jwt-service` está na internet e o webhook do LiveKit Cloud chega. O risco volta na ida para o laboratório, onde o servidor só é acessível pela VPN.
 - **Situação (2026-12-22):** migração concluída, em sete PRs pequenos (20 a 26), antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
@@ -515,7 +518,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; faltam a chamada de voz e a medição da latência), chaves por participante e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; faltam a chamada no Railway e a medição da latência), chaves por participante e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
