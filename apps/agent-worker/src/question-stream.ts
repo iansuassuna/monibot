@@ -130,13 +130,15 @@ export class QuestionStream {
   ): Promise<void> {
     const { stt, transcriptionTimeoutMs = TRANSCRIPTION_TIMEOUT_MS } = this.options
     const timeout = AbortSignal.timeout(transcriptionTimeoutMs)
-    let text = ''
     try {
       const event = await stt.recognize(frames, AbortSignal.any([signal, timeout]))
-      text = event.alternatives?.[0]?.text.trim() ?? ''
+      const text = event.alternatives?.[0]?.text.trim()
+      this.assembler.onTranscribed(text ? { text, endedAt } : undefined)
     } catch (error) {
-      if (!signal.aborted) logger.error('Transcription failed; utterance lost', { error })
+      // The voice session is closing: nothing was lost that anyone still waits for.
+      if (signal.aborted) return this.assembler.onTranscribed(undefined)
+      logger.error('Transcription failed; utterance lost', { error })
+      this.assembler.onTranscribed('lost')
     }
-    this.assembler.onTranscribed(text ? { text, endedAt } : undefined)
   }
 }

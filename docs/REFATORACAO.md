@@ -240,7 +240,8 @@ Modelo de linguagem na nuvem, adiantado da etapa 8 porque a máquina local não 
 - [x] Testado com o serviço real, com e sem RAG, por texto e por voz pela VPN. Em 4 turnos, o MoniBot começou a falar em 3,6 a 5,9 s, contra 8 a 31 s nos testes com o modelo local. São poucos turnos, com perguntas diferentes: não comparam as condições.
 - [x] Whisper e Piper na placa de vídeo, como opção (`SPEACHES_GPU=1`), porque no processador o Whisper tomava de 56% a 73% da espera. Na GTX 1650, a transcrição caiu de 3,8 s (`small`, no processador) para 1,4 s (`large-v3-turbo`), com menos erros. Medido com fala sintética.
 - [x] Conferir o ganho numa conversa real: transcrição de 1,0 a 1,1 s e resposta completa de 2,7 a 3,6 s, com o LLM na nuvem.
-- [ ] Escolher a configuração do Whisper antes da coleta.
+- [x] Troca do modelo na nuvem em 2026-12-26, decidida pelo pesquisador, local e no Railway: de `nvidia/nemotron-3.5-super-vl:free` para `meta-llama/llama-3.1-8b-instruct`, com `LLM_REASONING_EFFORT` vazio. O modelo gratuito chegou ao limite diário (429) durante os testes. O novo é pago, porque o OpenRouter não tinha nenhum Llama gratuito nesse dia; uma resposta curta de teste custou cerca de US$ 0,00001. **Para a metodologia:** as respostas e as latências do LLM não se comparam com as de antes. O modelo fica gravado em cada sessão e nas exportações.
+- [ ] Escolher a configuração do Whisper antes da coleta. No processador do Railway, a transcrição chegou a passar de 30 s (6.2, onda 4).
 - [ ] Antes de uma coleta: decidir entre local e nuvem, fixar o fornecedor e separar os modelos no painel.
 
 #### Migração para o laboratório (depois do Railway)
@@ -342,7 +343,7 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
 
 **6.2 — Uma chave por participante**
 
-Plano aprovado em 2026-12-25, depois de uma prova. **Em uso desde 2026-12-26** (onda 3), só nas sessões criadas a partir daí. No Railway, só depois da onda 4.
+Plano aprovado em 2026-12-25, depois de uma prova. **Em uso desde 2026-12-26** (onda 3), só nas sessões criadas a partir daí. No Railway, desde o mesmo dia (onda 4).
 
 **O que muda:** antes, a API criava uma senha por sessão, guardava-a e a enviava no link da chamada. Na 6.2, cada participante cria a própria chave e a envia, cifrada, só aos dispositivos que estão na chamada (MSC4143 e MSC4195). A senha sai do link, da API e das sessões novas.
 
@@ -375,7 +376,7 @@ Onda 3, a troca, só depois de medir a latência (6.1), sem chamada em andamento
 
 Onda 4:
 
-- [ ] Levar ao Railway e repetir lá a chamada de voz.
+- [x] Levar ao Railway e repetir lá a chamada de voz. Feito em 2026-12-26 (abaixo).
 
 Onda 5, depois que a chamada no Railway funcionar:
 
@@ -400,7 +401,29 @@ Onda 5, depois que a chamada no Railway funcionar:
 - `test:voice-e2e` nas quatro condições (RAG e avatar, ligados e desligados), agora com um cliente Matrix criptografado: 14 de 14 verificações em cada uma. Transcrição, busca e síntese reais.
 - Uma chamada pelo navegador, com a página e o Element Call reais e perguntas gravadas: 3 de 3 respondidas, ouvidas e gravadas.
 - **O LLM foi simulado** nessas chamadas com voz: o serviço gratuito tinha chegado ao limite diário (429). Por isso, os tempos delas não servem de medida.
-- **Falta:** uma chamada com uma pessoa ao microfone e o LLM de verdade, local e no Railway.
+- Uma chamada com o pesquisador ao microfone, também com o LLM simulado: falar, recarregar, fechar a aba, voltar e encerrar. 2 turnos completos, nenhum descartado.
+
+**Chamada no Railway (2026-12-26), no commit `1102e0d`,** com o pesquisador ao microfone, RAG e avatar ligados e o LLM de verdade (`meta-llama/llama-3.1-8b-instruct`, abaixo). É a primeira chamada criptografada com um LLM de verdade.
+
+- Funcionou: conversar, recarregar, fechar a aba, voltar depois de o MoniBot sair (20 s) e encerrar. Foram 9 turnos gravados e 1 descartado (`student_left`, ao recarregar).
+- **A transcrição foi lenta, e 3 perguntas se perderam.** As 11 falas transcritas levaram de 5,2 a 24,2 s (mediana de 12,3 s), para falas de 1,5 a 6 s. As outras 3 passaram do limite de 30 s do worker, duas delas logo no começo: o MoniBot não respondeu nem avisou.
+- **Causa provável: falta de processador no Railway.** O Whisper estava aquecido e tem 8 threads. Na primeira fala perdida, porém, o serviço recebeu de 0,06 a 0,8 núcleo, embora o limite seja de 80; mais tarde, com 2 a 3 núcleos, foi mais rápido. A mesma configuração levou menos de 2 s em uma chamada de 2026-12-24 e de 9 a 11 s em outra. O tempo da transcrição no Railway, portanto, varia sem relação com o MoniBot.
+- **Uma fala atrasa a seguinte:** o speaches continua a transcrever a fala de que o worker já desistiu, e a próxima espera.
+- **Latência:** não comparada com a das chamadas anteriores. A criptografia e o modelo mudaram juntos, e a transcrição variou demais.
+- **Em aberto:**
+  - [x] Pergunta perdida na transcrição: ficava só no log do worker. Corrigido em 2026-12-26 (abaixo).
+  - [ ] Transcrição no Railway: testar menos threads ou outro serviço, se os testes lá continuarem.
+
+**Pergunta perdida na transcrição (corrigido em 2026-12-26):**
+
+- Se nada da pergunta foi transcrito, o MoniBot diz *"Desculpe, não consegui ouvir a sua pergunta. Pode repetir, por favor?"*. O pedido também aparece na página. Se o aluno falava por cima de uma resposta, ela para, como pararia com uma pergunta ouvida.
+- Se só um trecho se perdeu, o MoniBot responde ao que ouviu, como antes.
+- **Para a metodologia:** os dois casos vão para `discarded_turns`, com o motivo novo `transcription_failed`. Sem `agentResponse`, nada foi ouvido; com ela, faltou um trecho. Antes, o primeiro caso não era gravado, e o segundo contava como turno válido, com a pergunta incompleta e sem o tempo do trecho perdido. O pedido para repetir não entra no que o LLM lê nem conta como resposta.
+- O limite continua em 30 s: em uma transcrição travada, o aluno só é avisado depois disso.
+- **Conferido localmente** no navegador, com a página e o Element Call reais, e voz, transcrição e LLM simulados: transcrição travada, falha enquanto o aluno falava por cima de uma resposta, trecho perdido e, depois de cada caso, uma pergunta respondida.
+- **Com voz real, local** (transcrição, busca, síntese e o LLM `meta-llama/llama-3.1-8b-instruct`): `test:voice-e2e` com 14 de 14 nas quatro condições. Em uma quinta chamada, o serviço de voz ficou congelado durante a pergunta: aos 30 s, o MoniBot pediu que ela fosse repetida, a perda foi gravada, e a pergunta seguinte teve resposta. **Falta** conferir no Railway.
+
+**Medição que falta:** a latência depois da troca, com as mesmas perguntas e a mesma máquina da 6.1.
 
 **Como desfazer:** reverter o PR da onda 3. As sessões novas voltam a usar a senha, e as já criadas com sala criptografada continuam a funcionar. Depois da limpeza (onda 5), é preciso reverter também o PR dela.
 
@@ -605,7 +628,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26; faltam o Railway e a limpeza) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; faltam medir a latência e a limpeza) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
@@ -684,3 +707,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-25 | Uma chave por participante (6.2), em cinco ondas | Aprovado, depois da prova. A troca só vem depois de medir a latência |
 | 2026-12-25 | Sessões ainda abertas de antes da troca para chaves por participante | Decidido pelo pesquisador: não aceitam novas entradas (409 e aviso para criar outra); os dados ficam e podem ser exportados |
 | 2026-12-26 | Troca para uma chave por participante (onda 3 da 6.2) | Feita nas sessões novas, antes da coleta. As sessões de antes ficam separadas na análise por `callRoomEncrypted` |
+| 2026-12-26 | Modelo na nuvem: `meta-llama/llama-3.1-8b-instruct` no lugar do `nvidia/nemotron-3.5-super-vl:free` | Decidido pelo pesquisador, para os testes; o modelo da coleta continua em aberto |

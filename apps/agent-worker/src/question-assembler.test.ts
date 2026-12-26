@@ -174,4 +174,51 @@ describe('QuestionAssembler', () => {
     question.assembler.onTranscribed(undefined)
     expect(question.phases.at(-1)).toBe('asked')
   })
+
+  test('a question whose transcription failed is lost, which is not the same as noise', () => {
+    const { assembler, complete, phases, speak } = createAssembler()
+    speak()
+    assembler.onTranscribed('lost')
+    expect(complete).toEqual([])
+    expect(assembler.take()).toBeUndefined()
+    expect(phases.at(-1)).toBe('lost')
+    speak()
+    assembler.onTranscribed(undefined)
+    expect(phases.at(-1)).toBe('silent')
+  })
+
+  test('the loss is told only once everything said was transcribed', () => {
+    const { assembler, phases, speak } = createAssembler()
+    speak()
+    speak()
+    assembler.onTranscribed('lost')
+    expect(phases).not.toContain('lost')
+    assembler.onTranscribed(undefined)
+    expect(phases.at(-1)).toBe('lost')
+  })
+
+  test('a question that lost a piece is marked, until the next one', () => {
+    const { assembler, speak } = createAssembler()
+    speak()
+    speak()
+    assembler.onTranscribed({ text: 'Por que o while', endedAt: 1_000 })
+    assembler.onTranscribed('lost')
+    expect(assembler.take()).toEqual({
+      transcript: 'Por que o while',
+      endedAt: 1_000,
+      incomplete: true,
+    })
+    assembler.release()
+    speak()
+    assembler.onTranscribed({ text: 'O que é uma lista?', endedAt: 9_000 })
+    expect(assembler.take()).toEqual({ transcript: 'O que é uma lista?', endedAt: 9_000 })
+  })
+
+  test('words lost from before the student returned are not asked for again', () => {
+    const { assembler, phases, speak } = createAssembler()
+    speak()
+    assembler.reset()
+    assembler.onTranscribed('lost')
+    expect(phases).not.toContain('lost')
+  })
 })

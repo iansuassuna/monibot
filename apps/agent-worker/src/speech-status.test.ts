@@ -73,4 +73,13 @@ describe('SpeechStatus', () => {
     await afterDelay()
     expect(published).toEqual(['listening', 'idle'])
   })
+
+  test('a lost question does not leave the page waiting', async () => {
+    const { status, published } = createStatus()
+    status.onPhase('speaking')
+    status.onPhase('transcribing')
+    await afterDelay()
+    status.onPhase('lost')
+    expect(published.at(-1)).toBe('idle')
+  })
 })

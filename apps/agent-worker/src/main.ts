@@ -37,6 +37,7 @@ import { env, hostedLlm } from './env'
 import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
 import { startMatrixPresence } from './matrix-presence'
 import { QuestionStream } from './question-stream'
+import { RepeatRequest } from './repeat-request'
 import { redactSdkTranscripts } from './sdk-log-redaction'
 import { SpeechStatus } from './speech-status'
 import { watchStudentPresence } from './student-presence'
@@ -157,15 +158,25 @@ export default defineAgent<ProcessData>({
         logger.debug('No voice session to interrupt', { sessionId, error })
       }
     }
+    const repeatRequest = new RepeatRequest((text) =>
+      agentSession.say(text, { addToChatCtx: false })
+    )
     const showAnswerPlaying = () => {
       mouth?.startPlayback(Date.now())
-      publisher.publish({ state: 'speaking', sources })
+      publisher.publish({ state: 'speaking', sources, agentResponse: repeatRequest.takeText() })
     }
     const answerPause = new AnswerPause({
       output: () => agentSession.output.audio,
       onPlaying: showAnswerPlaying,
     })
     const speechStatus = new SpeechStatus(publisher)
+    const onQuestionLost = () => {
+      if (!tracker.onQuestionLost()) return
+      // An answer the student spoke over ends here, as it would for a question that was heard.
+      stopAnswer()
+      sources = []
+      repeatRequest.ask()
+    }
     let studentSpeaking = false
     const questions = new QuestionStream({
       vad,
@@ -182,6 +193,8 @@ export default defineAgent<ProcessData>({
         answerPause.onPhase(phase)
         studentSpeaking = phase === 'speaking'
         speechStatus.onPhase(phase)
+        if (phase === 'speaking') repeatRequest.onStudentSpeaking()
+        if (phase === 'lost') onQuestionLost()
       },
     })
 
@@ -217,8 +230,10 @@ export default defineAgent<ProcessData>({
 
     agentSession.on(voice.AgentSessionEventTypes.AgentStateChanged, ({ newState, createdAt }) => {
       if (newState === 'speaking') {
-        questions.release()
-        tracker.onAgentSpeaking(createdAt)
+        if (!repeatRequest.isCurrent) {
+          questions.release()
+          tracker.onAgentSpeaking(createdAt)
+        }
         if (!answerPause.isTranscriptPending) return showAnswerPlaying()
         // `AgentFalseInterruption` follows in the same tick, and may pause the answer again.
         queueMicrotask(() => {

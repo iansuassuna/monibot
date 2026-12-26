@@ -413,6 +413,20 @@ await check(
     assert(unknownSession.status === 404, `unknown session: ${unknownSession.status}`)
     const { status, text } = await post({ ...discardedTurn, sessionId: ragSessionId })
     assert(status === 201, `status ${status}: ${text}`)
+    // A question nothing was heard of has no words and no measurement.
+    const lost = await post({
+      turnId: crypto.randomUUID(),
+      sessionId: ragSessionId,
+      reason: 'transcription_failed',
+      studentTranscript: '',
+      agentResponse: null,
+      sttLatencyMs: null,
+      ragLatencyMs: null,
+      llmTtftMs: null,
+      llmTotalLatencyMs: null,
+      ttsLatencyMs: null,
+    })
+    assert(lost.status === 201, `lost question: ${lost.status}`)
     return status
   }
 )
@@ -548,11 +562,19 @@ await check(
       })
       assert(response.status === 200, `${dataset}: ${response.status}`)
       return dataOf<
-        { sessionId: string; studentTranscript: string; ttsLatencyMs: number | null }[]
+        {
+          sessionId: string
+          studentTranscript: string
+          ttsLatencyMs: number | null
+          reason?: string
+        }[]
       >(response.json).filter((row) => row.sessionId === ragSessionId)
     }
     const [discarded, valid] = [await read('discarded-turns'), await read('interactions')]
-    assert(discarded.length === 1 && discarded[0]?.ttsLatencyMs === null, 'one row, null TTS')
+    const nullTts = discarded.every((row) => row.ttsLatencyMs === null)
+    assert(discarded.length === 2 && nullTts, `${discarded.length} rows, null TTS: ${nullTts}`)
+    const lost = discarded.find((row) => row.reason === 'transcription_failed')
+    assert(lost?.studentTranscript === '', 'the lost question is exported without words')
     assert(
       valid.every((row) => row.studentTranscript !== discardedTurn.studentTranscript),
       'mixed'

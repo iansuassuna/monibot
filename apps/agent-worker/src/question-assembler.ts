@@ -9,13 +9,16 @@ export interface Question {
   transcript: string
   /** Wall-clock ms when the student stopped speaking for the last time. */
   endedAt: number
+  /** Part of what the student said could not be transcribed. */
+  incomplete?: true
 }
 
 /**
  * Where the student's speech is: `transcribing` once they are silent and words are still missing,
- * then `asked` with a complete question, or `silent` when it was only noise.
+ * then `asked` with a complete question, `silent` when it was only noise, or `lost` when nothing
+ * could be transcribed.
  */
-export type SpeechPhase = 'speaking' | 'transcribing' | 'asked' | 'silent'
+export type SpeechPhase = 'speaking' | 'transcribing' | 'asked' | 'silent' | 'lost'
 
 interface QuestionAssemblerOptions {
   onComplete: (question: Question) => void
@@ -37,6 +40,8 @@ export class QuestionAssembler {
   private speaking = false
   private transcribing = 0
   private taken = false
+  /** Words of the question being assembled were lost. */
+  private incomplete = false
   /** Transcriptions queued from before `reset`: their words are dropped. */
   private stale = 0
   private speechIsStale = false
@@ -61,15 +66,22 @@ export class QuestionAssembler {
     this.options.onPhase('transcribing')
   }
 
-  /** Without an utterance, the speech was noise or its transcription failed. */
-  onTranscribed(utterance?: Utterance): void {
+  /** Without an utterance, the speech was noise; `lost` when its transcription failed. */
+  onTranscribed(utterance?: Utterance | 'lost'): void {
     this.transcribing--
     if (this.stale > 0) this.stale--
+    else if (utterance === 'lost') this.incomplete = true
     else if (utterance) this.utterances.push(utterance)
     if (this.speaking || this.transcribing > 0) return
     const question = this.complete()
-    this.options.onPhase(question ? 'asked' : 'silent')
-    if (question) this.options.onComplete(question)
+    if (question) {
+      this.options.onPhase('asked')
+      this.options.onComplete(question)
+      return
+    }
+    const lost = this.incomplete
+    this.incomplete = false
+    this.options.onPhase(lost ? 'lost' : 'silent')
   }
 
   /** Whether the next transcription to arrive is from before `reset`, and will be dropped. */
@@ -89,6 +101,7 @@ export class QuestionAssembler {
     if (!this.taken) return
     this.taken = false
     this.utterances = []
+    this.incomplete = false
   }
 
   /**
@@ -98,6 +111,7 @@ export class QuestionAssembler {
   reset(): void {
     this.taken = false
     this.utterances = []
+    this.incomplete = false
     this.stale = this.transcribing
     this.speechIsStale = this.speaking
   }
@@ -108,6 +122,7 @@ export class QuestionAssembler {
     return {
       transcript: this.utterances.map(({ text }) => text).join(' '),
       endedAt: last.endedAt,
+      ...(this.incomplete && { incomplete: true }),
     }
   }
 }

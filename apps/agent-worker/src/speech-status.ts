@@ -31,6 +31,7 @@ export class SpeechStatus {
         }, this.delayMs)
         break
       case 'silent':
+      case 'lost':
         if (isHearingStudent(this.publisher.state)) this.publisher.publish({ state: 'idle' })
         break
       case 'asked':

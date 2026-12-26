@@ -17,7 +17,8 @@ export type AgentSource = z.infer<typeof agentSourceSchema>
 
 /**
  * `studentTranscript` accompanies the first event of a complete question (`searching_rag` or
- * `thinking`); `sources` accompany `speaking`; `agentResponse` comes once the answer ends.
+ * `thinking`); `sources` accompany `speaking`; `agentResponse` comes once the answer ends, or
+ * with `speaking` when MoniBot asks the student to repeat a question.
  */
 export const agentStateEventSchema = z.object({
   state: agentStateSchema,
