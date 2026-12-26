@@ -156,7 +156,8 @@ export default defineRailway(() => {
       ELEMENT_CALL_URL: publicUrl('element-call'),
       OLLAMA_BASE_URL: privateUrl('ollama', 11434),
       OLLAMA_EMBED_MODEL: EMBED_MODEL,
-      LIVEKIT_AGENT_NAME: 'monibot',
+      // Local runs may share this LiveKit project: under one name, either worker could take a call.
+      LIVEKIT_AGENT_NAME: 'monibot-railway',
       // Copied from .env by `docker/railway/railway.sh secrets`.
       LIVEKIT_URL: preserve(),
       LIVEKIT_API_KEY: preserve(),

@@ -21,6 +21,8 @@ Os serviços estão definidos em [`.railway/railway.ts`](../../.railway/railway.
 - O plano Hobby ou superior: os modelos não cabem na memória do plano gratuito. A cobrança é por uso de memória e CPU, só enquanto os serviços estão ligados: com tudo ligado, cerca de US$ 1 a 1,30 por dia, mais a CPU. Os US$ 5 do plano já incluem US$ 5 de uso por mês.
 - No `.env`, o LiveKit Cloud (`wss://…`, chave e segredo) e as variáveis `LLM_*`.
 
+O MoniBot do Railway se registra no LiveKit como `monibot-railway`, e o local, como `monibot` (`LIVEKIT_AGENT_NAME`). Os dois podem usar o mesmo projeto do LiveKit Cloud, e com nomes iguais um poderia atender a chamada do outro. Não use `monibot-railway` no `.env`.
+
 ## Passos
 
 ```bash
