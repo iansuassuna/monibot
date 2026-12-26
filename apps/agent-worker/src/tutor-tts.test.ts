@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { createServer } from 'node:net'
 import { initializeLogger, voice } from '@livekit/agents'
 import type { AudioFrame } from '@livekit/rtc-node'
+import { REPEAT_REQUEST } from './repeat-request'
 import { TutorTts } from './tutor-tts'
 
 initializeLogger({ pretty: false, level: 'silent' })
@@ -113,5 +115,44 @@ describe('TutorTts', () => {
     answerRequest = () => new Response(null, { status: 500 })
     await session.say('Primeiro pense no problema inteiro.').waitForPlayout()
     expect(errors).toMatchObject([{ type: 'tts_error', recoverable: false }])
+  })
+
+  test('the request to repeat is spoken whole after a transcription fails', async () => {
+    // speaches closes the connection after an error 500 without announcing it in the response.
+    const audio = Buffer.alloc(SAMPLE_RATE / 5)
+    const speaches = createServer((socket) => {
+      let hasFailed = false
+      socket.on('error', () => {})
+      socket.on('data', (data) => {
+        if (hasFailed) {
+          socket.resetAndDestroy()
+        } else if (data.includes('/transcriptions')) {
+          hasFailed = true
+          socket.write('HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n')
+        } else {
+          socket.write(`HTTP/1.1 200 OK\r\nContent-Length: ${audio.length}\r\n\r\n`)
+          socket.write(audio)
+        }
+      })
+    })
+    await new Promise<void>((resolve) => speaches.listen(0, '127.0.0.1', resolve))
+    const address = speaches.address()
+    if (address === null || typeof address === 'string') throw new Error('No port')
+    const baseURL = `http://127.0.0.1:${address.port}/v1`
+    const tts = new TutorTts({ baseURL, model: 'piper' })
+    const failures: unknown[] = []
+    tts.on('error', ({ error }) => failures.push(error))
+
+    try {
+      const transcription = await fetch(`${baseURL}/audio/transcriptions`, { method: 'POST' })
+      await transcription.arrayBuffer()
+      const firstSentence = REPEAT_REQUEST.slice(0, REPEAT_REQUEST.indexOf('.') + 1)
+      const frames = await Array.fromAsync(tts.synthesize(firstSentence))
+
+      expect(failures).toEqual([])
+      expect(frames.length).toBeGreaterThan(0)
+    } finally {
+      speaches.close()
+    }
   })
 })
