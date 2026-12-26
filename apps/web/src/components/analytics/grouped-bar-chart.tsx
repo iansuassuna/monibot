@@ -1,17 +1,9 @@
 'use client'
 
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts'
+import { ChartContainer } from '@/components/ui/chart'
 import { ChartTooltip } from './chart-tooltip'
-import type { ConditionSeries } from './conditions'
+import { CONDITION_CHART_CONFIG, type ConditionSeries } from './conditions'
 
 interface GroupedBarChartProps {
   data: Record<string, string | number | null>[]
@@ -25,7 +17,7 @@ interface GroupedBarChartProps {
   height?: number
 }
 
-/** One y-axis; each experimental condition is one series in its fixed color. */
+/** One y-axis; each experimental condition keeps its fixed CVD-validated `--chart-1..4` color. */
 export function GroupedBarChart({
   data,
   categoryKey,
@@ -37,7 +29,11 @@ export function GroupedBarChart({
   height = 300,
 }: GroupedBarChartProps) {
   return (
-    <ResponsiveContainer width="100%" height={height}>
+    <ChartContainer
+      config={CONDITION_CHART_CONFIG}
+      className="aspect-auto w-full"
+      style={{ height }}
+    >
       <BarChart
         data={data}
         margin={{ top: 8, right: 8, bottom: 0, left: 8 }}
@@ -90,6 +86,6 @@ export function GroupedBarChart({
           />
         ))}
       </BarChart>
-    </ResponsiveContainer>
+    </ChartContainer>
   )
 }

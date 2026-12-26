@@ -1,4 +1,5 @@
 import type { TutoringSessionStatus } from '@monibot/types'
+import { ConditionBadge } from '@/components/domain/condition-badge'
 import { Badge } from '@/components/ui/badge'
 import { SESSION_STATUS_LABELS } from '@/lib/labels'
 
@@ -9,7 +10,11 @@ const STATUS_VARIANT = {
 } as const satisfies Record<TutoringSessionStatus, 'secondary' | 'success' | 'outline'>
 
 export function SessionStatusBadge({ status }: { status: TutoringSessionStatus }) {
-  return <Badge variant={STATUS_VARIANT[status]}>{SESSION_STATUS_LABELS[status]}</Badge>
+  return (
+    <Badge variant={STATUS_VARIANT[status]} className="rounded-full">
+      {SESSION_STATUS_LABELS[status]}
+    </Badge>
+  )
 }
 
 export function ConditionBadges({
@@ -19,14 +24,5 @@ export function ConditionBadges({
   ragEnabled: boolean
   avatarEnabled: boolean
 }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      <Badge variant={ragEnabled ? 'default' : 'secondary'}>
-        {ragEnabled ? 'Com RAG' : 'Sem RAG'}
-      </Badge>
-      <Badge variant={avatarEnabled ? 'default' : 'secondary'}>
-        {avatarEnabled ? 'Com avatar' : 'Só áudio'}
-      </Badge>
-    </div>
-  )
+  return <ConditionBadge ragEnabled={ragEnabled} avatarEnabled={avatarEnabled} />
 }

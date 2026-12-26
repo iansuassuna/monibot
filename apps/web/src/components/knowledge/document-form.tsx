@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect } from '@/components/ui/native-select'
+import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useCreateDocument } from '@/hooks/queries/knowledge'
 import { describeError } from '@/lib/errors'
@@ -38,7 +39,7 @@ export function DocumentForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Adicionar material</CardTitle>
+        <CardTitle className="text-base">Adicionar material</CardTitle>
         <CardDescription>
           Texto, markdown ou código. Blocos de código entre ``` nunca são divididos na indexação.
         </CardDescription>
@@ -51,15 +52,17 @@ export function DocumentForm() {
             form.reset()
           })}
         >
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="doc-title">Título</Label>
             <Input
               id="doc-title"
+              placeholder="Ex.: Aula 05 — Funções e Escopo"
               aria-invalid={Boolean(errors.title)}
               {...form.register('title')}
             />
+            {errors.title && <p className="text-destructive text-xs">Informe um título.</p>}
           </div>
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             <Label htmlFor="doc-category">Categoria</Label>
             <NativeSelect id="doc-category" {...form.register('category')}>
               {KNOWLEDGE_CATEGORIES.map((category) => (
@@ -70,11 +73,11 @@ export function DocumentForm() {
             </NativeSelect>
           </div>
           <div className="flex flex-col gap-2 md:col-span-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <Label htmlFor="doc-text">Conteúdo</Label>
-              <Label className="cursor-pointer text-primary text-xs hover:underline">
-                <Upload className="size-3.5" aria-hidden />
-                Carregar arquivo
+              <Label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-input bg-muted/30 px-2.5 py-1 text-primary text-xs hover:bg-accent">
+                <Upload className="size-3.5" aria-hidden="true" />
+                Carregar arquivo (.md, .txt, .c, .py…)
                 <input
                   type="file"
                   accept={ACCEPTED_FILES}
@@ -85,7 +88,7 @@ export function DocumentForm() {
             </div>
             <Textarea
               id="doc-text"
-              rows={10}
+              rows={9}
               className="font-mono text-xs"
               aria-invalid={Boolean(errors.rawText)}
               {...form.register('rawText')}
@@ -99,8 +102,9 @@ export function DocumentForm() {
               {describeError(createDocument.error)}
             </Alert>
           )}
-          <div className="md:col-span-2">
+          <div className="flex justify-end md:col-span-2">
             <Button type="submit" disabled={createDocument.isPending}>
+              {createDocument.isPending && <Spinner aria-hidden="true" />}
               {createDocument.isPending ? 'Indexando (gerando embeddings)…' : 'Indexar material'}
             </Button>
           </div>

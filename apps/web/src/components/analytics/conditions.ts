@@ -1,9 +1,11 @@
 import type { ConditionAnalytics } from '@monibot/types'
+import type { ChartConfig } from '@/components/ui/chart'
 
 export interface ConditionSeries {
-  key: string
+  key: 'rag-avatar' | 'rag-audio' | 'llm-avatar' | 'llm-audio'
   label: string
   color: string
+  swatchClassName: string
   ragEnabled: boolean
   avatarEnabled: boolean
 }
@@ -13,32 +15,43 @@ export const CONDITION_SERIES: readonly ConditionSeries[] = [
   {
     key: 'rag-avatar',
     label: 'RAG + Avatar',
-    color: 'var(--series-1)',
+    color: 'var(--chart-1)',
+    swatchClassName: 'bg-chart-1',
     ragEnabled: true,
     avatarEnabled: true,
   },
   {
     key: 'rag-audio',
     label: 'RAG + Só áudio',
-    color: 'var(--series-2)',
+    color: 'var(--chart-2)',
+    swatchClassName: 'bg-chart-2',
     ragEnabled: true,
     avatarEnabled: false,
   },
   {
     key: 'llm-avatar',
     label: 'Sem RAG + Avatar',
-    color: 'var(--series-3)',
+    color: 'var(--chart-3)',
+    swatchClassName: 'bg-chart-3',
     ragEnabled: false,
     avatarEnabled: true,
   },
   {
     key: 'llm-audio',
     label: 'Sem RAG + Só áudio',
-    color: 'var(--series-4)',
+    color: 'var(--chart-4)',
+    swatchClassName: 'bg-chart-4',
     ragEnabled: false,
     avatarEnabled: false,
   },
 ]
+
+export const CONDITION_CHART_CONFIG: ChartConfig = {
+  'rag-avatar': { label: 'RAG + Avatar', color: 'var(--chart-1)' },
+  'rag-audio': { label: 'RAG + Só áudio', color: 'var(--chart-2)' },
+  'llm-avatar': { label: 'Sem RAG + Avatar', color: 'var(--chart-3)' },
+  'llm-audio': { label: 'Sem RAG + Só áudio', color: 'var(--chart-4)' },
+}
 
 export function findCondition(conditions: readonly ConditionAnalytics[], series: ConditionSeries) {
   return conditions.find(
