@@ -25,6 +25,9 @@ describe('elementCallWidgetUrl', () => {
 
   test('keeps every parameter in the fragment (never sent to a server)', () => {
     expect(new URL(elementCallWidgetUrl(base)).search).toBe('')
+    expect(new URL(elementCallWidgetUrl({ ...base, theme: 'light', preload: true })).search).toBe(
+      ''
+    )
   })
 
   test('has no password, or Element Call would take the call for a shared-key one', () => {
@@ -42,6 +45,27 @@ describe('elementCallWidgetUrl', () => {
     expect(p.get('intent')).toBe('join_existing_voice')
     expect(p.get('confineToRoom')).toBe('true')
     expect(p.get('header')).toBe('none')
+    expect(p.get('lang')).toBe('pt-BR')
+  })
+
+  test('applies Etapa 7 single-lobby, solid background, controls, and default dark theme flags', () => {
+    const p = params(elementCallWidgetUrl(base))
+    expect(p.get('theme')).toBe('dark')
+    expect(p.get('background')).toBe('solid')
+    expect(p.get('skipLobby')).toBe('true')
+    expect(p.get('returnToLobby')).toBe('false')
+    expect(p.get('showControls')).toBe('true')
+    expect(p.has('preload')).toBe(false)
+  })
+
+  test('forwards explicit light theme and preload=true when requested', () => {
+    const p = params(elementCallWidgetUrl({ ...base, theme: 'light', preload: true }))
+    expect(p.get('theme')).toBe('light')
+    expect(p.get('background')).toBe('solid')
+    expect(p.get('skipLobby')).toBe('true')
+    expect(p.get('returnToLobby')).toBe('false')
+    expect(p.get('showControls')).toBe('true')
+    expect(p.get('preload')).toBe('true')
   })
 
   test('tells Element Call who and where it is, for the widget API handshake', () => {

@@ -477,9 +477,12 @@ Onda 5, depois que a chamada no Railway funcionar:
 
 ### Etapa 7 — Frontend da chamada
 
-- O Element Call continua no pacote completo, como widget, **com a barra dele**: compartilhar tela, reações e configurações precisam funcionar.
-- Entrada única nossa, com escolha de microfone e sem o lobby do Element Call; mesmo tema do MoniBot; estados claros (conectando, aguardando o MoniBot, em chamada, encerrada, erro).
-- A experiência do aluno muda: sessões de antes e depois são separadas na análise.
+- [x] **Avaliação do Embedded Package vs. Full Package (`v0.30.2`, 2026-12-26):** manter o **Full Package** (`ghcr.io/element-hq/element-call:v0.30.2`) em modo widget, **com a barra nativa dele** (compartilhar tela, reações/mão levantada e configurações). No `v0.30.2`, o Embedded Package não possui imagem Docker oficial (só tarball/pacote npm), exige `config.json` próprio com `matrix_rtc_mode: "matrix_2_0"` e executa exatamente o mesmo `App.tsx`/`CallView.tsx` em modo widget; o ganho de bundle não justifica trocar a imagem oficial fixada agora (reavaliar apenas se o Element Call passar a ser servido estaticamente sob a mesma origem de `apps/web`).
+- [x] **Implementação do frontend da chamada e Design System v2.0 (2026-12-26):**
+  - Tela única de entrada nossa (`CallLobby`), sem o lobby duplicado do Element Call (`skipLobby=true`, `returnToLobby=false`, `showControls=true`), com escolha e medidor em tempo real de microfone (`useMicrophonePreview`, liberando todas as `MediaStreamTrack`s antes da abertura do iframe), aviso explícito de que o MoniBot ouve apenas a voz e não enxerga a tela compartilhada, e preservação integral do cegamento experimental.
+  - Mesmo tema Claro/Escuro/Sistema do MoniBot sincronizado com o Element Call em fundo liso (`theme` + `background=solid` na abertura e `org.matrix.msc2873.client_theme` em tempo real sem recarregar o iframe nem derrubar a chamada).
+  - Estados claros da sessão e do agente (pronto no lobby, preparando chamada, chamando o MoniBot, em chamada com `AgentStatePill` único para os 6 estados, aviso de saída/reconexão do agente, sessão encerrada com link direto para avaliação e erro com recuperação), além de `SidePanel` redesenhado com transcrição `.typeset-chat` e `RagSourceCard`.
+- **Para a metodologia (2026-12-26):** a experiência visual e o ritual de entrada do aluno mudaram na Etapa 7 (tela única com teste de microfone, aviso de tela compartilhada, tema sincronizado com fundo liso e estados claros). Como isso pode afetar escores SUS e TAM de facilidade de uso, **sessões anteriores e posteriores a esta mudança devem ser separadas na análise**. Prompt, modelos, busca, voz e definição das latências não mudaram.
 
 ### Etapa 8 — Ports & Adapters
 

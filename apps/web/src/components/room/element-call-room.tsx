@@ -2,22 +2,30 @@
 
 import { PanelRight } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { AgentStatePill } from '@/components/domain/agent-state-pill'
 import { Button } from '@/components/ui/button'
 import { useAwaitAgent, useEnterCall } from '@/hooks/queries/sessions'
 import { presenceOnCallSuccess, RecallLimit } from '@/lib/agent-call'
-import { AGENT_STATE_LABELS } from '@/lib/labels'
+import { describeError } from '@/lib/errors'
 import { useAgentStateStore } from '@/stores/agent-state-store'
 import { useRoomStore } from '@/stores/room-store'
 import { AgentAwayNotice } from './agent-away-notice'
 import { AgentEventsListener } from './agent-events-listener'
+import { type CallEntryPhase, CallLobby, type CallLobbyJoinSelection } from './call-lobby'
 import { ElementCallFrame } from './element-call-frame'
-import { EnterCallCard, type EnterCallStep } from './enter-call-card'
 import { SidePanel } from './side-panel'
 
 interface ElementCallRoomProps {
   sessionId: string
   sessionTitle: string
+}
+
+function formatElapsedDuration(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds))
+  const minutes = Math.floor(clamped / 60)
+  const seconds = clamped % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
 /**
@@ -32,6 +40,8 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
   const agentArrival = useAwaitAgent(sessionId)
   const [recallLimit] = useState(() => new RecallLimit())
   const [studentInCall, setStudentInCall] = useState(false)
+  const [preferredAudioDeviceLabel, setPreferredAudioDeviceLabel] = useState<string | null>(null)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const agentPresent = useAgentStateStore((state) => state.agentPresent)
   const agentArrived = useAgentStateStore((state) => state.agentArrived)
   const agentState = useAgentStateStore((state) => state.state)
@@ -58,14 +68,62 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
     if (studentInCall) recallAgent()
   }
 
-  const enterStep = (): EnterCallStep => {
-    if (credentials.isPending) return 'preparing'
-    if (!credentials.data) return 'ready'
-    // A successful but stale answer can leave the call unopened. Allow another attempt.
-    return agentArrival.isError || agentArrival.isSuccess ? 'agent_missing' : 'calling_agent'
+  const handleLobbyJoin = (selection: CallLobbyJoinSelection) => {
+    setPreferredAudioDeviceLabel(selection.preferredAudioDeviceLabel)
+    if (credentials.data) {
+      callAgent()
+      return
+    }
+    enter()
   }
   // It opens once MoniBot has arrived, and stays open if he leaves.
   const openCall = agentArrived ? credentials.data : undefined
+
+  useEffect(() => {
+    if (!openCall) {
+      setElapsedSeconds(0)
+      return
+    }
+    const startedAtMs = Date.now()
+    setElapsedSeconds(0)
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAtMs) / 1000))
+    }, 1000)
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [openCall])
+
+  const entryPhase = (): CallEntryPhase => {
+    if (credentials.isPending) return { kind: 'connecting' }
+    if (!credentials.data) {
+      if (credentials.error) {
+        return {
+          kind: 'error',
+          message: describeError(credentials.error),
+          canRetry: true,
+        }
+      }
+      return { kind: 'ready' }
+    }
+    if (agentArrival.isPending) return { kind: 'waiting-agent' }
+    if (agentArrival.error) {
+      return {
+        kind: 'error',
+        message: describeError(agentArrival.error),
+        canRetry: true,
+      }
+    }
+    // A successful but stale answer can leave the call unopened. Allow another attempt.
+    if (agentArrival.isSuccess) {
+      return {
+        kind: 'error',
+        message: 'O MoniBot ainda não entrou na chamada. Tente novamente.',
+        canRetry: true,
+      }
+    }
+    return { kind: 'waiting-agent' }
+  }
 
   return (
     <>
@@ -74,34 +132,42 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
         <AgentEventsListener sessionId={sessionId} onAgentAbsent={handleAgentAbsent} />
       )}
       {!openCall ? (
-        <EnterCallCard
-          title={sessionTitle}
-          step={enterStep()}
-          error={credentials.error ?? agentArrival.error}
-          onContinue={credentials.data ? callAgent : enter}
-        />
+        <CallLobby sessionTitle={sessionTitle} phase={entryPhase()} onJoin={handleLobbyJoin} />
       ) : (
-        <div className="flex h-[calc(100dvh-3.5rem)] flex-col gap-4 p-4">
-          <header className="flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="truncate font-semibold text-lg">{sessionTitle}</h1>
-              <p className="text-muted-foreground text-sm" aria-live="polite">
-                MoniBot: {AGENT_STATE_LABELS[agentState]}
-              </p>
+        <div className="flex h-[calc(100dvh-3.5rem)] flex-col gap-3 px-4 py-3">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-4 rounded-xl border border-border bg-card px-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <h1 className="truncate font-semibold text-base text-foreground tracking-[-0.02em]">
+                {sessionTitle}
+              </h1>
+              <time
+                dateTime={`PT${elapsedSeconds}S`}
+                className="shrink-0 font-medium font-mono text-muted-foreground text-xs tabular-nums"
+              >
+                {formatElapsedDuration(elapsedSeconds)}
+              </time>
             </div>
+
+            <div className="flex shrink-0 items-center justify-center">
+              <AgentStatePill state={agentState} showPrefix />
+            </div>
+
             <Button
               variant="ghost"
               size="sm"
               onClick={toggleSidePanel}
               aria-pressed={sidePanelOpen}
+              className="shrink-0"
             >
-              <PanelRight aria-hidden />
+              <PanelRight aria-hidden="true" />
               Painel
             </Button>
           </header>
+
           {studentInCall && !agentPresent && (
             <AgentAwayNotice calling={agentArrival.isPending} onCall={callAgent} />
           )}
+
           <div
             className={
               sidePanelOpen
@@ -114,6 +180,7 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
                 // New credentials get a new iframe: a previous widget API never hears its loads.
                 key={openCall.accessToken}
                 credentials={openCall}
+                preferredAudioDeviceLabel={preferredAudioDeviceLabel}
                 onJoin={handleJoin}
                 onHangup={() => router.push(`/evaluation/${sessionId}`)}
               />

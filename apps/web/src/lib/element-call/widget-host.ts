@@ -1,7 +1,13 @@
 import { createLogger } from '@monibot/logger'
 import type { StudentCallCredentials } from '@monibot/types'
 import type { MatrixEvent } from 'matrix-js-sdk'
-import type { ClientWidgetApi, IRoomEvent } from 'matrix-widget-api'
+import type { ClientWidgetApi, IRoomEvent, WidgetApiAction } from 'matrix-widget-api'
+import {
+  type ElementCallTheme,
+  type ElementCallTransportLike,
+  joinElementCallWithMic,
+  sendElementCallTheme,
+} from './call-bridge'
 import { elementCallWidgetUrl } from './widget-url'
 
 const logger = createLogger('ElementCallHost')
@@ -13,6 +19,23 @@ export interface ElementCallHostHandlers {
   onHangup: () => void
 }
 
+export interface ElementCallHostOptions {
+  /** Initial Compound theme (`light` or `dark`) applied via URL fragment before iframe load. */
+  theme?: ElementCallTheme
+  /**
+   * Non-default `MediaDeviceInfo.label` chosen in MoniBot's lobby. When non-empty, Element Call
+   * starts with `preload=true` and receives `io.element.join` + unmute guard once ready.
+   */
+  preferredAudioDeviceLabel?: string | null
+}
+
+/** Active controller returned by `startElementCallHost`. */
+export interface ElementCallHostHandle {
+  /** Detaches the widget API and stops the Matrix client. */
+  stop: () => void
+  /** Switches Element Call's Compound theme live without reloading the iframe. */
+  setTheme: (theme: ElementCallTheme) => void
+}
 /**
  * Element Call actions the host answers (Element Web's names). Unanswered, Element Call logs an
  * error for each and keeps waiting.
@@ -22,6 +45,81 @@ const JOIN_ACTION = 'io.element.join'
 const DEVICE_MUTE_ACTION = 'io.element.device_mute'
 
 type ToDeviceMessage = Parameters<ClientWidgetApi['feedToDevice']>[0]
+
+/** Normalizes an optional device label so blank strings behave like the system default (`null`). */
+export function normalizePreferredAudioDeviceLabel(label?: string | null): string | null {
+  if (typeof label !== 'string') return null
+  const trimmed = label.trim()
+  return trimmed.length > 0 ? trimmed : null
+}
+
+export interface ReadyBridgeApiLike {
+  readonly transport: {
+    readonly ready: boolean
+    send: (action: WidgetApiAction, data: Record<string, unknown>) => Promise<unknown>
+  }
+  once: (event: 'ready', listener: () => void) => unknown
+}
+
+/**
+ * Wires live theme switching and `preload=true` microphone joining onto a `ClientWidgetApi`-like
+ * bridge. Calls made before the widget transport announces `ready` queue the latest theme and
+ * flush it once the handshake finishes, avoiding `Not ready or unknown widget ID` errors.
+ */
+export function createWidgetBridgeController(
+  api: ReadyBridgeApiLike,
+  preferredAudioDeviceLabel: string | null,
+  onError?: (context: string, error: unknown) => void
+): { setTheme: (theme: ElementCallTheme) => void; dispose: () => void } {
+  let stopped = false
+  let pendingTheme: ElementCallTheme | null = null
+  const transport: ElementCallTransportLike = {
+    send: (action, data) => api.transport.send(action as WidgetApiAction, data),
+  }
+
+  const dispatchTheme = (theme: ElementCallTheme) => {
+    if (stopped) return
+    void sendElementCallTheme(transport, theme).catch((error: unknown) => {
+      onError?.('Failed to update Element Call theme', error)
+    })
+  }
+
+  const dispatchPreloadJoin = () => {
+    if (stopped || preferredAudioDeviceLabel === null) return
+    void joinElementCallWithMic(transport, preferredAudioDeviceLabel).catch((error: unknown) => {
+      onError?.('Failed to join Element Call with selected microphone', error)
+    })
+  }
+
+  if (api.transport.ready) {
+    dispatchPreloadJoin()
+  } else {
+    api.once('ready', () => {
+      if (stopped) return
+      if (pendingTheme !== null) {
+        const themeToApply = pendingTheme
+        pendingTheme = null
+        dispatchTheme(themeToApply)
+      }
+      dispatchPreloadJoin()
+    })
+  }
+
+  return {
+    setTheme(theme) {
+      if (stopped) return
+      if (!api.transport.ready) {
+        pendingTheme = theme
+        return
+      }
+      dispatchTheme(theme)
+    },
+    dispose() {
+      stopped = true
+      pendingTheme = null
+    },
+  }
+}
 
 /**
  * Hosts Element Call in `iframe` as a widget (the way Element Web embeds it): a Matrix client
@@ -35,15 +133,19 @@ type ToDeviceMessage = Parameters<ClientWidgetApi['feedToDevice']>[0]
  * widget API is attached: an attached `ClientWidgetApi` keeps listening to the iframe after `stop()`
  * (it would then report a missing `contentLoaded` for every reload of the iframe).
  *
- * @returns stop function: detaches the widget and stops the Matrix client.
+ * @returns handle to stop the host and update Element Call's live Compound theme.
  */
 export async function startElementCallHost(
   iframe: HTMLIFrameElement,
   credentials: StudentCallCredentials,
   handlers: ElementCallHostHandlers,
-  signal: AbortSignal
-): Promise<() => void> {
+  signal: AbortSignal,
+  { theme, preferredAudioDeviceLabel }: ElementCallHostOptions = {}
+): Promise<ElementCallHostHandle> {
   const noop = () => undefined
+  const noopHandle: ElementCallHostHandle = { stop: noop, setTheme: noop }
+  const normalizedAudioLabel = normalizePreferredAudioDeviceLabel(preferredAudioDeviceLabel)
+
   const [
     { ClientEvent, createClient, MatrixEventEvent, MemoryCryptoStore, RoomStateEvent },
     { ClientWidgetApi, Widget },
@@ -53,7 +155,7 @@ export async function startElementCallHost(
     import('matrix-widget-api'),
     import('./widget-driver'),
   ])
-  if (signal.aborted) return noop
+  if (signal.aborted) return noopHandle
 
   const client = createClient({
     baseUrl: credentials.homeserverUrl,
@@ -82,12 +184,12 @@ export async function startElementCallHost(
     await Promise.race([prepared, aborted])
   } catch (error) {
     stopClient()
-    if (signal.aborted) return noop
+    if (signal.aborted) return noopHandle
     throw error
   }
   if (signal.aborted) {
     stopClient()
-    return noop
+    return noopHandle
   }
 
   const widgetId = `monibot-call-${credentials.deviceId}`
@@ -99,6 +201,8 @@ export async function startElementCallHost(
     userId: credentials.userId,
     deviceId: credentials.deviceId,
     homeserverUrl: credentials.homeserverUrl,
+    theme,
+    preload: normalizedAudioLabel !== null,
   })
   const widget = new Widget({
     id: widgetId,
@@ -111,6 +215,14 @@ export async function startElementCallHost(
   const widgetDriver = new driver.ElementCallWidgetDriver(client, credentials.roomId)
   const api = new ClientWidgetApi(widget, iframe, widgetDriver)
   api.setViewedRoomId(credentials.roomId)
+
+  const bridgeController = createWidgetBridgeController(
+    api,
+    normalizedAudioLabel,
+    (context, error) => {
+      logger.warn(context, { error: String(error) })
+    }
+  )
 
   for (const action of HANGUP_ACTIONS) {
     api.on(`action:${action}`, (event: CustomEvent) => {
@@ -166,10 +278,16 @@ export async function startElementCallHost(
   window.addEventListener('beforeunload', stopSync)
 
   iframe.src = url
-  return () => {
-    window.removeEventListener('beforeunload', stopSync)
-    api.stop()
-    api.removeAllListeners()
-    stopClient()
+  return {
+    stop() {
+      bridgeController.dispose()
+      window.removeEventListener('beforeunload', stopSync)
+      api.stop()
+      api.removeAllListeners()
+      stopClient()
+    },
+    setTheme(nextTheme) {
+      bridgeController.setTheme(nextTheme)
+    },
   }
 }

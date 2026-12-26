@@ -1,85 +1,219 @@
 'use client'
 
+import type { AgentState } from '@monibot/types'
 import { BookOpen, MessagesSquare } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Badge } from '@/components/ui/badge'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 import { useAgentStateStore } from '@/stores/agent-state-store'
 
-/** Live transcript plus the course material the agent used for its latest answer. */
+const INLINE_ACTIVITY_LABELS: Partial<Record<AgentState, string>> = {
+  understanding: 'Entendendo sua pergunta…',
+  searching_rag: 'Consultando o material…',
+  thinking: 'Pensando na explicação…',
+}
+
+const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+function formatTurnTimestamp(epochMs: number): string {
+  if (!Number.isFinite(epochMs) || epochMs <= 0) return '--:--'
+  return timeFormatter.format(new Date(epochMs))
+}
+
+function CalmThreeDots() {
+  return (
+    <svg
+      width="20"
+      height="8"
+      viewBox="0 0 20 8"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <circle
+        cx="3"
+        cy="4"
+        r="2"
+        fill="currentColor"
+        className="animate-pulse motion-reduce:animate-none"
+      />
+      <circle
+        cx="10"
+        cy="4"
+        r="2"
+        fill="currentColor"
+        className="animate-pulse [animation-delay:220ms] motion-reduce:animate-none"
+      />
+      <circle
+        cx="17"
+        cy="4"
+        r="2"
+        fill="currentColor"
+        className="animate-pulse [animation-delay:440ms] motion-reduce:animate-none"
+      />
+    </svg>
+  )
+}
+
+/**
+ * Live tutoring room side panel (Stitch Screen 6): top streaming transcript with `.typeset-chat`
+ * bubbles and inline calm agent activity, plus bottom retrieved course-material sources.
+ */
 export function SidePanel() {
+  const agentState = useAgentStateStore((state) => state.state)
   const transcript = useAgentStateStore((state) => state.transcript)
   const sources = useAgentStateStore((state) => state.sources)
   const endRef = useRef<HTMLDivElement>(null)
+  const inlineActivity = INLINE_ACTIVITY_LABELS[agentState]
 
-  // Scrolling the DOM is a sync with an external system, not derived state.
+  // Scrolling the DOM is a sync with an external system, respecting prefers-reduced-motion.
   useEffect(() => {
-    if (transcript.length > 0) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [transcript.length])
+    if (transcript.length === 0 && !inlineActivity) return
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    endRef.current?.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'end',
+    })
+  }, [transcript.length, inlineActivity])
 
   return (
-    <aside className="flex min-h-0 flex-col gap-4 rounded-xl border bg-card p-4">
-      <section className="flex min-h-0 flex-1 flex-col gap-3">
-        <h2 className="flex items-center gap-2 font-medium text-sm">
-          <MessagesSquare className="size-4" aria-hidden />
-          Transcrição
-        </h2>
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
-          {transcript.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              Faça sua pergunta em voz alta. A conversa aparece aqui.
-            </p>
-          ) : (
-            transcript.map((entry) => (
-              <div
-                key={entry.id}
-                className={cn(
-                  'max-w-[90%] rounded-lg px-3 py-2 text-sm',
-                  entry.role === 'student'
-                    ? 'self-end bg-primary text-primary-foreground'
-                    : 'self-start bg-muted'
-                )}
-              >
-                <span className="mb-0.5 block font-medium text-xs opacity-75">
-                  {entry.role === 'student' ? 'Você' : 'MoniBot'}
-                </span>
-                {entry.text}
-              </div>
-            ))
-          )}
-          <div ref={endRef} />
+    <aside
+      aria-label="Transcrição e fontes do material"
+      className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+    >
+      <section className="flex min-h-0 flex-[54] flex-col">
+        <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
+          <h2 className="font-semibold text-[13px] text-foreground">Transcrição</h2>
+          <Badge
+            variant="outline"
+            className="gap-1.5 border-transparent bg-transparent px-0 py-0 font-medium text-[11.5px] text-agent-searching-fg"
+          >
+            <span className="size-1.5 rounded-full bg-agent-searching-fg" aria-hidden="true" />
+            Ao vivo
+          </Badge>
         </div>
-      </section>
-      {sources.length > 0 && (
-        <section className="flex max-h-[45%] flex-col gap-2">
-          <h2 className="flex items-center gap-2 font-medium text-sm">
-            <BookOpen className="size-4" aria-hidden />
-            Fontes do material
-          </h2>
-          <ul className="flex flex-col gap-2 overflow-y-auto pr-1">
-            {sources.map((source) => (
-              <li
-                key={`${source.documentTitle}:${source.excerpt.slice(0, 64)}`}
-                className="rounded-md border bg-muted/40 p-2"
+
+        <ScrollArea className="min-h-0 flex-1">
+          <div
+            className="typeset-chat flex min-h-full flex-col gap-3 p-4"
+            aria-live="polite"
+            aria-relevant="additions text"
+          >
+            {transcript.length === 0 && !inlineActivity ? (
+              <Empty className="my-auto border py-8">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <MessagesSquare aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyTitle>Conversa pronta</EmptyTitle>
+                  <EmptyDescription>
+                    Faça sua pergunta em voz alta. A conversa aparece aqui.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              transcript.map((entry) => {
+                const isStudent = entry.role === 'student'
+                const speakerLabel = isStudent ? 'Você' : 'MoniBot'
+                return (
+                  <div
+                    key={entry.id}
+                    className={cn('flex flex-col gap-1', isStudent ? 'items-end' : 'items-start')}
+                  >
+                    <div
+                      className={cn(
+                        'break-words rounded-2xl px-3.5 py-2.5 text-[13px] leading-[1.6]',
+                        isStudent
+                          ? 'max-w-[88%] rounded-br-sm bg-primary text-primary-foreground'
+                          : 'max-w-[92%] rounded-bl-sm border border-border bg-muted text-foreground'
+                      )}
+                    >
+                      {entry.text}
+                    </div>
+                    <span
+                      className={cn(
+                        'font-mono text-[11px] text-muted-foreground tabular-nums',
+                        isStudent ? 'pr-1' : 'pl-1'
+                      )}
+                    >
+                      {speakerLabel} · {formatTurnTimestamp(entry.at)}
+                    </span>
+                  </div>
+                )
+              })
+            )}
+
+            {inlineActivity && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 self-start rounded-xl border border-border bg-muted/80 px-3 py-2 text-[12.5px] text-muted-foreground"
               >
-                <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium">{source.documentTitle}</span>
-                  <Badge variant="outline" className="tabular-nums">
-                    {source.score.toFixed(2)}
-                  </Badge>
-                </div>
-                {source.isCode ? (
-                  <pre className="overflow-x-auto rounded bg-background p-2 font-mono text-xs">
-                    {source.excerpt}
-                  </pre>
-                ) : (
-                  <p className="line-clamp-3 text-xs">{source.excerpt}</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                <span>{inlineActivity}</span>
+                <span className="text-agent-searching-fg">
+                  <CalmThreeDots />
+                </span>
+              </div>
+            )}
+
+            <div ref={endRef} />
+          </div>
+        </ScrollArea>
+      </section>
+
+      <section className="flex min-h-0 flex-[46] flex-col border-border border-t">
+        <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
+          <div className="flex items-center gap-2">
+            <h2 className="font-semibold text-[13px] text-foreground">Fontes do material</h2>
+            <Badge
+              variant="outline"
+              className="h-5 min-w-5 justify-center rounded-full border-border bg-muted px-1.5 font-mono text-[11px] font-medium text-foreground tabular-nums"
+            >
+              {sources.length}
+            </Badge>
+          </div>
+        </div>
+
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex flex-col gap-3 p-3.5">
+            {sources.length === 0 ? (
+              <Empty className="border py-6">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <BookOpen aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyDescription className="text-xs">
+                    Os trechos consultados pelo MoniBot aparecem aqui durante a resposta.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              sources.map((source, idx) => (
+                <RagSourceCard
+                  key={`${source.documentTitle}:${source.score}:${source.excerpt.slice(0, 64)}`}
+                  index={idx + 1}
+                  documentTitle={source.documentTitle}
+                  score={source.score}
+                  excerpt={source.excerpt}
+                  isCode={source.isCode}
+                  density="compact"
+                  copyable
+                />
+              ))
+            )}
+          </div>
+        </ScrollArea>
+      </section>
     </aside>
   )
 }
