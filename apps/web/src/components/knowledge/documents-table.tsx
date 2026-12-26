@@ -47,7 +47,9 @@ export function DocumentsTable() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-        <CardTitle className="text-base">Documentos indexados</CardTitle>
+        <CardTitle className="font-semibold">
+          <h2>Documentos indexados</h2>
+        </CardTitle>
         {documents.data && (
           <span className="font-mono text-muted-foreground text-xs tabular-nums">
             {totalDocuments} {totalDocuments === 1 ? 'material' : 'materiais'} · {totalChunks}{' '}
@@ -68,37 +70,42 @@ export function DocumentsTable() {
               </EmptyMedia>
               <EmptyTitle>Nenhum material cadastrado</EmptyTitle>
               <EmptyDescription>
-                Adicione notas de aula, listas ou códigos de referência acima para habilitar o RAG.
+                Adicione notas de aula, listas ou códigos de referência para habilitar o RAG.
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
-          <Table>
+          <Table className="min-w-lg text-[13px]">
             <TableHeader>
               <TableRow className="bg-muted/40">
-                <TableHead>Título</TableHead>
-                <TableHead>Categoria</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Chunks</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
+                <TableHead className="h-9 w-full text-xs">Material</TableHead>
+                <TableHead className="h-9 text-xs">Categoria</TableHead>
+                <TableHead className="h-9 text-right text-xs">Chunks</TableHead>
+                <TableHead className="h-9 text-xs">Status</TableHead>
+                <TableHead className="h-9 text-right text-xs">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {documents.data.map((document) => (
-                <TableRow key={document.id} className="h-10">
-                  <TableCell className="font-medium">{document.title}</TableCell>
-                  <TableCell className="text-muted-foreground">
+                <TableRow key={document.id}>
+                  <TableCell
+                    className="h-9 max-w-0 truncate py-0 font-medium"
+                    title={document.title}
+                  >
+                    {document.title}
+                  </TableCell>
+                  <TableCell className="h-9 py-0 text-muted-foreground">
                     {CATEGORY_LABELS[document.category]}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="h-9 py-0 text-right font-mono text-xs tabular-nums">
+                    {document.chunkCount}
+                  </TableCell>
+                  <TableCell className="h-9 py-0">
                     <Badge variant={STATUS_VARIANT[document.status]} className="rounded-full">
                       {DOCUMENT_STATUS_LABELS[document.status]}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right font-mono text-xs tabular-nums">
-                    {document.chunkCount}
-                  </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="h-9 py-0 text-right">
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button

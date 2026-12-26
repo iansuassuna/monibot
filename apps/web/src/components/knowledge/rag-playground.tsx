@@ -6,110 +6,32 @@ import {
   RETRIEVAL_DEFAULT_MIN_SCORE,
   RETRIEVAL_DEFAULT_TOP_K,
   RETRIEVAL_MAX_TOP_K,
-  type RetrievedChunk,
 } from '@monibot/types'
-import { FlaskConical, Highlighter } from 'lucide-react'
-import { useState } from 'react'
+import { type KeyboardEvent, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { z } from 'zod'
-import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Alert } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { usePlayground } from '@/hooks/queries/knowledge'
 import { describeError } from '@/lib/errors'
+import { PlaygroundResult } from './playground-result'
 
 type FormInput = z.input<typeof playgroundRequestSchema>
 type FormOutput = z.output<typeof playgroundRequestSchema>
 
-function splitSentences(text: string): string[] {
-  return text
-    .split(/(?<=[.!?])\s+|\n+/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0)
-}
-
-function normalizeForDiff(sentence: string): string {
-  return sentence.toLowerCase().replace(/\s+/g, ' ').trim()
-}
-
-function HighlightedRagAnswer({
-  ragAnswer,
-  baselineAnswer,
-  highlightDiff,
-}: {
-  ragAnswer: string
-  baselineAnswer: string
-  highlightDiff: boolean
-}) {
-  if (!highlightDiff) {
-    return <p className="whitespace-pre-wrap text-sm leading-relaxed">{ragAnswer}</p>
-  }
-
-  const baselineSet = new Set(splitSentences(baselineAnswer).map(normalizeForDiff))
-  const sentences = splitSentences(ragAnswer)
-
-  return (
-    <p className="whitespace-pre-wrap text-sm leading-relaxed">
-      {sentences.map((sentence) => {
-        const isUnique = !baselineSet.has(normalizeForDiff(sentence))
-        return (
-          <span key={sentence} className="mr-1 inline">
-            {isUnique ? (
-              <mark className="rounded-sm bg-diff-highlight px-1 py-0.5 text-diff-highlight-fg">
-                {sentence}
-              </mark>
-            ) : (
-              sentence
-            )}
-          </span>
-        )
-      })}
-    </p>
-  )
-}
-
-function ChunkList({ chunks }: { chunks: RetrievedChunk[] }) {
-  if (chunks.length === 0) {
-    return (
-      <Empty className="border py-6">
-        <EmptyHeader>
-          <EmptyDescription className="text-xs">
-            Nenhum trecho acima do limiar de similaridade configurado.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-  }
-  return (
-    <div className="flex flex-col gap-2.5">
-      {chunks.map((chunk, idx) => (
-        <RagSourceCard
-          key={chunk.chunkId}
-          index={idx + 1}
-          documentTitle={chunk.documentTitle}
-          section={chunk.metadata.section}
-          score={chunk.score}
-          excerpt={chunk.content}
-          isCode={chunk.metadata.isCode}
-          density="detailed"
-          scorePrecision={3}
-          copyable
-        />
-      ))}
-    </div>
-  )
-}
+/** `keyCode` 229 covers Safari, which ends the composition before this event. */
+const isComposing = (event: KeyboardEvent) => event.nativeEvent.isComposing || event.keyCode === 229
 
 export function RagPlayground() {
   const playground = usePlayground()
-  const [highlightDiff, setHighlightDiff] = useState(false)
+  const [diffShown, setDiffShown] = useState(false)
+  // `isPending` changes only on the next render, too late for a quick second Enter.
+  const comparing = useRef(false)
   const form = useForm<FormInput, unknown, FormOutput>({
     resolver: zodResolver(playgroundRequestSchema),
     defaultValues: {
@@ -118,47 +40,58 @@ export function RagPlayground() {
       minScore: RETRIEVAL_DEFAULT_MIN_SCORE,
     },
   })
-  const result = playground.data
+  const { errors } = form.formState
+
+  function compare(values: FormOutput) {
+    if (comparing.current) return
+    comparing.current = true
+    playground.mutate(values, {
+      onSettled: () => {
+        comparing.current = false
+      },
+    })
+  }
 
   return (
     <Card>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <FlaskConical className="size-4 text-primary" aria-hidden="true" />
-            Playground RAG comparativo
-          </CardTitle>
-          <CardDescription>
-            A mesma dúvida respondida pelo LLM isolado (Sem RAG) e pelo LLM + RAG, com os mesmos
-            prompts pedagógicos da sala.
-          </CardDescription>
-        </div>
-        {result && (
-          <Button
-            type="button"
-            size="sm"
-            variant={highlightDiff ? 'default' : 'outline'}
-            aria-pressed={highlightDiff}
-            onClick={() => setHighlightDiff((prev) => !prev)}
-          >
-            <Highlighter className="size-3.5" aria-hidden="true" />
-            Diff
-          </Button>
-        )}
+      <CardHeader>
+        <CardTitle className="font-semibold">
+          <h2>Playground RAG comparativo</h2>
+        </CardTitle>
+        <CardDescription className="text-[13px]">
+          A mesma dúvida respondida pelo LLM isolado (Sem RAG) e pelo LLM + RAG, com os mesmos
+          prompts pedagógicos da sala.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-6">
+      <CardContent className="@container flex flex-col gap-4">
         <form
-          className="grid gap-4 md:grid-cols-[1fr_7.5rem_8rem_auto] md:items-end"
-          onSubmit={form.handleSubmit((values) => playground.mutate(values))}
+          noValidate
+          className="grid grid-cols-2 items-start gap-3 @2xl:grid-cols-[1fr_6rem_7rem_auto]"
+          onSubmit={form.handleSubmit(compare)}
         >
-          <div className="flex flex-col gap-1.5">
+          <div className="col-span-2 flex min-w-0 flex-col gap-1.5 @2xl:col-span-1">
             <Label htmlFor="pg-question">Dúvida do estudante</Label>
             <Textarea
               id="pg-question"
-              rows={2}
+              rows={1}
               placeholder="Por que meu laço while nunca termina?"
+              className="field-sizing-content max-h-60 min-h-9 resize-none py-1.5"
+              aria-invalid={Boolean(errors.question)}
+              aria-describedby={errors.question && 'pg-question-error'}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.shiftKey || isComposing(event)) return
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }}
               {...form.register('question')}
             />
+            {errors.question && (
+              <p id="pg-question-error" role="alert" className="text-destructive text-xs">
+                {errors.question.type === 'too_big'
+                  ? 'Use no máximo 2000 caracteres.'
+                  : 'Escreva a dúvida.'}
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="pg-topk">Top-K</Label>
@@ -168,8 +101,15 @@ export function RagPlayground() {
               min={1}
               max={RETRIEVAL_MAX_TOP_K}
               className="font-mono tabular-nums"
+              aria-invalid={Boolean(errors.topK)}
+              aria-describedby={errors.topK && 'pg-topk-error'}
               {...form.register('topK', { valueAsNumber: true })}
             />
+            {errors.topK && (
+              <p id="pg-topk-error" role="alert" className="text-destructive text-xs">
+                Use um inteiro de 1 a {RETRIEVAL_MAX_TOP_K}.
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="pg-minscore">Score mín.</Label>
@@ -180,69 +120,33 @@ export function RagPlayground() {
               min={0}
               max={1}
               className="font-mono tabular-nums"
+              aria-invalid={Boolean(errors.minScore)}
+              aria-describedby={errors.minScore && 'pg-minscore-error'}
               {...form.register('minScore', { valueAsNumber: true })}
             />
+            {errors.minScore && (
+              <p id="pg-minscore-error" role="alert" className="text-destructive text-xs">
+                Use um número de 0 a 1.
+              </p>
+            )}
           </div>
-          <Button type="submit" disabled={playground.isPending}>
+          <Button
+            type="submit"
+            disabled={playground.isPending}
+            className="col-span-2 min-w-28 @2xl:col-span-1 @2xl:mt-5"
+          >
             {playground.isPending && <Spinner aria-hidden="true" />}
             {playground.isPending ? 'Gerando…' : 'Comparar'}
           </Button>
         </form>
 
         {playground.error && <Alert variant="destructive">{describeError(playground.error)}</Alert>}
-
-        {result && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
-              <header className="flex items-center justify-between gap-2 border-border border-b pb-2.5">
-                <h4 className="font-semibold text-sm">Sem RAG</h4>
-                <Badge variant="secondary" className="font-mono tabular-nums">
-                  LLM {result.withoutRag.llmLatencyMs} ms
-                </Badge>
-              </header>
-              <div className="typeset-chat">
-                <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                  {result.withoutRag.answer}
-                </p>
-              </div>
-            </section>
-
-            <section className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-card p-4">
-              <header className="flex flex-wrap items-center justify-between gap-2 border-border border-b pb-2.5">
-                <h4 className="font-semibold text-sm">Com RAG</h4>
-                <div className="flex gap-1.5">
-                  <Badge variant="secondary" className="font-mono tabular-nums">
-                    RAG {result.withRag.ragLatencyMs} ms
-                  </Badge>
-                  <Badge variant="secondary" className="font-mono tabular-nums">
-                    LLM {result.withRag.llmLatencyMs} ms
-                  </Badge>
-                </div>
-              </header>
-              <div className="typeset-chat">
-                <HighlightedRagAnswer
-                  ragAnswer={result.withRag.answer}
-                  baselineAnswer={result.withoutRag.answer}
-                  highlightDiff={highlightDiff}
-                />
-              </div>
-              <div className="flex flex-col gap-2 border-border border-t pt-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h5 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-                    Trechos recuperados
-                  </h5>
-                  <Badge variant="outline" className="font-mono text-[11px] tabular-nums">
-                    {result.withRag.chunks.length}
-                  </Badge>
-                </div>
-                <ChunkList chunks={result.withRag.chunks} />
-              </div>
-            </section>
-
-            <p className="font-mono text-muted-foreground text-xs lg:col-span-2">
-              Modelo: {result.model}
-            </p>
-          </div>
+        {playground.data && (
+          <PlaygroundResult
+            result={playground.data}
+            diffShown={diffShown}
+            onToggleDiff={() => setDiffShown((shown) => !shown)}
+          />
         )}
       </CardContent>
     </Card>
