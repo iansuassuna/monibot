@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertCircle, Check, Mic, MicOff, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Check, Mic, MicOff, MonitorOff, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useId } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -294,17 +294,30 @@ export function CallLobby({
             )}
           </div>
 
-          <Alert
-            role="note"
-            className="rounded-xl border-border bg-muted/40 px-3.5 py-3 text-muted-foreground"
-          >
-            <ShieldCheck aria-hidden="true" className="size-4 text-muted-foreground" />
-            <AlertDescription className="text-[12.5px] text-muted-foreground leading-[18px]">
-              Esta monitoria faz parte de um estudo acadêmico. O áudio, a transcrição e os tempos de
-              resposta são registrados de forma anonimizada para pesquisa, seguidos de uma avaliação
-              rápida de 3 minutos.
-            </AlertDescription>
-          </Alert>
+          <div className="flex flex-col gap-2.5">
+            <Alert
+              role="note"
+              className="rounded-xl border-border bg-muted/40 px-3.5 py-3 text-muted-foreground"
+            >
+              <MonitorOff aria-hidden="true" className="size-4 text-muted-foreground" />
+              <AlertDescription className="text-[12.5px] text-muted-foreground leading-[18px]">
+                Você pode compartilhar sua tela durante a chamada, mas o MoniBot ouve apenas a sua
+                voz e não enxerga o que aparece na tela.
+              </AlertDescription>
+            </Alert>
+
+            <Alert
+              role="note"
+              className="rounded-xl border-border bg-muted/40 px-3.5 py-3 text-muted-foreground"
+            >
+              <ShieldCheck aria-hidden="true" className="size-4 text-muted-foreground" />
+              <AlertDescription className="text-[12.5px] text-muted-foreground leading-[18px]">
+                Esta monitoria faz parte de um estudo acadêmico. O áudio, a transcrição e os tempos
+                de resposta são registrados de forma anonimizada para pesquisa, seguidos de uma
+                avaliação rápida de 3 minutos.
+              </AlertDescription>
+            </Alert>
+          </div>
 
           {phase.kind === 'error' && (
             <Alert variant="destructive" className="rounded-xl px-3.5 py-3">
