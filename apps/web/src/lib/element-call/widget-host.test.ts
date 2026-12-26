@@ -40,7 +40,6 @@ async function stopWhileSyncing(encrypted: boolean) {
       deviceId: 'ALUNO',
       accessToken: 'token-de-teste',
       roomId: '!sessao:localhost',
-      callPassword: 'senha-de-teste',
     },
     { onHangup: () => undefined },
     controller.signal,

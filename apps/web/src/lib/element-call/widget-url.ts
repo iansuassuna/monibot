@@ -7,13 +7,12 @@ export interface ElementCallWidgetUrlInput {
   userId: string
   deviceId: string
   homeserverUrl: string
-  /** Shared-key E2EE password; without one, each participant of an encrypted room has their own key. */
-  callPassword?: string
 }
 
 /**
  * URL of Element Call (full package) in widget mode for one student and call. Everything goes in
- * the fragment, which browsers never send to a server, because it carries the call password.
+ * the fragment, which browsers never send to a server. It has no `password`: Element Call would then
+ * share that key among everyone instead of giving each participant their own.
  * The call starts audio-only and confined to the session's room, without Element Call's header.
  */
 export function elementCallWidgetUrl(input: ElementCallWidgetUrlInput): string {
@@ -28,7 +27,6 @@ export function elementCallWidgetUrl(input: ElementCallWidgetUrlInput): string {
     confineToRoom: 'true',
     header: 'none',
     lang: 'pt-BR',
-    ...(input.callPassword === undefined ? {} : { password: input.callPassword }),
   })
   const room = new URL(
     'room',

@@ -8,8 +8,6 @@ import {
 } from '@monibot/types'
 import { z } from 'zod'
 
-const CALL_MEMBER_EVENT_TYPES = new Set(['m.call.member', 'org.matrix.msc3401.call.member'])
-
 /** Membership of a `matrix_2_0` member (MSC4143), sent as a sticky event (MSC4354). */
 export const RTC_MEMBER_EVENT_TYPE = 'm.rtc.member'
 
@@ -27,10 +25,10 @@ export const MEMBERSHIP_STICKY_MS = 60 * 60 * 1000
 const MEMBERSHIP_RENEWAL_MS = MEMBERSHIP_STICKY_MS / 2
 
 /**
- * Whether new call rooms are encrypted, which gives each participant their own media key. Off until
- * the page and the worker can take part in such a call; a session keeps what it was created with.
+ * Whether new call rooms are encrypted, which gives each participant their own media key. A
+ * session keeps what it was created with, and those that are not encrypted take no new entries.
  */
-export const ENCRYPT_NEW_CALL_ROOMS: boolean = false
+export const ENCRYPT_NEW_CALL_ROOMS: boolean = true
 
 /**
  * The account MoniBot takes part in encrypted calls with (`@monibot-chamada`). Reading the room
@@ -113,23 +111,6 @@ export function livekitFocusOf(foci: unknown): LivekitFocus | undefined {
   for (const focus of foci) {
     const parsed = livekitFocusSchema.safeParse(focus)
     if (parsed.success) return parsed.data
-  }
-  return undefined
-}
-
-/**
- * LiveKit focus advertised by a current call member other than MoniBot, so the agent's membership
- * points at the same SFU transport the members use.
- */
-export function callFocusFromRoomState(
-  state: MatrixStateEvent[],
-  botUserId: string
-): LivekitFocus | undefined {
-  for (const event of state) {
-    if (!CALL_MEMBER_EVENT_TYPES.has(event.type)) continue
-    if (isAgentAccount(event.sender, botUserId)) continue
-    const focus = livekitFocusOf(event.content.foci_preferred)
-    if (focus) return focus
   }
   return undefined
 }
@@ -287,9 +268,8 @@ export function sessionDeviceName(sessionId: string): string {
 }
 
 /**
- * Device a student joins a session's call from. Fixed per session: the LiveKit identity is
- * `<user>:<device>`, and the agent's voice session stays linked to the identity it first heard,
- * so a new device on every page load would leave MoniBot in the call but deaf to the student.
+ * What the ids of a student's devices in a session start with. In sessions from before the encrypted
+ * calls it was the device itself, the same for every page load.
  */
 export function sessionDeviceId(sessionId: string): string {
   return `MB${createHash('sha256').update(sessionId).digest('hex').slice(0, 10).toUpperCase()}`

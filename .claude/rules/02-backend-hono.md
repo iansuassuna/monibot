@@ -83,7 +83,7 @@ Every error response is:
 
 - Throw `new HttpError(status, code, message, details?)` from services; the global `app.onError` handler maps it (and any unknown error → `500 INTERNAL_ERROR`, message redacted, full error logged).
 - Success responses are `{ success: true, data }`. The envelope schemas live in `@monibot/types` (`apiErrorSchema`, `apiSuccess(schema)`).
-- Codes are `SCREAMING_SNAKE_CASE` and stable: `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `UPSTREAM_UNAVAILABLE` (Ollama/LiveKit/Matrix down), `INTERNAL_ERROR`.
+- Codes are `SCREAMING_SNAKE_CASE` and stable: `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `SESSION_OUTDATED` (409: the session's call is of an older version), `UPSTREAM_UNAVAILABLE` (Ollama/LiveKit/Matrix down), `INTERNAL_ERROR`.
 
 ## Auth
 

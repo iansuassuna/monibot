@@ -10,7 +10,6 @@ import {
   agentMembership,
   agentMembershipId,
   callAccountUserId,
-  callFocusFromRoomState,
   callMembershipStateKey,
   callRoomCreation,
   hashedLivekitIdentity,
@@ -205,36 +204,6 @@ describe('matrixMembershipEventSchema', () => {
   test('a leave needs nothing but the member id, as Element Call sends it', () => {
     const leave = { slot_id: 'm.call#ROOM', member: { id: 'uuid', membership: 'leave' } }
     expect(matrixMembershipEventSchema.safeParse(sticky(leave)).success).toBe(true)
-  })
-})
-
-describe('callFocusFromRoomState', () => {
-  const member = (sender: string, content: Record<string, unknown>) => ({
-    type: 'org.matrix.msc3401.call.member',
-    sender,
-    state_key: `_${sender}_D_m.call`,
-    content,
-  })
-
-  test('copies the LiveKit focus a current call member advertises', () => {
-    const state = [
-      { type: 'm.room.name', sender: '@aluno:localhost', state_key: '', content: { name: 'x' } },
-      member('@aluno:localhost', { foci_preferred: [FOCUS] }),
-    ]
-    expect(callFocusFromRoomState(state, BOT)).toEqual(FOCUS)
-  })
-
-  test('ignores the bot’s own membership and members who left (empty content)', () => {
-    const state = [
-      member(BOT, { foci_preferred: [{ ...FOCUS, url: 'ws://bot' }] }),
-      member('@saiu:localhost', {}),
-    ]
-    expect(callFocusFromRoomState(state, BOT)).toBeUndefined()
-  })
-
-  test('skips non-LiveKit foci', () => {
-    const state = [member('@aluno:localhost', { foci_preferred: [{ type: 'full_mesh' }, FOCUS] })]
-    expect(callFocusFromRoomState(state, BOT)).toEqual(FOCUS)
   })
 })
 
@@ -445,7 +414,7 @@ describe('callMembershipStateKey', () => {
 describe('sessionDeviceId', () => {
   const SESSION = 'c87563d8-0f38-461c-bc66-25335a0dc781'
 
-  test('is the same for every page load, so the student keeps one LiveKit identity the agent stays linked to', () => {
+  test('never changes for a session, so all of its device ids start alike', () => {
     expect(sessionDeviceId(SESSION)).toBe(sessionDeviceId(SESSION))
   })
 

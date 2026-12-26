@@ -3,7 +3,7 @@
 import { Alert } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSessionSummary } from '@/hooks/queries/sessions'
-import { describeError } from '@/lib/errors'
+import { describeError, SESSION_OUTDATED_MESSAGE } from '@/lib/errors'
 import { ElementCallRoom } from './element-call-room'
 
 /** The session's call, once the session is known to be open. */
@@ -29,12 +29,7 @@ export function TutoringRoom({ sessionId }: { sessionId: string }) {
     )
   }
   if (session.data.callClient !== 'element_call') {
-    return (
-      <Alert className="mx-auto mt-16 max-w-md">
-        Esta sessão é de uma versão anterior do MoniBot e não pode mais ser aberta. Peça uma nova ao
-        pesquisador.
-      </Alert>
-    )
+    return <Alert className="mx-auto mt-16 max-w-md">{SESSION_OUTDATED_MESSAGE}</Alert>
   }
   return <ElementCallRoom sessionId={sessionId} sessionTitle={session.data.title} />
 }

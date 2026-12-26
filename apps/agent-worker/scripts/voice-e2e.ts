@@ -3,9 +3,10 @@
  * through the real API, speaks a question synthesized by the deployment's own Piper voice, and
  * the run asserts the agent's state transitions, the avatar condition and the persisted telemetry.
  *
- * The student joins like Element Call does in `matrix_2_0`: call credentials from the API, the
- * LiveKit address and token from the homeserver, the shared E2EE key, and a sticky `m.rtc.member`
- * under a `member.id` of this join only, which makes the API dispatch the agent.
+ * The student joins like the page and Element Call do: call credentials from the API, which calls
+ * MoniBot, a Matrix client with encryption that enters the room once he is there, the LiveKit address
+ * and token from the homeserver, and a media key of their own. That client is the worker's
+ * (`createMatrixCall`), so both ends share its code: only a browser checks it against Element Call.
  *
  * Usage: bun --env-file=../../.env scripts/voice-e2e.ts <sessionId>
  * Env: WEB_ORIGIN (API reached through the web proxy), SPEACHES_BASE_URL, TTS_MODEL,
@@ -15,7 +16,6 @@
 import {
   AudioFrame,
   AudioSource,
-  type E2EEOptions,
   EncryptionType,
   LocalAudioTrack,
   ParticipantKind,
@@ -30,10 +30,14 @@ import {
   type AgentStateEvent,
   type AnswerEnding,
   agentStateEventSchema,
-  type MatrixCallCredentials,
+  sessionEventSchemas,
+  studentCallCredentialsSchema,
   TUTOR_TEMPERATURE,
 } from '@monibot/types'
-import { sharedKeyE2eeOptions } from '../src/e2ee'
+import { encryptRoomData, perParticipantE2eeOptions } from '../src/e2ee'
+import { createMatrixCall } from '../src/matrix-call'
+import { applyMediaKeys } from '../src/media-keys'
+import { AgentPresence } from './agent-presence'
 
 const logger = createLogger('VoiceE2E')
 
@@ -53,8 +57,8 @@ const TURN_TIMEOUT_MS = 120_000
 const GREETING_GRACE_MS = 8_000
 const HEARD_BEFORE_LEAVING_MS = 2_500
 const CALL_SLOT_ID = 'm.call#ROOM'
-/** What Element Call asks for. The leave lasts as long as the join, or the join would outlive it. */
-const MEMBERSHIP_STICKY_MS = 60 * 60 * 1000
+/** The page waits as long for MoniBot before it offers to call him again. */
+const AGENT_ARRIVAL_TIMEOUT_MS = 20_000
 
 async function signIn(email: string, password: string): Promise<string> {
   const response = await fetch(`${origin}/api/auth/sign-in/email`, {
@@ -116,77 +120,6 @@ const session = (
 ).find(({ id }) => id === sessionId)
 if (!session) throw new Error(`Session ${sessionId} not found`)
 
-interface CallJoin {
-  serverUrl: string
-  token: string
-  e2ee: E2EEOptions
-  /** Called once connected: what makes the API dispatch the agent. */
-  announce: () => Promise<void>
-  leave: () => Promise<void>
-}
-
-/** What Element Call does for the student, with the credentials the web page receives. */
-async function joinCall(): Promise<CallJoin> {
-  const credentials = (await apiJson(`/api/sessions/${sessionId}/call`, studentCookie, {
-    method: 'POST',
-  })) as MatrixCallCredentials
-  const matrix = async (method: string, path: string, body?: unknown) => {
-    const response = await fetch(new URL(path, credentials.homeserverUrl), {
-      method,
-      headers: {
-        authorization: `Bearer ${credentials.accessToken}`,
-        'content-type': 'application/json',
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-    if (!response.ok) throw new Error(`Matrix ${method} ${path} failed: ${response.status}`)
-    return response.json() as Promise<unknown>
-  }
-  const memberId = crypto.randomUUID()
-  const { transports } = (await matrix('GET', '/_matrix/client/v1/rtc/transports')) as {
-    transports: { type: string; url?: string }[]
-  }
-  const livekitUrl = transports.find((transport) => transport.type === 'm.livekit')?.url
-  if (!livekitUrl) throw new Error('The homeserver advertises no m.livekit transport')
-  const { jwt } = (await matrix('POST', '/_matrix/client/v1/rtc/livekit/get_token', {
-    server_name: credentials.userId.slice(credentials.userId.indexOf(':') + 1),
-    url: livekitUrl,
-    room_id: credentials.roomId,
-    slot_id: CALL_SLOT_ID,
-    member_id: memberId,
-  })) as { jwt: string }
-  const publishMembership = (membership: object) =>
-    matrix(
-      'PUT',
-      `/_matrix/client/v3/rooms/${encodeURIComponent(credentials.roomId)}/send/m.rtc.member/${crypto.randomUUID()}?org.matrix.msc4354.sticky_duration_ms=${MEMBERSHIP_STICKY_MS}`,
-      { slot_id: CALL_SLOT_ID, msc4354_sticky_key: memberId, ...membership }
-    )
-  return {
-    serverUrl: livekitUrl,
-    token: jwt,
-    e2ee: sharedKeyE2eeOptions(credentials.callPassword),
-    announce: async () => {
-      await publishMembership({
-        application: { type: 'm.call', intent: 'm.audio' },
-        member: {
-          id: memberId,
-          membership: 'join',
-          user_id: credentials.userId,
-          device_id: credentials.deviceId,
-        },
-        transports: {
-          published: [{ type: 'm.livekit', url: livekitUrl }],
-          can_subscribe: ['m.livekit'],
-        },
-      })
-    },
-    leave: async () => {
-      await publishMembership({ member: { id: memberId, membership: 'leave' } })
-    },
-  }
-}
-
-const call = await joinCall()
 const { samples, rate } = await synthesizeQuestion()
 // Some Piper voices are 22 050 Hz, where 10 ms is not a whole number of samples.
 const frameSize = Math.floor(rate / 100)
@@ -197,6 +130,17 @@ function recordEvent(json: string) {
   if (!parsed.success) return
   events.push(parsed.data)
   logger.info(`agent state: ${parsed.data.state}`)
+}
+
+/** The page lets the student in once MoniBot is in the call. */
+const agentPresence = new AgentPresence()
+function noteAgentPresence(event: 'agent-presence' | 'snapshot', json: string) {
+  const data: unknown = JSON.parse(json)
+  agentPresence.update(
+    event === 'snapshot'
+      ? sessionEventSchemas.snapshot.parse(data).agentPresent
+      : sessionEventSchemas['agent-presence'].parse(data).present
+  )
 }
 
 /** Follows the session's event stream, as the page that embeds Element Call does. */
@@ -212,17 +156,15 @@ async function followSessionEvents(signal: AbortSignal): Promise<void> {
     buffer = messages.pop() ?? ''
     for (const message of messages) {
       const lines = message.split('\n')
-      if (!lines.includes('event: agent-state')) continue
-      const data = lines.find((line) => line.startsWith('data: '))
-      if (data) recordEvent(data.slice('data: '.length))
+      const event = lines.find((line) => line.startsWith('event: '))?.slice('event: '.length)
+      const data = lines.find((line) => line.startsWith('data: '))?.slice('data: '.length)
+      if (!data) continue
+      if (event === 'agent-state') recordEvent(data)
+      if (event === 'agent-presence' || event === 'snapshot') noteAgentPresence(event, data)
     }
   }
 }
 
-const eventStream = new AbortController()
-followSessionEvents(eventStream.signal).catch((error: unknown) => {
-  if (!eventStream.signal.aborted) logger.error('session event stream failed', { error })
-})
 const room = new Room()
 // Anything the LiveKit server could read: the page gets the agent's events from the API instead.
 let readableDataPackets = 0
@@ -230,11 +172,69 @@ room.on(RoomEvent.DataReceived, (_payload, _participant, _kind, _topic, encrypti
   if (encryption !== EncryptionType.GCM) readableDataPackets += 1
 })
 
+const credentials = studentCallCredentialsSchema.parse(
+  await apiJson(`/api/sessions/${sessionId}/call`, studentCookie, { method: 'POST' })
+)
+if (!credentials.encrypted) throw new Error('The API gave credentials for a shared-password call')
+
+// Only now, as the page does: asking for the credentials is what makes the API forget a MoniBot whose
+// worker died. The stream starts with the current state, so one who has already come is not missed.
+const eventStream = new AbortController()
+followSessionEvents(eventStream.signal).catch((error: unknown) => {
+  if (!eventStream.signal.aborted) logger.error('session event stream failed', { error })
+})
+
+const matrixApi = async (path: string, body?: unknown) => {
+  const response = await fetch(new URL(path, credentials.homeserverUrl), {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      authorization: `Bearer ${credentials.accessToken}`,
+      'content-type': 'application/json',
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`Matrix ${path} failed: ${response.status}`)
+  return response.json() as Promise<unknown>
+}
+const { transports } = (await matrixApi('/_matrix/client/v1/rtc/transports')) as {
+  transports: { type: string; url?: string }[]
+}
+const livekitUrl = transports.find((transport) => transport.type === 'm.livekit')?.url
+if (!livekitUrl) throw new Error('The homeserver advertises no m.livekit transport')
+
+const memberId = crypto.randomUUID()
+/** Whose media keys arrived, by LiveKit identity. */
+const keyOwners = new Set<string>()
+const call = createMatrixCall({
+  credentials,
+  memberId,
+  transport: { type: 'm.livekit', url: livekitUrl },
+  onParticipantJoined: () => {},
+  onParticipantLeft: () => {},
+  onMediaKey: (mediaKey) => {
+    keyOwners.add(mediaKey.participantIdentity)
+    applyKey(mediaKey)
+  },
+  onFailed: (error) => logger.error('the student lost the Matrix side of the call', { error }),
+})
+const applyKey = applyMediaKeys(room, call.livekitIdentity)
+encryptRoomData(room)
+
+await agentPresence.arrival(AGENT_ARRIVAL_TIMEOUT_MS)
+await call.start()
+const { jwt } = (await matrixApi('/_matrix/client/v1/rtc/livekit/get_token', {
+  server_name: credentials.userId.slice(credentials.userId.indexOf(':') + 1),
+  url: livekitUrl,
+  room_id: credentials.roomId,
+  slot_id: CALL_SLOT_ID,
+  member_id: memberId,
+})) as { jwt: string }
+
 const startedAt = Date.now()
-await room.connect(call.serverUrl, call.token, {
+await room.connect(livekitUrl, jwt, {
   autoSubscribe: true,
   dynacast: false,
-  e2ee: call.e2ee,
+  e2ee: perParticipantE2eeOptions(),
 })
 const source = new AudioSource(rate, 1)
 const publishOptions = new TrackPublishOptions()
@@ -243,7 +243,7 @@ await room.localParticipant?.publishTrack(
   LocalAudioTrack.createAudioTrack('microphone', source),
   publishOptions
 )
-await call.announce()
+await call.join()
 
 const responses = () => events.filter((event) => event.agentResponse)
 const agentPresent = () =>
@@ -314,8 +314,8 @@ await listenUntil(
 await listenUntil(() => false, HEARD_BEFORE_LEAVING_MS)
 const answerPlayingAtLeave = events.at(-1)?.state === 'speaking'
 const leftAt = Date.now()
-await call.leave()
 await room.disconnect()
+await call.stop()
 while (responses().length === responsesBeforeLeaving && Date.now() - leftAt < 30_000)
   await new Promise((resolve) => setTimeout(resolve, 50))
 const stoppedAfterMs = Date.now() - leftAt
@@ -359,6 +359,10 @@ const joined = participants.filter((item) => item.sessionId === sessionId)
 
 const checks = [
   { name: 'agent was present in the room', ok: agentSeenAt !== undefined },
+  {
+    name: 'each participant has their own media key',
+    ok: keyOwners.has(call.livekitIdentity) && keyOwners.size === 2,
+  },
   {
     name: session.avatarEnabled
       ? 'avatar condition: the agent published its face as video'
