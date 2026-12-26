@@ -9,7 +9,6 @@ const base = {
   userId: '@aluno-0123456789abcdef0123:localhost',
   deviceId: 'DEVICE',
   homeserverUrl: 'http://127.0.0.1:8008',
-  callPassword: 'segredo-da-chamada',
 }
 
 const params = (url: string) => {
@@ -24,15 +23,12 @@ describe('elementCallWidgetUrl', () => {
     expect(params(url.href).get('widgetId')).toBe('monibot-call-DEVICE')
   })
 
-  test('keeps every parameter, the call password included, in the fragment (never sent to a server)', () => {
-    const url = new URL(elementCallWidgetUrl(base))
-    expect(url.search).toBe('')
-    expect(params(url.href).get('password')).toBe('segredo-da-chamada')
+  test('keeps every parameter in the fragment (never sent to a server)', () => {
+    expect(new URL(elementCallWidgetUrl(base)).search).toBe('')
   })
 
-  test('without a password sends none, or Element Call would take the call for a shared-key one', () => {
-    const url = elementCallWidgetUrl({ ...base, callPassword: undefined })
-    expect(params(url).has('password')).toBe(false)
+  test('has no password, or Element Call would take the call for a shared-key one', () => {
+    expect(params(elementCallWidgetUrl(base)).has('password')).toBe(false)
   })
 
   test('accepts a base URL with or without a trailing slash', () => {

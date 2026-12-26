@@ -3,7 +3,6 @@ import type { MatrixCallCredentials } from '@monibot/types'
 import { env } from '../env'
 import {
   newSessionDeviceId,
-  sessionDeviceId,
   sessionDeviceName,
   studentMatrixLocalpart,
   studentMatrixUserId,
@@ -42,24 +41,6 @@ async function addStudentToRoom(roomId: string, participant: CallParticipant) {
   return { localpart, userId }
 }
 
-/**
- * Puts the user in the call room (`addStudentToRoom`) and logs them in on the session's fixed device
- * (`sessionDeviceId`), so every page load joins as the same LiveKit identity. Ending the session
- * deletes the device, revoking every token issued on it.
- */
-export async function loginStudentToCallRoom(
-  sessionId: string,
-  roomId: string,
-  participant: CallParticipant
-): Promise<StudentLogin> {
-  const { localpart, userId } = await addStudentToRoom(roomId, participant)
-  const { deviceId, accessToken } = await loginAppserviceUser(localpart, {
-    id: sessionDeviceId(sessionId),
-    name: sessionDeviceName(sessionId),
-  })
-  return { userId, deviceId, accessToken }
-}
-
 interface OverlappingLogins {
   running: number
   deviceIds: Set<string>
@@ -69,8 +50,8 @@ interface OverlappingLogins {
 const overlapping = new Map<string, OverlappingLogins>()
 
 /**
- * The same for an encrypted call, on a new device: a page keeps its encryption keys in memory, so no
- * other page load can take its device over. The student's earlier devices in the session are removed,
+ * Puts the user in the call room and logs them in on a new device: a page keeps its encryption keys
+ * in memory, so no other page load can take its device over. The student's earlier devices in the session are removed,
  * or every message would still be encrypted for them. Logins in progress at the same time keep each
  * other's device: neither page is an earlier one.
  */

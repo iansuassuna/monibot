@@ -1,10 +1,15 @@
 import { ApiError } from '@/lib/rpc'
 
+/** For a session whose call the current version cannot open. */
+export const SESSION_OUTDATED_MESSAGE =
+  'Esta sessão é de uma versão anterior do MoniBot e não pode mais ser aberta. Peça uma nova ao pesquisador.'
+
 const MESSAGES: Record<string, string> = {
   UNAUTHORIZED: 'Sua sessão expirou. Entre novamente.',
   FORBIDDEN: 'Você não tem permissão para esta ação.',
   NOT_FOUND: 'Não encontrado.',
   CONFLICT: 'Esta ação já foi realizada.',
+  SESSION_OUTDATED: SESSION_OUTDATED_MESSAGE,
   UPSTREAM_UNAVAILABLE: 'Um serviço do MoniBot está indisponível no momento. Tente novamente.',
   VALIDATION_ERROR: 'Verifique os dados informados.',
 }

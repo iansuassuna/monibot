@@ -25,6 +25,8 @@ import {
   agentMembershipId,
   callAccountUserId,
   MEMBERSHIP_STICKY_MS,
+  sessionDeviceId,
+  sessionDeviceName,
 } from '../src/lib/matrix-rtc'
 
 const logger = createLogger('ApiE2E')
@@ -610,6 +612,39 @@ await check('export returns CSV evaluations and JSON interactions', async () => 
   return json.status
 })
 
+/** Makes a session one from before the encrypted call rooms, whose participants shared a password. */
+const makeOutdated = (sessionId: string) =>
+  db
+    .update(tutoringSessions)
+    .set({ callRoomEncrypted: false })
+    .where(eq(tutoringSessions.id, sessionId))
+
+await check(
+  'an open session from before the encrypted calls takes no entry, only exports',
+  async () => {
+    await makeOutdated(ragSessionId)
+    const entry = await call(`/api/sessions/${ragSessionId}/call`, {
+      cookie: student,
+      method: 'POST',
+    })
+    assert(entry.status === 409, `status ${entry.status}`)
+    expectEnvelopeError(entry.json, 'SESSION_OUTDATED')
+    const open = await call('/api/sessions/open', { cookie: student })
+    assert(open.status === 200 && !open.text.includes(ragSessionId), 'listed as joinable')
+    const all = await call('/api/sessions', { cookie: researcher })
+    assert(all.text.includes(ragSessionId), 'the researcher lost sight of it')
+    for (const dataset of ['evaluations', 'interactions']) {
+      const { json } = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+        cookie: researcher,
+      })
+      const rows = dataOf<Record<string, unknown>[]>(json)
+      const row = rows.find(({ sessionId }) => sessionId === ragSessionId)
+      assert(row?.callRoomEncrypted === false, `${dataset}: not exported as unencrypted`)
+    }
+    return entry.status
+  }
+)
+
 await check('matrix webhook rejects a wrong token (401)', async () => {
   const { status, json } = await call('/api/sessions/matrix-webhook', {
     headers: { authorization: 'Bearer wrong' },
@@ -789,7 +824,7 @@ await check(
       cookie: researcher,
       body: { title: 'E2E eventos' },
     })
-    const session = dataOf<{ id: string; matrixRoomId: string }>(created.json)
+    const session = dataOf<{ id: string }>(created.json)
     const report = async (path: string, body: object) => {
       const { status, text } = await call(`/api/sessions/${session.id}/${path}`, {
         headers: { 'x-agent-secret': agentSecret },
@@ -801,6 +836,12 @@ await check(
     const question = { state: 'thinking' as const, at, studentTranscript: 'O que é um laço?' }
 
     try {
+      // Before MoniBot reports his presence: it calls him, and nobody in LiveKit means he is gone.
+      const credentials = await call(`/api/sessions/${session.id}/call`, {
+        cookie: student,
+        method: 'POST',
+      })
+      const { userId } = dataOf<{ userId: string }>(credentials.json)
       const first = await openSessionEvents(session.id)
       await first.expectNext({
         type: 'snapshot',
@@ -817,23 +858,8 @@ await check(
       await report('agent-events', question)
       await first.expectNext({ type: 'agent-state', data: question })
 
-      const credentials = await call(`/api/sessions/${session.id}/call`, {
-        cookie: student,
-        method: 'POST',
-      })
-      const { userId } = dataOf<{ userId: string }>(credentials.json)
-      const event = memberEvent(session.matrixRoomId)
-      const joinedAt = new Date(event.origin_server_ts).toISOString()
-      await call(`/api/matrix/_matrix/app/v1/transactions/txn-${crypto.randomUUID()}`, {
-        method: 'PUT',
-        headers: { authorization: `Bearer ${matrixSecret}` },
-        // No device: a member that cannot be looked up in LiveKit counts as connected.
-        body: {
-          events: [
-            { ...event, sender: userId, content: { ...event.content, device_id: undefined } },
-          ],
-        },
-      })
+      const joinedAt = new Date().toISOString()
+      await report('student-arrival', { matrixUserId: userId, joinedAt })
       await first.expectNext({ type: 'student-joined', data: { joinedAt } })
       first.disconnect()
 
@@ -895,7 +921,7 @@ await check(
       method: 'POST',
     })
     assert(credentials.status === 409, `credentials status ${credentials.status}`)
-    expectEnvelopeError(credentials.json, 'CONFLICT')
+    expectEnvelopeError(credentials.json, 'SESSION_OUTDATED')
     return credentials.status
   }
 )
@@ -998,7 +1024,6 @@ const homeserverUrl = process.env.MATRIX_HOMESERVER_URL ?? 'http://127.0.0.1:800
 const asToken = required('MATRIX_AS_TOKEN')
 let callSessionId = ''
 let callRoomId = ''
-let callKey = ''
 let issuedAccessToken = ''
 let callMember = { userId: '', deviceId: '' }
 
@@ -1011,6 +1036,22 @@ async function botRoomState(roomId: string) {
   return { status: response.status, events: Array.isArray(body) ? body : [] }
 }
 
+/** A Matrix API call of one of the appservice's accounts, as the appservice makes it. */
+async function asAccount(userId: string, path: string, method: string, body?: unknown) {
+  const url = new URL(path, homeserverUrl)
+  url.searchParams.set('user_id', userId)
+  const response = await fetch(url, {
+    method,
+    headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  assert(response.status === 200, `${method} ${url.pathname}: ${response.status}`)
+  return response.json()
+}
+
+const asBot = (path: string, method: string, body?: unknown) =>
+  asAccount(botUserId, path, method, body)
+
 async function matrixWhoamiStatus(accessToken: string) {
   const response = await fetch(new URL('/_matrix/client/v3/account/whoami', homeserverUrl), {
     headers: { authorization: `Bearer ${accessToken}` },
@@ -1018,7 +1059,7 @@ async function matrixWhoamiStatus(accessToken: string) {
   return response.status
 }
 
-await check('a session gets its own invite-only Matrix call room', async () => {
+await check('a session gets its own invite-only, encrypted Matrix call room', async () => {
   const { status, json, text } = await call('/api/sessions', {
     cookie: researcher,
     body: { title: 'E2E chamada' },
@@ -1040,6 +1081,7 @@ await check('a session gets its own invite-only Matrix call room', async () => {
   assert(events?.['org.matrix.msc3401.call.member'] === 0, 'members may publish call memberships')
   assert(events?.['m.rtc.member'] === 0, 'members may publish sticky call memberships')
   assert(content('org.matrix.msc4143.rtc.slot')?.status === 'open', 'the call slot is open')
+  assert(content('m.room.encryption')?.algorithm === 'm.megolm.v1.aes-sha2', 'encrypted room')
   return status
 })
 
@@ -1052,48 +1094,20 @@ await check('the E2EE key endpoint rejects callers without the agent secret (401
   return status
 })
 
-await check('the call key is stored sealed and only the agent reads it', async () => {
+await check('an encrypted call has no password, not even for the agent', async () => {
   const { status, json } = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
     headers: { 'x-agent-secret': agentSecret },
   })
   assert(status === 200, `status ${status}`)
-  callKey = dataOf<{ sharedKey: string | null }>(json).sharedKey ?? ''
-  assert(callKey.length >= 16, 'the session has a call key')
-  const list = await call('/api/sessions', { cookie: researcher })
-  assert(list.text.includes(callSessionId) && !list.text.includes(callKey), 'list leaks the key')
+  assert(dataOf<{ sharedKey: string | null }>(json).sharedKey === null, 'the agent gets a password')
   const [row] = await db
     .select({ sealed: tutoringSessions.e2eeKeyCiphertext })
     .from(tutoringSessions)
     .where(eq(tutoringSessions.id, callSessionId))
-  assert(row?.sealed && !row.sealed.includes(callKey), 'key must be stored sealed, not in clear')
-  return status
-})
-
-await check('a student gets a working Matrix login for the call room, never cached', async () => {
-  const { status, json, response } = await call(`/api/sessions/${callSessionId}/call`, {
-    cookie: student,
-    method: 'POST',
-  })
-  assert(status === 200, `status ${status}`)
-  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
-  const credentials = dataOf<{
-    userId: string
-    accessToken: string
-    deviceId: string
-    roomId: string
-    callPassword: string
-  }>(json)
-  assert(credentials.userId.startsWith('@aluno-'), `student namespace, got ${credentials.userId}`)
-  assert(credentials.roomId === callRoomId, 'the session call room')
-  assert(credentials.callPassword === callKey, 'student and agent share the call key')
-  assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
-  const joinedResponse = await fetch(new URL('/_matrix/client/v3/joined_rooms', homeserverUrl), {
-    headers: { authorization: `Bearer ${credentials.accessToken}` },
-  })
-  const joined = ((await joinedResponse.json()) as { joined_rooms?: string[] }).joined_rooms ?? []
-  assert(joined.includes(callRoomId), 'the student is in the call room')
-  issuedAccessToken = credentials.accessToken
-  callMember = { userId: credentials.userId, deviceId: credentials.deviceId }
+  assert(row && row.sealed === null, 'a password was stored')
+  const list = await call('/api/sessions', { cookie: researcher })
+  const listed = dataOf<{ id: string; e2eeEnabled: boolean }[]>(list.json)
+  assert(listed.find(({ id }) => id === callSessionId)?.e2eeEnabled, 'listed as not encrypted')
   return status
 })
 
@@ -1104,22 +1118,43 @@ await check('entering the call requires a signed-in user (401)', async () => {
   return status
 })
 
-await check(
-  'entering the call again logs in on the same device and keeps the first login',
-  async () => {
-    const { status, json } = await call(`/api/sessions/${callSessionId}/call`, {
-      cookie: student,
-      method: 'POST',
-    })
-    assert(status === 200, `status ${status}`)
-    const credentials = dataOf<{ userId: string; deviceId: string; accessToken: string }>(json)
-    assert(credentials.userId === callMember.userId, 'same Matrix account')
-    assert(credentials.deviceId === callMember.deviceId, 'same device')
-    assert((await matrixWhoamiStatus(credentials.accessToken)) === 200, 'the login works')
-    assert((await matrixWhoamiStatus(issuedAccessToken)) === 200, 'the first login still works')
-    return status
-  }
-)
+/**
+ * A student's page still in the call of a session from before the encrypted calls: a login on the
+ * session's one device, which `POST /sessions/:id/call` no longer gives.
+ */
+await check('a page left open in an older call keeps its login', async () => {
+  await makeOutdated(callSessionId)
+  const entry = await call(`/api/sessions/${audioOnlySessionId}/call`, {
+    cookie: student,
+    method: 'POST',
+  })
+  const { userId } = dataOf<{ userId: string }>(entry.json)
+  const room = `/_matrix/client/v3/rooms/${encodeURIComponent(callRoomId)}`
+  await asAccount(botUserId, `${room}/invite`, 'POST', { user_id: userId })
+  await asAccount(userId, `${room}/join`, 'POST', {})
+  const login = await fetch(new URL('/_matrix/client/v3/login', homeserverUrl), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      type: 'm.login.application_service',
+      identifier: { type: 'm.id.user', user: userId },
+      device_id: sessionDeviceId(callSessionId),
+      initial_device_display_name: sessionDeviceName(callSessionId),
+    }),
+  })
+  assert(login.status === 200, `login ${login.status}`)
+  const issued = (await login.json()) as { access_token: string; device_id: string }
+  issuedAccessToken = issued.access_token
+  callMember = { userId, deviceId: issued.device_id }
+
+  const refused = await call(`/api/sessions/${callSessionId}/call`, {
+    cookie: student,
+    method: 'POST',
+  })
+  assert(refused.status === 409, `a new entry: ${refused.status}`)
+  assert((await matrixWhoamiStatus(issuedAccessToken)) === 200, 'the refusal revoked the login')
+  return login.status
+})
 
 interface Participant {
   sessionId: string
@@ -1222,28 +1257,11 @@ await check('only members of the call room get a LiveKit token', async () => {
   const member = await homeserverCallToken(callRoomId, url)
   assert(member.status === 200, `member: status ${member.status}`)
 
-  const { json } = await call(`/api/sessions/${audioOnlySessionId}`, {
-    headers: { 'x-agent-secret': agentSecret },
-  })
-  const otherRoomId = dataOf<{ matrixRoomId: string }>(json).matrixRoomId
-  assert(otherRoomId && otherRoomId !== callRoomId, 'another session with its own room')
-  const outsider = await homeserverCallToken(otherRoomId, url)
+  assert(matrixRoomId !== callRoomId, 'another session with its own room')
+  const outsider = await homeserverCallToken(matrixRoomId, url)
   assert(outsider.status === 403, `outsider: status ${outsider.status}`)
   return outsider.status
 })
-
-/** The bot's own Matrix API call, as the appservice makes it. */
-async function asBot(path: string, method: string, body?: unknown) {
-  const url = new URL(path, homeserverUrl)
-  url.searchParams.set('user_id', botUserId)
-  const response = await fetch(url, {
-    method,
-    headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  assert(response.status === 200, `${method} ${url.pathname}: ${response.status}`)
-  return response.json()
-}
 
 const livekitUrl = required('LIVEKIT_URL')
 const dispatchClient = new AgentDispatchClient(
@@ -1555,14 +1573,10 @@ await check('the worker leaving after the room closed is not an error', async ()
 })
 
 await check(
-  'ending the session revokes the issued Matrix login, erases the key and refuses new logins',
+  'ending the session revokes the issued Matrix login and refuses new logins',
   async () => {
     const whoami = await matrixWhoamiStatus(issuedAccessToken)
     assert(whoami === 401, `the issued token still works (whoami ${whoami})`)
-    const key = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
-      headers: { 'x-agent-secret': agentSecret },
-    })
-    assert(dataOf<{ sharedKey: string | null }>(key.json).sharedKey === null, 'key must be erased')
     const { status } = await call(`/api/sessions/${callSessionId}/call`, {
       cookie: student,
       method: 'POST',
@@ -1628,16 +1642,10 @@ await check('each session has one working login of the shared call account', asy
   const { errcode } = (await register.json()) as { errcode?: string }
   assert(register.status === 200 || errcode === 'M_USER_IN_USE', `register: ${errcode}`)
 
-  // Marked here because new sessions are not encrypted yet.
   const ids: string[] = []
   for (const title of ['E2E login A', 'E2E login B']) {
     const { json } = await call('/api/sessions', { cookie: researcher, body: { title } })
-    const { id } = dataOf<{ id: string }>(json)
-    await db
-      .update(tutoringSessions)
-      .set({ callRoomEncrypted: true })
-      .where(eq(tutoringSessions.id, id))
-    ids.push(id)
+    ids.push(dataOf<{ id: string }>(json).id)
   }
   const [first = '', second = ''] = ids
   try {
@@ -1678,11 +1686,12 @@ const encryptedCall = { id: '', matrixRoomId: '' }
 let encryptedStudent = { userId: '', deviceId: '', accessToken: '' }
 
 const enterCall = async (cookie: string) => {
-  const { status, json, text } = await call(`/api/sessions/${encryptedCall.id}/call`, {
+  const { status, json, text, response } = await call(`/api/sessions/${encryptedCall.id}/call`, {
     cookie,
     method: 'POST',
   })
   assert(status === 200, `entering: ${status} ${text}`)
+  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
   return dataOf<typeof encryptedStudent & { encrypted: boolean }>(json)
 }
 const callAgentAgain = (sessionId: string, cookie?: string) =>
@@ -1699,33 +1708,16 @@ await check('MoniBot is called once however many students enter an encrypted cal
     body: { title: 'E2E chamada criptografada' },
   })
   Object.assign(encryptedCall, dataOf<{ id: string; matrixRoomId: string }>(json))
-  const [created] = await db
-    .select({ encrypted: tutoringSessions.callRoomEncrypted })
-    .from(tutoringSessions)
-    .where(eq(tutoringSessions.id, encryptedCall.id))
-  if (!created?.encrypted) {
-    // Marked here because new sessions are not encrypted yet; the call account must be in the room.
-    await db
-      .update(tutoringSessions)
-      .set({ callRoomEncrypted: true })
-      .where(eq(tutoringSessions.id, encryptedCall.id))
-    const account = callAccountUserId(botUserId)
-    const room = `/_matrix/client/v3/rooms/${encodeURIComponent(encryptedCall.matrixRoomId)}`
-    await asBot(`${room}/invite`, 'POST', { user_id: account })
-    const join = new URL(`${room}/join`, homeserverUrl)
-    join.searchParams.set('user_id', account)
-    const joined = await fetch(join, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${asToken}` },
-      body: '{}',
-    })
-    assert(joined.status === 200, `the call account joining: ${joined.status}`)
-  }
-
   const entries = await Promise.all([enterCall(student), enterCall(student), enterCall(researcher)])
   for (const entry of entries) {
     assert(entry.encrypted, 'the page must start encryption')
-    assert(!('callPassword' in entry), 'an encrypted call has no password')
+    assert(!/password/i.test(JSON.stringify(entry)), 'an encrypted call has no password')
+    assert(entry.userId.startsWith('@aluno-'), `student namespace, got ${entry.userId}`)
+    const joined = await fetch(new URL('/_matrix/client/v3/joined_rooms', homeserverUrl), {
+      headers: { authorization: `Bearer ${entry.accessToken}` },
+    })
+    const { joined_rooms: rooms } = (await joined.json()) as { joined_rooms: string[] }
+    assert(rooms.includes(encryptedCall.matrixRoomId), 'the student is not in the call room')
     assert((await matrixWhoamiStatus(entry.accessToken)) === 200, 'two starts revoked each other')
   }
   assert(new Set(entries.map(({ deviceId }) => deviceId)).size === 3, 'two starts share a device')

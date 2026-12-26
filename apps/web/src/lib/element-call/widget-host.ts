@@ -6,8 +6,7 @@ import { elementCallWidgetUrl } from './widget-url'
 
 const logger = createLogger('ElementCallHost')
 
-type CallCredentials = Omit<MatrixCallCredentials, 'callPassword'> &
-  Partial<Pick<MatrixCallCredentials, 'callPassword'>>
+type CallCredentials = Omit<MatrixCallCredentials, 'callPassword'>
 
 export interface ElementCallHostHandlers {
   /** The student is in the call, no longer in its lobby. */
@@ -108,7 +107,6 @@ export async function startElementCallHost(
     userId: credentials.userId,
     deviceId: credentials.deviceId,
     homeserverUrl: credentials.homeserverUrl,
-    callPassword: credentials.callPassword,
   })
   const widget = new Widget({
     id: widgetId,

@@ -27,7 +27,7 @@ export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => (
   startedAt: row.startedAt?.toISOString() ?? null,
   endedAt: row.endedAt?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),
-  e2eeEnabled: row.e2eeKeyCiphertext !== null,
+  e2eeEnabled: row.callRoomEncrypted || row.e2eeKeyCiphertext !== null,
   callClient: row.callClient,
 })
 
@@ -45,7 +45,10 @@ export function hasAdoptedCallRoom(row: TutoringSessionRow): boolean {
 /** Element Call's shared-key password for a call room the API creates (128 bits). */
 const newCallPassword = () => randomBytes(16).toString('base64url')
 
-/** Stores a new session for a call room that already exists, with a new call key. */
+/**
+ * Stores a new session for a call room that already exists. Only a room that is not encrypted gets a
+ * call password: in the others each participant makes their own key, which never comes here.
+ */
 export async function insertSession(
   input: CreateTutoringSession,
   room: { matrixRoomId: string; callRoomEncrypted: boolean }
@@ -58,7 +61,9 @@ export async function insertSession(
       llmModel: input.llmModel ?? defaultLlmModel,
       livekitRoomName: `${PLACEHOLDER_ROOM_PREFIX}${crypto.randomUUID()}`,
       callClient: 'element_call',
-      e2eeKeyCiphertext: await sealSecret(newCallPassword(), env.AGENT_SECRET),
+      e2eeKeyCiphertext: room.callRoomEncrypted
+        ? null
+        : await sealSecret(newCallPassword(), env.AGENT_SECRET),
     })
     .returning()
   if (!row) throw new Error('Insert into tutoring_sessions returned no row')
@@ -81,14 +86,12 @@ const toStudentSession = ({
   callClient,
 }: TutoringSessionRow): StudentSession => ({ id, title, status, callClient })
 
-/** Sessions a student can join. Those from before every one had an Element Call call cannot be. */
+/** Sessions a student can join. Those from before the encrypted call rooms cannot be. */
 export async function listOpenSessions(): Promise<StudentSession[]> {
   const rows = await getDb()
     .select()
     .from(tutoringSessions)
-    .where(
-      and(ne(tutoringSessions.status, 'ended'), eq(tutoringSessions.callClient, 'element_call'))
-    )
+    .where(and(ne(tutoringSessions.status, 'ended'), eq(tutoringSessions.callRoomEncrypted, true)))
     .orderBy(desc(tutoringSessions.createdAt))
   return rows.map(toStudentSession)
 }
