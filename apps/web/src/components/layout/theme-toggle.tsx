@@ -1,29 +1,28 @@
 'use client'
 
-import { useEffect } from 'react'
+import { type LucideIcon, Monitor, Moon, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { type ThemePreference, useThemeStore } from '@/stores/theme-store'
 
-const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
-  { value: 'system', label: 'Sistema' },
-  { value: 'light', label: 'Claro' },
-  { value: 'dark', label: 'Escuro' },
+export const THEME_OPTIONS: ReadonlyArray<{
+  value: ThemePreference
+  label: string
+  icon: LucideIcon
+}> = [
+  { value: 'system', label: 'Sistema', icon: Monitor },
+  { value: 'light', label: 'Claro', icon: Sun },
+  { value: 'dark', label: 'Escuro', icon: Moon },
 ]
 
 export interface ThemeToggleProps {
   className?: string
 }
 
-/** Compact 3-way segmented theme pill (`Sistema` / `Claro` / `Escuro`). */
+/** Compact 3-way segmented theme pill (`Sistema` / `Claro` / `Escuro`), icon-only on phones. */
 export function ThemeToggle({ className }: ThemeToggleProps) {
   const preference = useThemeStore((s) => s.preference)
   const hydrated = useThemeStore((s) => s.hydrated)
   const setPreference = useThemeStore((s) => s.setPreference)
-  const initThemeSync = useThemeStore((s) => s.initThemeSync)
-
-  useEffect(() => {
-    return initThemeSync()
-  }, [initThemeSync])
 
   return (
     <fieldset
@@ -36,6 +35,7 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
     >
       {THEME_OPTIONS.map((option) => {
         const active = hydrated && preference === option.value
+        const Icon = option.icon
         return (
           <button
             key={option.value}
@@ -50,7 +50,8 @@ export function ThemeToggle({ className }: ThemeToggleProps) {
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            {option.label}
+            <Icon aria-hidden="true" className="size-4 sm:hidden" />
+            <span className="sr-only sm:not-sr-only">{option.label}</span>
           </button>
         )
       })}
