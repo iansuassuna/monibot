@@ -1,6 +1,7 @@
 import { createMoniBotAuthClient } from '@monibot/auth/client'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { cache } from 'react'
 
 const serverAuthClient = createMoniBotAuthClient(
   process.env.API_INTERNAL_URL ?? 'http://localhost:3001'
@@ -15,8 +16,10 @@ const CLIENT_IP_HEADER = 'x-real-ip'
 /**
  * Reads the Better Auth session in a Server Component by forwarding the request cookies to
  * apps/api. The cookie cache is bypassed so a role change takes effect immediately.
+ *
+ * Memoized per render: Next renders the root `not-found.tsx`, and its header, along with every page.
  */
-export async function getServerSession() {
+export const getServerSession = cache(async () => {
   const incoming = await headers()
   const cookie = incoming.get('cookie') ?? ''
   if (!cookie) return null
@@ -26,7 +29,7 @@ export async function getServerSession() {
     fetchOptions: { headers: { cookie, ...(clientIp && { [CLIENT_IP_HEADER]: clientIp }) } },
   })
   return data
-}
+})
 
 export async function requireServerSession(returnTo: string) {
   const session = await getServerSession()

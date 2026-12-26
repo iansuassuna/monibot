@@ -1,22 +1,13 @@
 'use client'
 
 import { LogOut } from 'lucide-react'
-import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
-import { authClient } from '@/lib/auth-client'
+import { useSignOut } from '@/hooks/use-sign-out'
 
 export function SignOutButton() {
-  const router = useRouter()
+  const signOut = useSignOut()
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={async () => {
-        await authClient.signOut()
-        router.replace('/sign-in')
-        router.refresh()
-      }}
-    >
+    <Button variant="ghost" size="sm" onClick={signOut}>
       <LogOut aria-hidden />
       Sair
     </Button>

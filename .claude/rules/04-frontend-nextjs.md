@@ -11,12 +11,15 @@ paths:
 ```
 apps/web/src/
 ├── app/
-│   ├── (auth)/                     # sign-in / sign-up
+│   ├── (site)/                     # pages with the site header: home, (auth)/, evaluation/
+│   │   ├── (auth)/                 # sign-in / sign-up
+│   │   └── evaluation/[sessionId]/ # SUS / TAM questionnaire
+│   ├── dashboard/                  # researcher shell: sidebar, no site header
 │   ├── dashboard/knowledge/        # knowledge studio + RAG playground
 │   ├── dashboard/sessions/         # session management
 │   ├── dashboard/analytics/        # scientific telemetry dashboard
-│   ├── room/[sessionId]/           # live tutoring room (Element Call widget)
-│   └── evaluation/[sessionId]/     # SUS / TAM questionnaire
+│   ├── room/[sessionId]/           # live tutoring room (Element Call widget), renders the site header itself
+│   └── not-found.tsx               # 404, with the site header
 ├── components/
 │   ├── ui/                         # shadcn/ui primitives (generated, edit sparingly)
 │   └── <feature>/                  # feature components

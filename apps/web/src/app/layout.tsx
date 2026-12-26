@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import type { ReactNode } from 'react'
-import { SiteHeader } from '@/components/layout/site-header'
+import { ThemeSync } from '@/components/layout/theme-sync'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { QueryProvider } from '@/providers/query-provider'
@@ -39,7 +39,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-dvh">
         <QueryProvider>
           <TooltipProvider>
-            <SiteHeader />
+            <ThemeSync />
             {children}
             <Toaster />
           </TooltipProvider>
