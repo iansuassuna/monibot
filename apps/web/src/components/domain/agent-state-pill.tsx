@@ -51,8 +51,17 @@ const AGENT_STATE_VISUALS = {
   { icon: LucideIcon; activity: AgentActivityKind; pillClassName: string }
 >
 
+const JOINING_LABEL = 'Entrando…'
+const JOINING_VISUAL: AgentStateVisual = {
+  label: JOINING_LABEL,
+  icon: PauseCircle,
+  activity: 'spinner',
+  pillClassName: 'bg-agent-listening text-agent-listening-fg border-agent-listening-fg/25',
+}
+
 /** Resolves the semantic tokens, icon, and calm motion indicator for any canonical `AgentState`. */
-export function getAgentStateVisual(state: AgentState): AgentStateVisual {
+export function getAgentStateVisual(state: AgentState, joining = false): AgentStateVisual {
+  if (joining) return JOINING_VISUAL
   const config = AGENT_STATE_VISUALS[state]
   return {
     label: AGENT_STATE_LABELS[state],
@@ -63,13 +72,18 @@ export function getAgentStateVisual(state: AgentState): AgentStateVisual {
 }
 
 /** Formats the visible pt-BR label for `AgentStatePill`, optionally prefixed with `MoniBot: `. */
-export function formatAgentStateText(state: AgentState, showPrefix = false): string {
-  const label = AGENT_STATE_LABELS[state]
+export function formatAgentStateText(
+  state: AgentState,
+  showPrefix = false,
+  joining = false
+): string {
+  const label = joining ? JOINING_LABEL : AGENT_STATE_LABELS[state]
   return showPrefix ? `MoniBot: ${label}` : label
 }
 
 export interface AgentStatePillProps {
   state: AgentState
+  joining?: boolean
   size?: 'sm' | 'md'
   showPrefix?: boolean
   className?: string
@@ -131,11 +145,12 @@ function CalmWaveform({ size }: { size: 'sm' | 'md' }) {
  */
 export function AgentStatePill({
   state,
+  joining = false,
   size = 'md',
   showPrefix = false,
   className,
 }: AgentStatePillProps) {
-  const visual = getAgentStateVisual(state)
+  const visual = getAgentStateVisual(state, joining)
   const Icon = visual.icon
 
   return (
@@ -144,7 +159,7 @@ export function AgentStatePill({
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      data-agent-state={state}
+      data-agent-state={joining ? 'joining' : state}
       className={cn(
         'rounded-full font-medium transition-colors',
         size === 'sm' ? 'gap-1.5 px-2.5 py-1 text-xs' : 'gap-2 px-3.5 py-1.5 text-[12.5px]',
@@ -152,8 +167,13 @@ export function AgentStatePill({
         className
       )}
     >
-      <Icon className={cn('shrink-0', size === 'sm' ? 'size-3' : 'size-3.5')} aria-hidden="true" />
-      <span>{formatAgentStateText(state, showPrefix)}</span>
+      {!joining && (
+        <Icon
+          className={cn('shrink-0', size === 'sm' ? 'size-3' : 'size-3.5')}
+          aria-hidden="true"
+        />
+      )}
+      <span>{formatAgentStateText(state, showPrefix, joining)}</span>
       {visual.activity === 'waveform' && <CalmWaveform size={size} />}
       {visual.activity === 'spinner' && (
         <Spinner

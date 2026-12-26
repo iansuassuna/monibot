@@ -23,7 +23,8 @@ export interface ElementCallTransportLike {
   send: (action: string, data: Record<string, unknown>) => Promise<unknown>
 }
 
-export const ELEMENT_CALL_CLIENT_THEME_ACTION = 'org.matrix.msc2873.client_theme'
+/** Matches `WidgetApiToWidgetAction.ThemeChange` (`'theme_change'`) in `matrix-widget-api`. */
+export const ELEMENT_CALL_CLIENT_THEME_ACTION = 'theme_change'
 export const ELEMENT_CALL_JOIN_ACTION = 'io.element.join'
 export const ELEMENT_CALL_DEVICE_MUTE_ACTION = 'io.element.device_mute'
 

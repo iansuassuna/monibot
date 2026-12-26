@@ -55,7 +55,6 @@ export function normalizePreferredAudioDeviceLabel(label?: string | null): strin
 
 export interface ReadyBridgeApiLike {
   readonly transport: {
-    readonly ready: boolean
     send: (action: WidgetApiAction, data: Record<string, unknown>) => Promise<unknown>
   }
   once: (event: 'ready', listener: () => void) => unknown
@@ -63,8 +62,12 @@ export interface ReadyBridgeApiLike {
 
 /**
  * Wires live theme switching and `preload=true` microphone joining onto a `ClientWidgetApi`-like
- * bridge. Calls made before the widget transport announces `ready` queue the latest theme and
- * flush it once the handshake finishes, avoiding `Not ready or unknown widget ID` errors.
+ * bridge.
+ *
+ * `ClientWidgetApi` starts its `PostmessageTransport` in the constructor (setting `transport.ready`
+ * before `iframe.src` even loads), so readiness is signified exclusively by the `'ready'` event
+ * emitted after `content_loaded` and capability negotiation. Theme updates requested earlier are
+ * queued and flushed once `'ready'` fires, along with `io.element.join` when `preload=true`.
  */
 export function createWidgetBridgeController(
   api: ReadyBridgeApiLike,
@@ -72,6 +75,7 @@ export function createWidgetBridgeController(
   onError?: (context: string, error: unknown) => void
 ): { setTheme: (theme: ElementCallTheme) => void; dispose: () => void } {
   let stopped = false
+  let widgetReady = false
   let pendingTheme: ElementCallTheme | null = null
   const transport: ElementCallTransportLike = {
     send: (action, data) => api.transport.send(action as WidgetApiAction, data),
@@ -91,24 +95,21 @@ export function createWidgetBridgeController(
     })
   }
 
-  if (api.transport.ready) {
+  api.once('ready', () => {
+    if (stopped) return
+    widgetReady = true
+    if (pendingTheme !== null) {
+      const themeToApply = pendingTheme
+      pendingTheme = null
+      dispatchTheme(themeToApply)
+    }
     dispatchPreloadJoin()
-  } else {
-    api.once('ready', () => {
-      if (stopped) return
-      if (pendingTheme !== null) {
-        const themeToApply = pendingTheme
-        pendingTheme = null
-        dispatchTheme(themeToApply)
-      }
-      dispatchPreloadJoin()
-    })
-  }
+  })
 
   return {
     setTheme(theme) {
       if (stopped) return
-      if (!api.transport.ready) {
+      if (!widgetReady) {
         pendingTheme = theme
         return
       }
