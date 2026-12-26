@@ -146,7 +146,7 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
 | 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
-| 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Falta medir a latência |
+| 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Latência medida no mesmo dia, sem sinal de piora |
 | 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
 
@@ -392,7 +392,7 @@ Onda 5, depois que a chamada no Railway funcionar:
   - O início da sessão (`startedAt`) e a hora de entrada do participante vêm do worker, que lê a presença do aluno; a hora continua a ser a do evento no Synapse.
   - Se o MoniBot sai com o aluno na chamada, a página o chama de volta.
 - **O que não muda:** prompt, modelos, busca, voz e a definição de cada latência. Todas são medidas dentro do worker, depois da entrada.
-- **Latência:** não foi comparada com a de antes da troca. O worker passou a fazer também o trabalho do cliente Matrix, e no início das chamadas criptografadas apareceram bloqueios de 112 a 160 ms no event loop. Não junte turnos de antes e de depois sem separar os dois grupos.
+- **Latência:** medida depois da troca (abaixo), mas com outro LLM. O worker passou a fazer também o trabalho do cliente Matrix, e no início das chamadas criptografadas apareceram bloqueios de 112 a 160 ms no event loop. Não junte turnos de antes e de depois sem separar os dois grupos.
 - **Como separar as sessões:** a coluna `callRoomEncrypted` das exportações.
 
 **Verificação da troca (2026-12-26), local:**
@@ -434,7 +434,27 @@ Onda 5, depois que a chamada no Railway funcionar:
 - **Conferido localmente:** a suíte da API (62 de 62; as verificações do caminho antigo saíram com ele), as chaves entre participantes no LiveKit e duas chamadas no navegador, com a página e o Element Call reais e voz, transcrição e LLM simulados: entrar, perguntar, recarregar, matar o worker, fechar a aba, voltar, encerrar e ter a entrada recusada em uma sessão antiga.
 - **Com voz real, local** (transcrição, busca, síntese e o LLM `meta-llama/llama-3.1-8b-instruct`): `test:voice-e2e` com 14 de 14 nas quatro condições, com a stack iniciada pelo `bun run up` já alterado. **Falta** conferir no Railway.
 
-**Medição que falta:** a latência depois da troca, com as mesmas perguntas e a mesma máquina da 6.1.
+**Latência depois da troca (2026-12-26).** Local, no código do commit `3936506`, com as mesmas 5 perguntas gravadas, a mesma máquina e o mesmo método da 6.1, com RAG e avatar ligados. São 18 turnos completos em 4 chamadas, comparados com os 15 do `matrix_2_0` com senha.
+
+| Mediana por turno, em ms (menor a maior) | Com senha (2026-12-25) | Chave por participante |
+|---|---|---|
+| Transcrição (`sttLatencyMs`) | 1044 (1012 a 1096) | 1020 (995 a 1227) |
+| Busca (`ragLatencyMs`) | 37 (33 a 42) | 39 (31 a 80) |
+| Primeira palavra do LLM (`llmTtftMs`) | 616 (449 a 980) | 528 (395 a 947) |
+| Síntese da primeira frase (`ttsLatencyMs`) | 199 (89 a 477) | 131 (91 a 515) |
+| Total (`totalE2eLatencyMs`) | 2803 (2405 a 4973) | 2394 (2184 a 3026) |
+| Do início da resposta até ser ouvida no navegador | 131 (-31 a 186) | 92 (-32 a 158) |
+
+- **O LLM mudou entre as duas medições** (de `nvidia/nemotron-3.5-super-vl:free` para `meta-llama/llama-3.1-8b-instruct`). O total menor não pode ser atribuído à troca das chaves: o LLM novo gera o texto mais depressa, e frases de outro tamanho mudam também a síntese.
+- **O que se compara diretamente** não piorou: transcrição, busca e o caminho do áudio até o navegador, que é onde a criptografia age. As medições são de dias diferentes, não alternadas.
+- **Entrada:** do clique à saudação, 4,7 a 4,8 s nas três primeiras chamadas (antes, 3,4 s), porque o aluno agora espera o MoniBot. Da entrada na chamada à saudação, 1,6 s (antes, 2,2 s). Na quarta, feita logo depois de reiniciar o serviço de voz, 6,5 s e 3,1 s.
+- **Limites:** os mesmos da 6.1: voz sintética, e a busca não encontrou material para nenhuma pergunta.
+- **O que ficou de fora:** estavam previstas 3 chamadas. A terceira perdeu 2 das 5 perguntas, uma tentativa de repeti-la falhou na primeira pergunta, e a quarta foi feita depois de reiniciar o serviço de voz. Só com as 3 previstas (13 turnos), a mediana do total é 2370 ms.
+
+**Problemas encontrados nessa medição, em aberto:**
+
+- [ ] **O Whisper ficou sem memória na GPU e não se recuperou.** Depois de 7 minutos e 15 transcrições, o speaches passou a responder erro 500 (`CUDA failed with error out of memory`) a todas as perguntas. Ocupava 3,3 GB dos 4 GB da placa; recém-reiniciado, ocupa 1,2 GB. A verificação de saúde continuou a dizer que estava bem, e só reiniciar o contêiner resolveu. Nas 20 transcrições seguintes, não se repetiu. A causa do aumento não é conhecida. Os turnos perdidos foram para `discarded_turns`, como devem. **Resolver antes da coleta.**
+- [ ] **O pedido para repetir pode sair pela metade.** Depois do erro 500, o speaches fecha a conexão, e o worker pode tentar usá-la de novo. Em uma das perdas, o aluno ouviu só *"Pode repetir, por favor?"*.
 
 **Como desfazer:** reverter o PR da onda 3. As sessões novas voltam a usar a senha, e as já criadas com sala criptografada continuam a funcionar. Desde a limpeza (onda 5), é preciso reverter antes o PR dela.
 
@@ -639,7 +659,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; falta medir a latência) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; latência medida) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
