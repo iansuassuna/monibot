@@ -9,8 +9,8 @@ const badgeVariants = cva(
       variant: {
         default: 'border-transparent bg-primary text-primary-foreground',
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
-        success: 'border-transparent bg-success/15 text-success',
-        warning: 'border-transparent bg-warning/20 text-foreground',
+        success: 'border-transparent bg-success/15 text-success-ink',
+        warning: 'border-transparent bg-warning/20 text-warning-ink',
         destructive: 'border-transparent bg-destructive/15 text-destructive',
         outline: 'text-foreground',
       },
@@ -20,7 +20,7 @@ const badgeVariants = cva(
 )
 
 function Badge({ className, variant, ...props }: React.ComponentProps<'span'> & VariantProps<typeof badgeVariants>) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />
+  return <span data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />
 }
 
 export { Badge, badgeVariants }
