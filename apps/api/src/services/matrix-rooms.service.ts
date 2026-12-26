@@ -3,10 +3,10 @@ import { env } from '../env'
 import {
   callMembershipStateKey,
   callRoomCreation,
-  isSessionDevice,
   membersToRemove,
   roomCreatedBy,
 } from '../lib/matrix-rtc'
+import { addCallAccountToRoom, registerCallAccount } from './call-account.service'
 import {
   clearCallMembership,
   createRoom,
@@ -14,17 +14,25 @@ import {
   getRoomState,
   kickFromRoom,
   leaveRoom,
-  listDevicesOf,
+  sessionDevicesOf,
 } from './matrix-client.service'
 
 const logger = createLogger('MatrixRooms')
 
 const CLOSED_REASON = 'Monitoria encerrada'
 
-/** Creates the Matrix room a tutoring session's call happens in, owned by the bot. */
-export async function createCallRoom(name: string): Promise<string> {
-  const roomId = await createRoom(callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID }))
-  logger.info('Call room created', { roomId })
+/**
+ * Creates the Matrix room a tutoring session's call happens in, owned by the bot. An encrypted one
+ * already has MoniBot's call account in it.
+ */
+export async function createCallRoom(name: string, encrypted: boolean): Promise<string> {
+  // First, so that a homeserver without the account's registration leaves no room behind.
+  if (encrypted) await registerCallAccount()
+  const roomId = await createRoom(
+    callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID, encrypted })
+  )
+  if (encrypted) await addCallAccountToRoom(roomId)
+  logger.info('Call room created', { roomId, encrypted })
   return roomId
 }
 
@@ -65,10 +73,8 @@ export async function revokeSessionDevices(
   sessionId: string,
   roomId: string
 ): Promise<void> {
-  const devices = await listDevicesOf(userId)
-  for (const device of devices) {
-    if (!isSessionDevice(device.display_name, sessionId)) continue
-    await deleteDeviceOf(userId, device.device_id)
-    await clearCallMembership(roomId, userId, callMembershipStateKey(userId, device.device_id))
+  for (const deviceId of await sessionDevicesOf(userId, sessionId)) {
+    await deleteDeviceOf(userId, deviceId)
+    await clearCallMembership(roomId, userId, callMembershipStateKey(userId, deviceId))
   }
 }

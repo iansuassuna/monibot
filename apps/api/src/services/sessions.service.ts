@@ -48,13 +48,13 @@ const newCallPassword = () => randomBytes(16).toString('base64url')
 /** Stores a new session for a call room that already exists, with a new call key. */
 export async function insertSession(
   input: CreateTutoringSession,
-  matrixRoomId: string
+  room: { matrixRoomId: string; callRoomEncrypted: boolean }
 ): Promise<TutoringSession> {
   const [row] = await getDb()
     .insert(tutoringSessions)
     .values({
       ...input,
-      matrixRoomId,
+      ...room,
       llmModel: input.llmModel ?? defaultLlmModel,
       livekitRoomName: `${PLACEHOLDER_ROOM_PREFIX}${crypto.randomUUID()}`,
       callClient: 'element_call',
