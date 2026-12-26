@@ -3,7 +3,7 @@ import type { SessionParticipant } from '@monibot/types'
 import {
   countCallAccounts,
   describeCallAccounts,
-  latencyStdDev,
+  sampleStdDev,
   scalePercent,
 } from './analytics-summary'
 
@@ -55,14 +55,14 @@ describe('scalePercent', () => {
   })
 })
 
-describe('latencyStdDev', () => {
+describe('sampleStdDev', () => {
   const summary = { mean: 100, p50: 100, p95: 100, stdDev: 0 }
 
-  test('is unknown with a single turn, although the API sends 0', () => {
-    expect(latencyStdDev(summary, 1)).toBeNull()
+  test('is unknown with a single value, although the API sends 0', () => {
+    expect(sampleStdDev(summary, 1)).toBeNull()
   })
 
   test('keeps a real 0, as in RAG without retrieval', () => {
-    expect(latencyStdDev(summary, 2)).toBe(0)
+    expect(sampleStdDev(summary, 2)).toBe(0)
   })
 })

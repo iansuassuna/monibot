@@ -125,6 +125,8 @@ export class TutorAgent extends voice.Agent {
           score: chunk.score,
           excerpt: chunk.content.slice(0, EXCERPT_CHARS),
           isCode: chunk.metadata.isCode ?? false,
+          category: chunk.documentCategory,
+          page: chunk.metadata.page,
         }))
       )
       // turnCtx already holds the student message; a system message after it makes Llama emit a

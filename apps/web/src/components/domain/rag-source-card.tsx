@@ -56,7 +56,8 @@ export function formatSimilarityScore(score: number, precision: 2 | 3 = 2): stri
 export interface RagSourceCardProps {
   index?: number
   documentTitle: string
-  section?: string
+  /** Second line, below the title: where in the material the excerpt is, or its type. */
+  detail?: string
   score: number
   excerpt: string
   isCode?: boolean
@@ -74,7 +75,7 @@ export interface RagSourceCardProps {
 export function RagSourceCard({
   index,
   documentTitle,
-  section,
+  detail,
   score,
   excerpt,
   isCode = false,
@@ -151,8 +152,8 @@ export function RagSourceCard({
             >
               {documentTitle}
             </h3>
-            {section && (
-              <p className="mt-0.5 break-words text-[11.5px] text-muted-foreground">{section}</p>
+            {detail && (
+              <p className="mt-0.5 break-words text-[11.5px] text-muted-foreground">{detail}</p>
             )}
           </div>
         </div>

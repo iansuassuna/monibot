@@ -114,6 +114,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
             totalE2eLatencyMs: latency.totalE2eLatencyMs,
           }
         : null,
+      evaluationCount: evaluations?.evaluationCount ?? 0,
       susScore: scored(evaluations?.susScore),
       tamPerceivedUsefulness: scored(evaluations?.tamPerceivedUsefulness),
       tamPerceivedEaseOfUse: scored(evaluations?.tamPerceivedEaseOfUse),

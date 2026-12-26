@@ -12,6 +12,7 @@ export interface SimilarChunk {
   chunkId: string
   documentId: string
   documentTitle: string
+  documentCategory: typeof knowledgeDocuments.$inferSelect.category
   content: string
   metadata: typeof knowledgeChunks.$inferSelect.metadata
   score: number
@@ -33,6 +34,7 @@ export async function searchSimilarChunks(
       chunkId: knowledgeChunks.id,
       documentId: knowledgeChunks.documentId,
       documentTitle: knowledgeDocuments.title,
+      documentCategory: knowledgeDocuments.category,
       content: knowledgeChunks.content,
       metadata: knowledgeChunks.metadata,
       score: similarity,

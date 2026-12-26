@@ -20,6 +20,7 @@ import {
   getStudentSession,
   listOpenSessions,
   listSessions,
+  listTurnCounts,
   recordInferenceConfig,
 } from '../services/sessions.service'
 
@@ -34,6 +35,7 @@ export const sessionsRoutes = new Hono()
   .get('/participants', requireResearcher, async (c) =>
     c.json(success(await listParticipants()), 200)
   )
+  .get('/turn-counts', requireResearcher, async (c) => c.json(success(await listTurnCounts()), 200))
   .get('/:id', requireAgentSecret, validate('param', idParamsSchema), async (c) =>
     c.json(success(await getSession(c.req.valid('param').id)), 200)
   )

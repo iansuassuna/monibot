@@ -29,6 +29,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { evaluationExportHref } from '@/hooks/queries/evaluations'
+import { EXPORT_FILES } from '@/lib/export-files'
 
 async function copyRoomId(roomId: string) {
   try {
@@ -63,6 +65,29 @@ export function SessionActions({ session, ending, onEnd }: SessionActionsProps) 
           </Link>
         </Button>
       )}
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="text-muted-foreground"
+            aria-label={`Exportar: ${title}`}
+          >
+            Exportar
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto">
+          {EXPORT_FILES.map(({ label, dataset, format }) => (
+            <DropdownMenuItem key={label} asChild>
+              <a href={evaluationExportHref({ dataset, format, sessionId: session.id })} download>
+                {label}
+              </a>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

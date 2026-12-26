@@ -69,7 +69,7 @@ function Sources({ chunks }: { chunks: RetrievedChunk[] }) {
             key={chunk.chunkId}
             index={index + 1}
             documentTitle={chunk.documentTitle}
-            section={chunk.metadata.section}
+            detail={chunk.metadata.section}
             score={chunk.score}
             excerpt={chunk.content}
             isCode={chunk.metadata.isCode}

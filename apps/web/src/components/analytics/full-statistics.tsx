@@ -11,11 +11,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { METRIC_LABELS } from '@/lib/labels'
-import { latencyStdDev } from './analytics-summary'
+import { sampleStdDev } from './analytics-summary'
 import { ConditionName } from './condition-name'
 import { type ConditionCell, formatMs, formatScore } from './conditions'
 
-const COLUMNS = ['Média', 'p50', 'p95', 'DP'] as const
+const COLUMNS = ['n', 'Média', 'p50', 'p95', 'DP'] as const
 
 /** Every number behind the charts, as text: some bar colors are too faint to rely on alone. */
 export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
@@ -33,8 +33,8 @@ export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
         </h2>
         <CollapsibleContent>
           <p className="px-4 pb-3 text-muted-foreground text-xs">
-            Média, p50, p95 e desvio padrão amostral (DP) de cada métrica. Com um só turno, o DP da
-            latência não existe e aparece como “—”.
+            Quantidade (n) de turnos ou de avaliações, média, p50, p95 e desvio padrão amostral (DP)
+            de cada métrica. Com um só valor, o DP não existe e aparece como “—”.
           </p>
           <Table>
             <TableHeader>
@@ -63,7 +63,8 @@ export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
 interface StatisticsRow {
   metric: string
   summary: MetricSummary | null | undefined
-  stdDev: number | null | undefined
+  /** Turns behind a latency, evaluations behind a score. */
+  count: number | undefined
   format: (value: number) => string
 }
 
@@ -73,14 +74,14 @@ function conditionRows({ series, data }: ConditionCell) {
     return {
       metric: METRIC_LABELS[metric],
       summary,
-      stdDev: summary && latencyStdDev(summary, data?.turnCount ?? 0),
+      count: data?.turnCount,
       format: formatMs,
     }
   })
   const scoreRow = (metric: string, summary: MetricSummary | null | undefined): StatisticsRow => ({
     metric,
     summary,
-    stdDev: summary?.stdDev,
+    count: data?.evaluationCount,
     format: formatScore,
   })
   const rows = [
@@ -90,7 +91,7 @@ function conditionRows({ series, data }: ConditionCell) {
     scoreRow('TAM: facilidade de uso (PEOU)', data?.tamPerceivedEaseOfUse),
   ]
 
-  return rows.map(({ metric, summary, stdDev, format }, index) => (
+  return rows.map(({ metric, summary, count, format }, index) => (
     <TableRow key={`${series.key}-${metric}`} className="h-9">
       <TableCell className="px-4 py-0 font-medium">
         {index === 0 ? (
@@ -100,9 +101,17 @@ function conditionRows({ series, data }: ConditionCell) {
         )}
       </TableCell>
       <TableCell className="px-4 py-0">{metric}</TableCell>
-      {[summary?.mean, summary?.p50, summary?.p95, stdDev].map((value, column) => (
+      <TableCell className="px-4 py-0 text-right font-mono text-xs tabular-nums">
+        {count ?? '—'}
+      </TableCell>
+      {[
+        summary?.mean,
+        summary?.p50,
+        summary?.p95,
+        summary && sampleStdDev(summary, count ?? 0),
+      ].map((value, column) => (
         <TableCell
-          key={COLUMNS[column]}
+          key={COLUMNS[column + 1]}
           className="px-4 py-0 text-right font-mono text-xs tabular-nums"
         >
           {typeof value === 'number' ? format(value) : '—'}

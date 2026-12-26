@@ -35,7 +35,8 @@ export function SusCard({ cells }: ScoreCardProps) {
       </CardHeader>
       <CardContent>
         {hasScores ? (
-          <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 text-xs">
+          <div className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-3 text-xs">
+            <EvaluationCountHeading className="col-start-4" />
             {cells.map(({ series, data }) => (
               <Fragment key={series.key}>
                 <ConditionName series={series} />
@@ -46,6 +47,7 @@ export function SusCard({ cells }: ScoreCardProps) {
                   reference={SUS_REFERENCE}
                 />
                 <ScoreValue value={data?.susScore?.mean} />
+                <EvaluationCount count={data?.evaluationCount} />
               </Fragment>
             ))}
             <ScaleAxis scale={SUS_SCALE} reference={SUS_REFERENCE} />
@@ -82,7 +84,8 @@ export function TamCard({ cells }: ScoreCardProps) {
       </CardHeader>
       <CardContent>
         {hasScores ? (
-          <div className="grid grid-cols-[auto_auto_1fr_auto] items-center gap-x-3 text-xs">
+          <div className="grid grid-cols-[auto_auto_1fr_auto_auto] items-center gap-x-3 text-xs">
+            <EvaluationCountHeading className="col-start-5" />
             {cells.map(({ series, data }) => (
               <Fragment key={series.key}>
                 {TAM_CONSTRUCTS.map(({ key, abbreviation }, index) => (
@@ -96,6 +99,7 @@ export function TamCard({ cells }: ScoreCardProps) {
                       outlined={index === 1}
                     />
                     <ScoreValue value={data?.[key]?.mean} />
+                    {index === 0 ? <EvaluationCount count={data?.evaluationCount} /> : <span />}
                   </Fragment>
                 ))}
               </Fragment>
@@ -157,6 +161,28 @@ function ScoreValue({ value }: { value: number | undefined }) {
   )
 }
 
+function EvaluationCountHeading({ className }: { className: string }) {
+  return (
+    <span
+      className={cn('text-right font-mono text-muted-foreground', className)}
+      title="Quantidade de avaliações"
+      aria-hidden="true"
+    >
+      n
+    </span>
+  )
+}
+
+/** How many evaluations the mean comes from. */
+function EvaluationCount({ count }: { count: number | undefined }) {
+  return (
+    <span className="whitespace-nowrap text-right font-mono text-muted-foreground tabular-nums">
+      <span className="sr-only">n = </span>
+      {count ?? '—'}
+    </span>
+  )
+}
+
 function ScaleAxis({ scale, reference }: { scale: Scale; reference?: number }) {
   const [min, max] = scale
   return (
@@ -177,6 +203,7 @@ function ScaleAxis({ scale, reference }: { scale: Scale; reference?: number }) {
         )}
         <span>{max}</span>
       </div>
+      <span />
       <span />
     </>
   )

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, latencyMsSchema, uuidSchema } from './common'
 import { AGENT_STATES, ANSWER_ENDINGS, TURN_DISCARD_REASONS } from './constants'
-import { retrievedChunkRefSchema } from './knowledge'
+import { chunkMetadataSchema, knowledgeCategorySchema, retrievedChunkRefSchema } from './knowledge'
 
 export const agentStateSchema = z.enum(AGENT_STATES)
 export type AgentState = z.infer<typeof agentStateSchema>
@@ -12,6 +12,9 @@ export const agentSourceSchema = z.object({
   score: z.number(),
   excerpt: z.string(),
   isCode: z.boolean().default(false),
+  category: knowledgeCategorySchema.optional(),
+  /** Absent when the material has no pages, as in plain text files. */
+  page: chunkMetadataSchema.shape.page,
 })
 export type AgentSource = z.infer<typeof agentSourceSchema>
 
@@ -137,6 +140,8 @@ export const conditionAnalyticsSchema = z.object({
   discardedTurnCount: z.number().int().nonnegative(),
   /** `null` when the cell has no recorded turns yet. */
   latency: z.record(latencyMetricSchema, metricSummarySchema).nullable(),
+  /** Evaluations behind the questionnaire scores below, which are `null` without any. */
+  evaluationCount: z.number().int().nonnegative(),
   susScore: metricSummarySchema.nullable(),
   tamPerceivedUsefulness: metricSummarySchema.nullable(),
   tamPerceivedEaseOfUse: metricSummarySchema.nullable(),
