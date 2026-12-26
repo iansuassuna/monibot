@@ -897,6 +897,36 @@ await check(
   }
 )
 
+await check('entering a call forgets a MoniBot whose worker died without saying so', async () => {
+  const created = await call('/api/sessions', {
+    cookie: researcher,
+    body: { title: 'E2E MoniBot morto' },
+  })
+  const { id } = dataOf<{ id: string }>(created.json)
+  const nobody = { status: 'scheduled' as const, studentJoinedAt: null, agentState: null }
+  try {
+    const dead = await call(`/api/sessions/${id}/agent-presence`, {
+      headers: { 'x-agent-secret': agentSecret },
+      body: { state: 'joined' },
+    })
+    assert(dead.status === 200, `presence: ${dead.status}`)
+    const before = await openSessionEvents(id)
+    await before.expectNext({ type: 'snapshot', data: { ...nobody, agentPresent: true } })
+
+    const entry = await call(`/api/sessions/${id}/call`, { cookie: student, method: 'POST' })
+    assert(entry.status === 200, `entering: ${entry.status}`)
+    // Who follows the session from here on must not take him for the one that was called.
+    const after = await openSessionEvents(id)
+    await after.expectNext({ type: 'snapshot', data: { ...nobody, agentPresent: false } })
+    await before.expectNext({ type: 'agent-presence', data: { present: false } })
+    before.disconnect()
+    after.disconnect()
+    return entry.status
+  } finally {
+    await call(`/api/sessions/${id}/end`, { cookie: researcher, method: 'POST' })
+  }
+})
+
 await check(
   'sessions from before the Matrix call rooms are kept but cannot be joined',
   async () => {

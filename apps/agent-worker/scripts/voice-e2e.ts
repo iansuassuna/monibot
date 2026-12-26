@@ -37,6 +37,7 @@ import {
 import { encryptRoomData, perParticipantE2eeOptions } from '../src/e2ee'
 import { createMatrixCall } from '../src/matrix-call'
 import { applyMediaKeys } from '../src/media-keys'
+import { AgentPresence } from './agent-presence'
 
 const logger = createLogger('VoiceE2E')
 
@@ -131,15 +132,15 @@ function recordEvent(json: string) {
   logger.info(`agent state: ${parsed.data.state}`)
 }
 
-/** Resolves once MoniBot is in the call, which is when the page lets the student in. */
-const agentArrived = Promise.withResolvers<void>()
+/** The page lets the student in once MoniBot is in the call. */
+const agentPresence = new AgentPresence()
 function noteAgentPresence(event: 'agent-presence' | 'snapshot', json: string) {
   const data: unknown = JSON.parse(json)
-  const present =
+  agentPresence.update(
     event === 'snapshot'
       ? sessionEventSchemas.snapshot.parse(data).agentPresent
       : sessionEventSchemas['agent-presence'].parse(data).present
-  if (present) agentArrived.resolve()
+  )
 }
 
 /** Follows the session's event stream, as the page that embeds Element Call does. */
@@ -164,10 +165,6 @@ async function followSessionEvents(signal: AbortSignal): Promise<void> {
   }
 }
 
-const eventStream = new AbortController()
-followSessionEvents(eventStream.signal).catch((error: unknown) => {
-  if (!eventStream.signal.aborted) logger.error('session event stream failed', { error })
-})
 const room = new Room()
 // Anything the LiveKit server could read: the page gets the agent's events from the API instead.
 let readableDataPackets = 0
@@ -179,6 +176,14 @@ const credentials = studentCallCredentialsSchema.parse(
   await apiJson(`/api/sessions/${sessionId}/call`, studentCookie, { method: 'POST' })
 )
 if (!credentials.encrypted) throw new Error('The API gave credentials for a shared-password call')
+
+// Only now, as the page does: asking for the credentials is what makes the API forget a MoniBot whose
+// worker died. The stream starts with the current state, so one who has already come is not missed.
+const eventStream = new AbortController()
+followSessionEvents(eventStream.signal).catch((error: unknown) => {
+  if (!eventStream.signal.aborted) logger.error('session event stream failed', { error })
+})
+
 const matrixApi = async (path: string, body?: unknown) => {
   const response = await fetch(new URL(path, credentials.homeserverUrl), {
     method: body === undefined ? 'GET' : 'POST',
@@ -215,15 +220,7 @@ const call = createMatrixCall({
 const applyKey = applyMediaKeys(room, call.livekitIdentity)
 encryptRoomData(room)
 
-await Promise.race([
-  agentArrived.promise,
-  new Promise((_, reject) =>
-    setTimeout(
-      () => reject(new Error('MoniBot did not come before the student')),
-      AGENT_ARRIVAL_TIMEOUT_MS
-    ).unref()
-  ),
-])
+await agentPresence.arrival(AGENT_ARRIVAL_TIMEOUT_MS)
 await call.start()
 const { jwt } = (await matrixApi('/_matrix/client/v1/rtc/livekit/get_token', {
   server_name: credentials.userId.slice(credentials.userId.indexOf(':') + 1),
