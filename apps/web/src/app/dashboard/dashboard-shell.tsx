@@ -105,7 +105,7 @@ export function DashboardShell({ researcherName, children }: DashboardShellProps
       <SidebarInset className="min-w-0 bg-background">
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-border border-b bg-card px-4 lg:px-6">
           <SidebarTrigger aria-label="Alternar barra lateral" />
-          <Separator orientation="vertical" className="h-4" />
+          <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
           <Breadcrumb>
             <BreadcrumbList>
               <BreadcrumbItem>
