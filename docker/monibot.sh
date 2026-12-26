@@ -65,6 +65,26 @@ models_present() {
   [ "$("$RUNTIME" inspect "$id" --format '{{.State.Status}} {{.State.ExitCode}}')" = "exited 0" ]
 }
 
+# Out of memory, the embedding model hangs while loading and Linux kills other programs. Measured on
+# 2026-12-25 with a hosted LLM: 2.9 GB free was not enough, and a call takes about 4.6 GB.
+NEEDED_MB=5000
+
+check_memory() {
+  local free_mb
+  # With the models already loaded, their memory is no longer free, nor needed again.
+  if curl -fsS -m 3 http://127.0.0.1:11434/api/ps 2>/dev/null | grep -q '"name"'; then
+    return 0
+  fi
+  free_mb="$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)"
+  if [ "$free_mb" -ge "$NEEDED_MB" ]; then
+    echo "  ok  memory: $free_mb MB free"
+  elif [ "${SKIP_MEMORY_CHECK:-0}" = 1 ]; then
+    echo "  !!  memory: only $free_mb MB free of the $NEEDED_MB MB needed (SKIP_MEMORY_CHECK=1)"
+  else
+    fail "only $free_mb MB of memory free, and MoniBot needs about $NEEDED_MB MB: close other programs (or run it anyway with SKIP_MEMORY_CHECK=1)"
+  fi
+}
+
 preflight() {
   step "Pre-checks"
   [ -f "$ROOT/.env" ] || fail ".env not found: cp .env.example .env and fill in the secrets"
@@ -79,6 +99,7 @@ preflight() {
     && ! grep -qs nvidia.com/gpu /etc/cdi/*.yaml /etc/cdi/*.json /var/run/cdi/*.yaml /var/run/cdi/*.json; then
     fail "SPEACHES_GPU=1, but containers cannot see the GPU: install nvidia-container-toolkit (README, Speech on the GPU)"
   fi
+  check_memory
   echo "  ok  LiveKit: $(env_value LIVEKIT_URL '')"
   if ! uses_hosted_llm && [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then
     echo "  !!  OLLAMA_EMBED_NUM_GPU is not 0: on a small GPU every question evicts the LLM"
