@@ -1,9 +1,11 @@
 import {
+  type AgentCallCredentials,
   type AgentE2eeKey,
   type AgentEventDelivery,
   type AgentPresenceResult,
   type AgentPresenceState,
   type AgentStateEvent,
+  agentCallCredentialsSchema,
   agentE2eeKeySchema,
   agentEventDeliverySchema,
   agentPresenceResultSchema,
@@ -15,6 +17,9 @@ import {
   type RetrieveRequest,
   type RetrieveResponse,
   retrieveResponseSchema,
+  type StudentArrival,
+  type StudentArrivalResult,
+  studentArrivalResultSchema,
   type TutoringSession,
   tutoringSessionSchema,
   type WorkerInferenceConfig,
@@ -67,6 +72,15 @@ export function fetchE2eeKey(sessionId: string): Promise<AgentE2eeKey> {
   return request(`/api/sessions/${sessionId}/e2ee-key`, { method: 'GET' }, agentE2eeKeySchema)
 }
 
+/** MoniBot's Matrix login for an encrypted call, on a device of its own each time (agent-only). */
+export function fetchCallCredentials(sessionId: string): Promise<AgentCallCredentials> {
+  return request(
+    `/api/sessions/${sessionId}/agent-call`,
+    { method: 'POST' },
+    agentCallCredentialsSchema
+  )
+}
+
 /** Tells the API the agent joined, is still in, or left the room (Matrix call membership). */
 export function reportAgentPresence(
   sessionId: string,
@@ -95,17 +109,34 @@ export function retrieveChunks(input: RetrieveRequest): Promise<RetrieveResponse
   return request('/api/knowledge/retrieve', { method: 'POST', body: input }, retrieveResponseSchema)
 }
 
-/** A 4xx response means the payload itself is invalid and is not retryable. */
-async function upload(path: string, body: unknown, schema: z.ZodType): Promise<void> {
+/** Timeouts and rate limits can succeed on retry with the same payload. */
+async function upload<Schema extends z.ZodType>(
+  path: string,
+  body: unknown,
+  schema: Schema
+): Promise<z.output<Schema>> {
   try {
-    await request(path, { method: 'POST', body }, schema)
+    return await request(path, { method: 'POST', body }, schema)
   } catch (error) {
-    if (error instanceof ApiRequestError && error.status >= 400 && error.status < 500) {
+    if (
+      error instanceof ApiRequestError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.status !== 429
+    ) {
       throw new TelemetryRejectedError(error.status, error.message)
     }
     throw error
   }
 }
+
+/** Records a student's entry in an encrypted call, which the API cannot read by itself. */
+export const sendStudentArrival = (
+  sessionId: string,
+  arrival: StudentArrival
+): Promise<StudentArrivalResult> =>
+  upload(`/api/sessions/${sessionId}/student-arrival`, arrival, studentArrivalResultSchema)
 
 /** Records what the session is answered with; rejected if it was recorded with something else. */
 export const sendInferenceConfig = (sessionId: string, config: WorkerInferenceConfig) =>

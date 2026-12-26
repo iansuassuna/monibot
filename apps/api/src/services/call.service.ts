@@ -7,7 +7,7 @@ import type {
   TutoringSession,
 } from '@monibot/types'
 import { env } from '../env'
-import { HttpError } from '../lib/http-error'
+import { HttpError, upstreamUnavailable } from '../lib/http-error'
 import {
   agentLivekitIdentity,
   callFocusFromRoomState,
@@ -17,7 +17,7 @@ import {
 import { sessionEventHub } from '../lib/session-event-hub'
 import { loginCallAccount, revokeCallAccount } from './call-account.service'
 import { ensureAgentDispatched, retireSessionAgent } from './livekit.service'
-import { getRoomState } from './matrix-client.service'
+import { getLivekitTransport, getRoomState } from './matrix-client.service'
 import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
 import { type CallParticipant, loginStudentToCallRoom } from './matrix-students.service'
 import { recordParticipant } from './session-participants.service'
@@ -96,13 +96,15 @@ export async function enterCallAsAgent(sessionId: string): Promise<AgentCallCred
   if (!row.callRoomEncrypted || !row.matrixRoomId) {
     throw new HttpError(409, 'CONFLICT', 'Tutoring session has no encrypted call room')
   }
+  const transport = await getLivekitTransport()
+  if (!transport) throw upstreamUnavailable('LiveKit transport')
   const login = await loginCallAccount(sessionId)
   // A session that ended meanwhile may have revoked its devices before this one existed.
   if ((await getSessionRow(sessionId)).status === 'ended') {
     await revokeCallAccount(sessionId)
     throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
   }
-  return { homeserverUrl: env.MATRIX_HOMESERVER_URL, ...login, roomId: row.matrixRoomId }
+  return { homeserverUrl: env.MATRIX_HOMESERVER_URL, ...login, roomId: row.matrixRoomId, transport }
 }
 
 /** A student entered a session's call, whichever Matrix event said so. */

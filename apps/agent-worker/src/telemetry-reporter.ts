@@ -28,7 +28,7 @@ export class TelemetryReporter<Turn> {
   private readonly retryDelaysMs: readonly number[]
 
   constructor(
-    private readonly send: (turn: Turn) => Promise<void>,
+    private readonly send: (turn: Turn) => Promise<unknown>,
     private readonly options: TelemetryReporterOptions<Turn> = {}
   ) {
     this.retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS

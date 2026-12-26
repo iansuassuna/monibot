@@ -78,6 +78,7 @@ export function encryptRoomData(room: Room): void {
 async function watchTrack(
   track: RemoteTrack,
   publication: RemoteTrackPublication,
+  hasKey: () => boolean,
   context: { sessionId: string }
 ) {
   const watchdog = new DecryptionWatchdog({ windowMs: DECRYPTION_SILENCE_WINDOW_MS })
@@ -86,9 +87,15 @@ async function watchTrack(
       samples: frame.data,
       atMs: Date.now(),
       muted: publication.muted ?? false,
+      hasKey: hasKey(),
     })
     if (verdict === 'suspected') {
       logger.error('Student audio is digital silence on an unmuted track: E2EE key mismatch?', {
+        ...context,
+        silenceMs: DECRYPTION_SILENCE_WINDOW_MS,
+      })
+    } else if (verdict === 'key_missing') {
+      logger.error('Student cannot be heard: their media key has not arrived', {
         ...context,
         silenceMs: DECRYPTION_SILENCE_WINDOW_MS,
       })
@@ -101,14 +108,19 @@ async function watchTrack(
 /**
  * Watches every student audio track for the only symptom of a failed decryption (LiveKit raises
  * no event): sustained digital silence while unmuted. Logs, never interrupts the session.
+ * `hasKey` tells whether a participant's own media key arrived; with a shared password all have it.
  */
-export function watchStudentAudioDecryption(room: Room, context: { sessionId: string }): void {
+export function watchStudentAudioDecryption(
+  room: Room,
+  context: { sessionId: string },
+  hasKey: (participantIdentity: string) => boolean = () => true
+): void {
   room.on(
     RoomEvent.TrackSubscribed,
     (track: RemoteTrack, publication: RemoteTrackPublication, participant: RemoteParticipant) => {
       if (track.kind !== TrackKind.KIND_AUDIO || participant.kind === ParticipantKind.AGENT) return
-      void watchTrack(track, publication, context).catch((error: unknown) =>
-        logger.warn('Decryption watchdog stopped', { ...context, error })
+      void watchTrack(track, publication, () => hasKey(participant.identity), context).catch(
+        (error: unknown) => logger.warn('Decryption watchdog stopped', { ...context, error })
       )
     }
   )

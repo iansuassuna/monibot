@@ -79,6 +79,8 @@ export const listTutoringSessionsQuerySchema = z.object({
 })
 export type ListTutoringSessionsQuery = z.infer<typeof listTutoringSessionsQuerySchema>
 
+const matrixUserIdSchema = z.string().regex(/^@[^:]+:.+$/)
+
 /** `m.livekit` is the stable name (MSC4195); Element Call still writes `livekit` in state events. */
 export const LIVEKIT_FOCUS_TYPES = ['livekit', 'm.livekit'] as const
 
@@ -175,15 +177,27 @@ export const matrixWebhookResultSchema = z.object({
 })
 export type MatrixWebhookResult = z.infer<typeof matrixWebhookResultSchema>
 
-/** Metadata the API attaches to a LiveKit agent dispatch; the worker parses it on job start. */
-export const agentDispatchMetadataSchema = z.object({
-  sessionId: uuidSchema,
-  /**
-   * LiveKit identity the agent must join with: Element Call shows a participant only if its
-   * identity matches a MatrixRTC membership.
-   */
-  participantIdentity: z.string().min(1),
-})
+/**
+ * Metadata the API attaches to a LiveKit agent dispatch; the worker parses it on job start. Element
+ * Call shows a participant only if its LiveKit identity matches a MatrixRTC membership, so exactly
+ * one of the two fields below says how the agent gets its identity, and which kind of call it is.
+ */
+export const agentDispatchMetadataSchema = z
+  .object({
+    sessionId: uuidSchema,
+    /** Shared password: the identity to join with, of the membership the API publishes. */
+    participantIdentity: z.string().min(1).optional(),
+    /**
+     * Encrypted call room: MoniBot's Matrix account in it. The worker publishes its own membership
+     * and joins with the identity derived from this account and a `member.id` new to each job.
+     */
+    callAccountUserId: matrixUserIdSchema.optional(),
+  })
+  .refine(
+    ({ participantIdentity, callAccountUserId }) =>
+      (participantIdentity === undefined) !== (callAccountUserId === undefined),
+    'Exactly one of participantIdentity and callAccountUserId is required'
+  )
 export type AgentDispatchMetadata = z.infer<typeof agentDispatchMetadataSchema>
 
 export const agentPresenceStateSchema = z.enum(AGENT_PRESENCE_STATES)
@@ -207,7 +221,7 @@ export type AgentPresenceResult = z.infer<typeof agentPresenceResultSchema>
 export const matrixCallCredentialsSchema = z.object({
   homeserverUrl: z.url(),
   elementCallUrl: z.url(),
-  userId: z.string().regex(/^@[^:]+:.+$/),
+  userId: matrixUserIdSchema,
   deviceId: z.string().min(1),
   accessToken: z.string().min(1),
   roomId: z.string().min(1),
@@ -230,30 +244,43 @@ export const matrixTransactionParamsSchema = z.object({ txnId: z.string().min(1)
  * revoked when the session ends. `homeserverUrl` is the address servers use, not browsers.
  * Secret: never cached, never logged.
  */
-export const agentCallCredentialsSchema = matrixCallCredentialsSchema.pick({
-  homeserverUrl: true,
-  userId: true,
-  deviceId: true,
-  accessToken: true,
-  roomId: true,
-})
+export const agentCallCredentialsSchema = matrixCallCredentialsSchema
+  .pick({
+    homeserverUrl: true,
+    userId: true,
+    deviceId: true,
+    accessToken: true,
+    roomId: true,
+  })
+  .extend({
+    /** Where MoniBot publishes its media, for the membership it announces. */
+    transport: livekitFocusSchema,
+  })
 export type AgentCallCredentials = z.infer<typeof agentCallCredentialsSchema>
 
 /**
- * Worker → API: a student entered the call. In an encrypted room only the worker can read the
- * presence that says so.
+ * Worker → API, `POST /sessions/:id/student-arrival`: a student entered the call. In an encrypted
+ * room only the worker can read the presence that says so. Reporting the same arrival again is
+ * harmless, so the worker may retry.
  */
 export const studentArrivalSchema = z.object({
   /** The student's Matrix account, the presence event's `sender`. */
-  matrixUserId: matrixCallCredentialsSchema.shape.userId,
+  matrixUserId: matrixUserIdSchema,
   /** The presence event's own time (`origin_server_ts`), not when the worker read it. */
   joinedAt: isoDateTimeSchema,
 })
 export type StudentArrival = z.infer<typeof studentArrivalSchema>
 
+/** `recorded` is false when the Matrix account belongs to no web account. */
+export const studentArrivalResultSchema = z.object({ recorded: z.boolean() })
+export type StudentArrivalResult = z.infer<typeof studentArrivalResultSchema>
+
 /** `already_in_call`: no `agent-presence` event will follow, so the page must not wait for one. */
 export const AGENT_CALL_OUTCOMES = ['called', 'already_in_call'] as const
 
-/** Answer to the page calling MoniBot again, in a call it has left. The request has no body. */
+/**
+ * Answer to `POST /sessions/:id/call/agent`, the page calling MoniBot again in a call it has left.
+ * The request has no body.
+ */
 export const agentCallResultSchema = z.object({ outcome: z.enum(AGENT_CALL_OUTCOMES) })
 export type AgentCallResult = z.infer<typeof agentCallResultSchema>

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { createLogger } from '@monibot/logger'
 import type { LivekitFocus } from '@monibot/types'
 import {
@@ -55,6 +55,7 @@ export interface MediaKey {
 
 /** Someone else's presence in the call. The same object is reported on arrival and on departure. */
 export interface CallParticipant {
+  livekitIdentity: string
   userId: string
   deviceId: string
   /** Homeserver time of the presence event, in epoch milliseconds. */
@@ -63,6 +64,11 @@ export interface CallParticipant {
 
 export interface MatrixCallOptions {
   credentials: MatrixCallCredentials
+  /**
+   * Names this presence, and with the account our LiveKit identity. New to each worker start, so
+   * that an automatic leave an earlier one left scheduled cannot remove this one's presence.
+   */
+  memberId: string
   /** Where MoniBot publishes its media, announced in its presence. */
   transport: LivekitFocus
   /** May be called before `start` resolves, for who is already in the call. */
@@ -89,13 +95,10 @@ export interface MatrixCall {
   stop(): Promise<void>
 }
 
-/**
- * MoniBot's Matrix client in an encrypted call (MSC4143): presence, media keys and who else is in.
- * Each instance has its own random `member.id`, so an automatic leave that an earlier worker left
- * scheduled cannot remove this one's presence.
- */
+/** MoniBot's Matrix client in an encrypted call (MSC4143): presence, media keys and who else is in. */
 export function createMatrixCall({
   credentials: { homeserverUrl, userId, deviceId, accessToken, roomId },
+  memberId,
   transport,
   onParticipantJoined,
   onParticipantLeft,
@@ -104,8 +107,7 @@ export function createMatrixCall({
   startTimeoutMs = MATRIX_START_TIMEOUT_MS,
 }: MatrixCallOptions): MatrixCall {
   routeSdkLogs()
-  const memberId = randomUUID()
-  const livekitIdentity = hashedIdentity(userId, memberId)
+  const livekitIdentity = callMemberIdentity(userId, memberId)
 
   const closed = new AbortController()
   const client = createClient({
@@ -228,6 +230,7 @@ export function createMatrixCall({
     for (const [key, member] of present) {
       if (participants.has(key)) continue
       const participant = {
+        livekitIdentity: callMemberIdentity(member.userId, member.memberId),
         userId: member.userId,
         deviceId: member.deviceId,
         presenceAt: member.createdTs(),
@@ -407,7 +410,7 @@ export function createMatrixCall({
 }
 
 /** LiveKit identity of a call member (MSC4195), as Element Call and lk-jwt-service derive it. */
-function hashedIdentity(userId: string, memberId: string): string {
+export function callMemberIdentity(userId: string, memberId: string): string {
   return createHash('sha256')
     .update(JSON.stringify([userId, memberId]))
     .digest('base64')
