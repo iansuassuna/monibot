@@ -3,7 +3,7 @@ import { type LivekitFocus, type MatrixStateEvent, matrixStateEventSchema } from
 import { z } from 'zod'
 import { env } from '../env'
 import { upstreamUnavailable } from '../lib/http-error'
-import { livekitFocusOf } from '../lib/matrix-rtc'
+import { isSessionDevice, livekitFocusOf } from '../lib/matrix-rtc'
 
 const logger = createLogger('MatrixClient')
 
@@ -203,7 +203,7 @@ const loginResponseSchema = z.object({
   device_id: z.string().min(1),
 })
 const devicesResponseSchema = z.object({
-  devices: z.array(z.object({ device_id: z.string(), display_name: z.string().optional() })),
+  devices: z.array(z.object({ device_id: z.string(), display_name: z.string().nullish() })),
 })
 const errorCodeSchema = z.object({ errcode: z.string() })
 
@@ -261,9 +261,13 @@ export async function joinRoomAs(roomId: string, userId: string): Promise<void> 
   await expectOk('POST', `/_matrix/client/v3/join/${enc(roomId)}`, { body: {}, asUser: userId })
 }
 
-export async function listDevicesOf(userId: string) {
+/** Ids of the devices `userId` was given for one session; their other sessions' are left out. */
+export async function sessionDevicesOf(userId: string, sessionId: string): Promise<string[]> {
   const body = await expectOk('GET', '/_matrix/client/v3/devices', { asUser: userId })
-  return devicesResponseSchema.parse(body).devices
+  return devicesResponseSchema
+    .parse(body)
+    .devices.filter((device) => isSessionDevice(device.display_name, sessionId))
+    .map((device) => device.device_id)
 }
 
 /** Deletes a device (and invalidates its access token); appservices skip interactive auth. */

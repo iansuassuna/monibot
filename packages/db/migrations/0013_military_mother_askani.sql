@@ -1,0 +1,1 @@
+ALTER TABLE "tutoring_sessions" ADD COLUMN "call_room_encrypted" boolean DEFAULT false NOT NULL;

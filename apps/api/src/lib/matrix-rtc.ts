@@ -25,6 +25,25 @@ export const MEMBERSHIP_STICKY_MS = 60 * 60 * 1000
 /** Age at which the agent's membership is sent again; half its life leaves room for failed attempts. */
 const MEMBERSHIP_RENEWAL_MS = MEMBERSHIP_STICKY_MS / 2
 
+/**
+ * Whether new call rooms are encrypted, which gives each participant their own media key. Off until
+ * the page and the worker can take part in such a call; a session keeps what it was created with.
+ */
+export const ENCRYPT_NEW_CALL_ROOMS: boolean = false
+
+/**
+ * The account MoniBot takes part in encrypted calls with (`@monibot-chamada`). Reading the room
+ * needs `/sync`, which Synapse refuses to the appservice's own `sender_localpart` user.
+ */
+export function callAccountUserId(botUserId: string): string {
+  return botUserId.replace(':', '-chamada:')
+}
+
+/** Whether `userId` is one of MoniBot's own accounts, never a student's. */
+export function isAgentAccount(userId: string, botUserId: string): boolean {
+  return userId === botUserId || userId === callAccountUserId(botUserId)
+}
+
 /** MatrixRTC `membershipID` of the agent, in the format Element Call uses for its own members. */
 export function agentMembershipId(botUserId: string): string {
   return `${botUserId}:${AGENT_MATRIX_DEVICE_ID}`
@@ -98,7 +117,7 @@ export function livekitFocusOf(foci: unknown): LivekitFocus | undefined {
 }
 
 /**
- * LiveKit focus advertised by a current call member other than the bot, so the agent's membership
+ * LiveKit focus advertised by a current call member other than MoniBot, so the agent's membership
  * points at the same SFU transport the members use.
  */
 export function callFocusFromRoomState(
@@ -106,7 +125,8 @@ export function callFocusFromRoomState(
   botUserId: string
 ): LivekitFocus | undefined {
   for (const event of state) {
-    if (!CALL_MEMBER_EVENT_TYPES.has(event.type) || event.sender === botUserId) continue
+    if (!CALL_MEMBER_EVENT_TYPES.has(event.type)) continue
+    if (isAgentAccount(event.sender, botUserId)) continue
     const focus = livekitFocusOf(event.content.foci_preferred)
     if (focus) return focus
   }
@@ -160,14 +180,16 @@ export async function pollUntil<T>(
 export interface CallRoomCreationInput {
   name: string
   botUserId: string
+  encrypted: boolean
 }
 
 /**
  * `POST /createRoom` body for a tutoring session's call room: invite-only, members may publish
  * their MatrixRTC membership in either format (state events default to power 50 otherwise), only
- * the bot opens or closes the call's slot, and students see nothing from before they joined.
+ * the bot opens or closes the call's slot, and students see nothing from before they joined. In an
+ * encrypted room, Element Call uses one media key per participant, which the slot announces.
  */
-export function callRoomCreation({ name, botUserId }: CallRoomCreationInput) {
+export function callRoomCreation({ name, botUserId, encrypted }: CallRoomCreationInput) {
   return {
     name,
     preset: 'private_chat',
@@ -193,9 +215,22 @@ export function callRoomCreation({ name, botUserId }: CallRoomCreationInput) {
       {
         type: RTC_SLOT_EVENT_TYPE,
         state_key: CALL_SLOT_ID,
-        // MSC4143 allows `encryption` here only in encrypted rooms, and this one is not.
-        content: { status: 'open', application: { type: 'm.call' } },
+        content: {
+          status: 'open',
+          application: { type: 'm.call' },
+          // MSC4143 allows `encryption` here only in encrypted rooms.
+          ...(encrypted && { encryption: { type: 'org.matrix.msc4143.per_member' } }),
+        },
       },
+      ...(encrypted
+        ? [
+            {
+              type: 'm.room.encryption',
+              state_key: '',
+              content: { algorithm: 'm.megolm.v1.aes-sha2' },
+            },
+          ]
+        : []),
     ],
   }
 }
@@ -247,8 +282,19 @@ export function sessionDeviceId(sessionId: string): string {
   return `MB${createHash('sha256').update(sessionId).digest('hex').slice(0, 10).toUpperCase()}`
 }
 
+/**
+ * A device id never used before, for a login that must not inherit an earlier one's encryption
+ * keys: whoever holds it keeps them in memory only.
+ */
+export function newSessionDeviceId(sessionId: string): string {
+  return `${sessionDeviceId(sessionId)}${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+}
+
 /** Whether a device was issued for this session, so ending it may revoke the device. */
-export function isSessionDevice(displayName: string | undefined, sessionId: string): boolean {
+export function isSessionDevice(
+  displayName: string | null | undefined,
+  sessionId: string
+): boolean {
   return displayName === sessionDeviceName(sessionId)
 }
 

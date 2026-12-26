@@ -223,3 +223,37 @@ export const matrixTransactionSchema = z.object({
 export type MatrixTransaction = z.infer<typeof matrixTransactionSchema>
 
 export const matrixTransactionParamsSchema = z.object({ txnId: z.string().min(1) })
+
+/**
+ * Agent-only, `POST /sessions/:id/agent-call`: a Matrix login of MoniBot's call account on a new
+ * device, for a session whose call room is encrypted. It replaces the session's earlier login and is
+ * revoked when the session ends. `homeserverUrl` is the address servers use, not browsers.
+ * Secret: never cached, never logged.
+ */
+export const agentCallCredentialsSchema = matrixCallCredentialsSchema.pick({
+  homeserverUrl: true,
+  userId: true,
+  deviceId: true,
+  accessToken: true,
+  roomId: true,
+})
+export type AgentCallCredentials = z.infer<typeof agentCallCredentialsSchema>
+
+/**
+ * Worker → API: a student entered the call. In an encrypted room only the worker can read the
+ * presence that says so.
+ */
+export const studentArrivalSchema = z.object({
+  /** The student's Matrix account, the presence event's `sender`. */
+  matrixUserId: matrixCallCredentialsSchema.shape.userId,
+  /** The presence event's own time (`origin_server_ts`), not when the worker read it. */
+  joinedAt: isoDateTimeSchema,
+})
+export type StudentArrival = z.infer<typeof studentArrivalSchema>
+
+/** `already_in_call`: no `agent-presence` event will follow, so the page must not wait for one. */
+export const AGENT_CALL_OUTCOMES = ['called', 'already_in_call'] as const
+
+/** Answer to the page calling MoniBot again, in a call it has left. The request has no body. */
+export const agentCallResultSchema = z.object({ outcome: z.enum(AGENT_CALL_OUTCOMES) })
+export type AgentCallResult = z.infer<typeof agentCallResultSchema>

@@ -1,5 +1,5 @@
 # MoniBot application service: receives the MatrixRTC call memberships of the rooms MoniBot or its
-# students are in, so the API can dispatch the tutor agent, and owns the students' accounts.
+# students are in, so the API can dispatch the tutor agent, and owns the accounts of the calls.
 # Rendered by render-appservice.sh. There is deliberately no `rooms` namespace: on a homeserver
 # with other users, `.*` would send MoniBot every event of every room.
 id: monibot
@@ -12,6 +12,9 @@ namespaces:
   users:
     - exclusive: true
       regex: '@__BOT_LOCALPART__:__SERVER_NAME_REGEX__'
+    # MoniBot in encrypted calls: Synapse refuses /sync to the account above, the sender.
+    - exclusive: true
+      regex: '@__BOT_LOCALPART__-chamada:__SERVER_NAME_REGEX__'
     # Students' Matrix accounts, created and logged in by the API (no self-registration).
     - exclusive: true
       regex: '@aluno-[a-z0-9-]+:__SERVER_NAME_REGEX__'

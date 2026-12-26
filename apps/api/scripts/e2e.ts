@@ -20,7 +20,12 @@ import { createLogger } from '@monibot/logger'
 import { type SessionEvent, type SessionEventType, sessionEventSchemas } from '@monibot/types'
 import { eq } from 'drizzle-orm'
 import { AgentDispatchClient } from 'livekit-server-sdk'
-import { agentLeave, agentMembershipId, MEMBERSHIP_STICKY_MS } from '../src/lib/matrix-rtc'
+import {
+  agentLeave,
+  agentMembershipId,
+  callAccountUserId,
+  MEMBERSHIP_STICKY_MS,
+} from '../src/lib/matrix-rtc'
 
 const logger = createLogger('ApiE2E')
 
@@ -583,7 +588,9 @@ await check('every export carries the configuration, empty where none was record
     const csv = await call(`/api/evaluations/export?dataset=${dataset}&format=csv`, {
       cookie: researcher,
     })
-    assert(csv.text.split('\n')[0]?.includes(',promptVersion,'), `${dataset}: CSV header`)
+    const header = csv.text.split('\n')[0] ?? ''
+    assert(header.includes(',promptVersion,'), `${dataset}: CSV header`)
+    assert(header.includes(',callRoomEncrypted,'), `${dataset}: CSV without the call encryption`)
   }
   return 200
 })
@@ -670,16 +677,18 @@ await check(
   }
 )
 
-await check('matrix webhook ignores the agent’s own membership (no dispatch loop)', async () => {
-  const { status, json } = await call('/api/sessions/matrix-webhook', {
-    headers: { authorization: `Bearer ${matrixSecret}` },
-    body: { ...memberEvent(matrixRoomId), sender: botUserId },
-  })
-  assert(status === 200, `status ${status}`)
-  const result = dataOf<{ action: string; reason?: string }>(json)
-  assert(result.action === 'ignored', `action ${result.action}`)
-  assert(result.reason === 'Own MatrixRTC membership', `reason ${result.reason}`)
-  return status
+await check('matrix webhook ignores the agent’s own memberships (no dispatch loop)', async () => {
+  for (const sender of [botUserId, callAccountUserId(botUserId)]) {
+    const { status, json } = await call('/api/sessions/matrix-webhook', {
+      headers: { authorization: `Bearer ${matrixSecret}` },
+      body: { ...memberEvent(matrixRoomId), sender },
+    })
+    assert(status === 200, `status ${status}`)
+    const result = dataOf<{ action: string; reason?: string }>(json)
+    assert(result.action === 'ignored', `${sender}: action ${result.action}`)
+    assert(result.reason === 'Own MatrixRTC membership', `${sender}: reason ${result.reason}`)
+  }
+  return 200
 })
 
 await check('agent presence rejects a missing agent secret (401)', async () => {
@@ -1557,6 +1566,108 @@ await check(
     return status
   }
 )
+
+interface AgentLogin {
+  userId: string
+  deviceId: string
+  accessToken: string
+  roomId: string
+}
+
+const agentCall = (sessionId: string, secret = agentSecret) =>
+  call(`/api/sessions/${sessionId}/agent-call`, {
+    method: 'POST',
+    headers: { 'x-agent-secret': secret },
+  })
+
+async function agentLogin(sessionId: string) {
+  const { status, json, response, text } = await agentCall(sessionId)
+  assert(status === 200, `status ${status}: ${text}`)
+  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
+  return dataOf<AgentLogin>(json)
+}
+
+await check('only the worker gets a call login, and only for an encrypted call', async () => {
+  const wrongSecret = await agentCall(ragSessionId, 'wrong-secret')
+  assert(wrongSecret.status === 401, `wrong secret: ${wrongSecret.status}`)
+  const asUser = await call(`/api/sessions/${ragSessionId}/agent-call`, {
+    method: 'POST',
+    cookie: researcher,
+  })
+  assert(asUser.status === 401, `researcher: ${asUser.status}`)
+  const missing = await agentCall(crypto.randomUUID())
+  assert(missing.status === 404, `missing session: ${missing.status}`)
+  const [legacy] = await db
+    .insert(tutoringSessions)
+    .values({ title: 'E2E sem criptografia', livekitRoomName: 'e2e-plain', matrixRoomId })
+    .returning()
+  assert(legacy, 'row inserted')
+  const unencrypted = await agentCall(legacy.id)
+  await call(`/api/sessions/${legacy.id}/end`, { cookie: researcher, method: 'POST' })
+  assert(unencrypted.status === 409, `unencrypted call: ${unencrypted.status}`)
+  expectEnvelopeError(unencrypted.json, 'CONFLICT')
+  return unencrypted.status
+})
+
+await check('each session has one working login of the shared call account', async () => {
+  const account = callAccountUserId(botUserId)
+  const register = await fetch(new URL('/_matrix/client/v3/register', homeserverUrl), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      type: 'm.login.application_service',
+      username: account.slice(1, account.indexOf(':')),
+      inhibit_login: true,
+    }),
+  })
+  const { errcode } = (await register.json()) as { errcode?: string }
+  assert(register.status === 200 || errcode === 'M_USER_IN_USE', `register: ${errcode}`)
+
+  // Marked here because new sessions are not encrypted yet.
+  const ids: string[] = []
+  for (const title of ['E2E login A', 'E2E login B']) {
+    const { json } = await call('/api/sessions', { cookie: researcher, body: { title } })
+    const { id } = dataOf<{ id: string }>(json)
+    await db
+      .update(tutoringSessions)
+      .set({ callRoomEncrypted: true })
+      .where(eq(tutoringSessions.id, id))
+    ids.push(id)
+  }
+  const [first = '', second = ''] = ids
+  try {
+    const other = await agentLogin(second)
+    const old = await agentLogin(first)
+    assert(old.userId === account, `account ${old.userId}`)
+    // Synapse refuses this to the bot's own account, the reason for this one.
+    const sync = await fetch(new URL('/_matrix/client/v3/sync', homeserverUrl), {
+      headers: { authorization: `Bearer ${old.accessToken}` },
+    })
+    assert(sync.status === 200, `sync: ${sync.status}`)
+
+    // Together, as when a dispatch is repeated: neither may remove the other's and leave none.
+    const logins = await Promise.all([agentLogin(first), agentLogin(first)])
+    const statuses = await Promise.all(
+      logins.map(({ accessToken }) => matrixWhoamiStatus(accessToken))
+    )
+    assert(statuses.sort().join() === '200,401', `two at once: ${statuses}`)
+    assert((await matrixWhoamiStatus(old.accessToken)) === 401, 'the older login still works')
+    assert((await matrixWhoamiStatus(other.accessToken)) === 200, 'another session lost its login')
+
+    await call(`/api/sessions/${first}/end`, { cookie: researcher, method: 'POST' })
+    for (const { accessToken } of logins) {
+      assert((await matrixWhoamiStatus(accessToken)) === 401, 'a login outlived its session')
+    }
+    assert((await matrixWhoamiStatus(other.accessToken)) === 200, 'ending took another login')
+    const afterEnd = await agentCall(first)
+    assert(afterEnd.status === 409, `after the end: ${afterEnd.status}`)
+    expectEnvelopeError(afterEnd.json, 'CONFLICT')
+    return afterEnd.status
+  } finally {
+    for (const id of ids)
+      await call(`/api/sessions/${id}/end`, { cookie: researcher, method: 'POST' })
+  }
+})
 
 await check('researcher ends a session', async () => {
   const { status, json } = await call(`/api/sessions/${audioOnlySessionId}/end`, {

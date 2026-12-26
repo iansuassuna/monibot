@@ -1,10 +1,21 @@
 import type { TutoringSessionRow } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
-import type { CreateTutoringSession, MatrixCallCredentials, TutoringSession } from '@monibot/types'
+import type {
+  AgentCallCredentials,
+  CreateTutoringSession,
+  MatrixCallCredentials,
+  TutoringSession,
+} from '@monibot/types'
 import { env } from '../env'
 import { HttpError } from '../lib/http-error'
-import { agentLivekitIdentity, callFocusFromRoomState, roomCreatedBy } from '../lib/matrix-rtc'
+import {
+  agentLivekitIdentity,
+  callFocusFromRoomState,
+  ENCRYPT_NEW_CALL_ROOMS,
+  roomCreatedBy,
+} from '../lib/matrix-rtc'
 import { sessionEventHub } from '../lib/session-event-hub'
+import { loginCallAccount, revokeCallAccount } from './call-account.service'
 import { ensureAgentDispatched, retireSessionAgent } from './livekit.service'
 import { getRoomState } from './matrix-client.service'
 import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
@@ -23,9 +34,11 @@ import {
 
 const logger = createLogger('CallService')
 
-/** Creates a session with its own encrypted Matrix call room. */
+/** Creates a session with its own Matrix call room. */
 export async function createSession(input: CreateTutoringSession): Promise<TutoringSession> {
-  return insertSession(input, await createCallRoom(input.title))
+  const callRoomEncrypted = ENCRYPT_NEW_CALL_ROOMS
+  const matrixRoomId = await createCallRoom(input.title, callRoomEncrypted)
+  return insertSession(input, { matrixRoomId, callRoomEncrypted })
 }
 
 /**
@@ -73,6 +86,25 @@ export async function enterCall(
   }
 }
 
+/**
+ * Gives the worker a Matrix login for a session's encrypted call, on a new device. The session's
+ * earlier login, left behind by a worker that died, stops working.
+ */
+export async function enterCallAsAgent(sessionId: string): Promise<AgentCallCredentials> {
+  const row = await getSessionRow(sessionId)
+  if (row.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
+  if (!row.callRoomEncrypted || !row.matrixRoomId) {
+    throw new HttpError(409, 'CONFLICT', 'Tutoring session has no encrypted call room')
+  }
+  const login = await loginCallAccount(sessionId)
+  // A session that ended meanwhile may have revoked its devices before this one existed.
+  if ((await getSessionRow(sessionId)).status === 'ended') {
+    await revokeCallAccount(sessionId)
+    throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
+  }
+  return { homeserverUrl: env.MATRIX_HOMESERVER_URL, ...login, roomId: row.matrixRoomId }
+}
+
 /** A student entered a session's call, whichever Matrix event said so. */
 export interface StudentJoinedFact {
   session: TutoringSessionRow
@@ -112,13 +144,20 @@ export async function studentJoined({
   return active
 }
 
-/** Ends the session and takes everyone out of its call; an ended session is left unchanged. */
+/**
+ * Ends the session and takes everyone out of its call. An ended session is left unchanged, except
+ * for logins of the shared call account that could not be revoked the first time.
+ */
 export async function endSession(id: string): Promise<TutoringSession> {
   const row = await getSessionRow(id)
-  if (row.status === 'ended') return toTutoringSession(row)
+  if (row.status === 'ended') {
+    if (row.callRoomEncrypted) await revokeCallAccount(id)
+    return toTutoringSession(row)
+  }
   const ended = await markSessionEnded(row)
   sessionEventHub.publishEnded(id)
   await retireSessionAgent(row.livekitRoomName, id)
+  if (row.callRoomEncrypted) await revokeCallAccount(id)
   if (row.matrixRoomId) await closeCallRoom(row.matrixRoomId, id)
   return toTutoringSession(ended)
 }

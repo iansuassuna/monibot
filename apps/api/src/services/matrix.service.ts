@@ -17,6 +17,7 @@ import {
   agentLeave,
   agentMembership,
   hashedLivekitIdentity,
+  isAgentAccount,
   isMembershipRenewalDue,
   isReplayedMembership,
   livekitFocusOf,
@@ -155,8 +156,8 @@ async function memberJoined(
 export async function handleCallMemberEvent(
   event: MatrixCallMemberEvent
 ): Promise<MatrixWebhookResult> {
-  // The agent's own membership comes back through the appservice; it is not a student joining.
-  if (event.sender === env.MATRIX_BOT_USER_ID) return OWN_MEMBERSHIP
+  // The agent's own memberships come back through the appservice; none is a student joining.
+  if (isAgentAccount(event.sender, env.MATRIX_BOT_USER_ID)) return OWN_MEMBERSHIP
   const session = await findOpenSession(event)
   if (!session) return NO_OPEN_SESSION
   if (!hasJoinedCall(event)) return { action: 'member_left', sessionId: session.id }
@@ -165,7 +166,7 @@ export async function handleCallMemberEvent(
 
 /** Handles an `m.rtc.member` sticky event, sent by Element Call in `matrix_2_0`. */
 async function handleRtcMemberEvent(event: MatrixRtcMemberEvent): Promise<MatrixWebhookResult> {
-  if (event.sender === env.MATRIX_BOT_USER_ID) return OWN_MEMBERSHIP
+  if (isAgentAccount(event.sender, env.MATRIX_BOT_USER_ID)) return OWN_MEMBERSHIP
   const session = await findOpenSession(event)
   if (!session) return NO_OPEN_SESSION
   const { member } = event.content

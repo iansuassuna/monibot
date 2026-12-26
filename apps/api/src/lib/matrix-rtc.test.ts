@@ -9,10 +9,12 @@ import {
   agentLivekitIdentity,
   agentMembership,
   agentMembershipId,
+  callAccountUserId,
   callFocusFromRoomState,
   callMembershipStateKey,
   callRoomCreation,
   hashedLivekitIdentity,
+  isAgentAccount,
   isMembershipRenewalDue,
   isReplayedMembership,
   isSessionDevice,
@@ -256,7 +258,8 @@ describe('isReplayedMembership', () => {
 })
 
 describe('callRoomCreation', () => {
-  const request = callRoomCreation({ name: 'Monitoria — Laços', botUserId: BOT })
+  const room = { name: 'Monitoria — Laços', botUserId: BOT }
+  const request = callRoomCreation({ ...room, encrypted: false })
   const initialState = (type: string) =>
     request.initial_state.find((event) => event.type === type)?.content
 
@@ -291,6 +294,36 @@ describe('callRoomCreation', () => {
 
   test('keeps the bot as the only administrator', () => {
     expect(request.power_level_content_override.users).toEqual({ [BOT]: 100 })
+  })
+
+  test('an unencrypted room says nothing of encryption: Element Call would drop the shared key', () => {
+    expect(JSON.stringify(request)).not.toContain('encryption')
+  })
+
+  test('an encrypted room and its slot agree, or Element Call and MoniBot pick different keys', () => {
+    const { initial_state } = callRoomCreation({ ...room, encrypted: true })
+    const content = (type: string) => initial_state.find((event) => event.type === type)?.content
+    expect(content('m.room.encryption')).toEqual({ algorithm: 'm.megolm.v1.aes-sha2' })
+    expect(content('org.matrix.msc4143.rtc.slot')).toEqual({
+      status: 'open',
+      application: { type: 'm.call' },
+      encryption: { type: 'org.matrix.msc4143.per_member' },
+    })
+  })
+})
+
+describe('isAgentAccount', () => {
+  test('knows both accounts of MoniBot, whatever its name and server', () => {
+    for (const bot of ['@monibot:localhost', '@tutor:matrix.example.org:8448']) {
+      expect(isAgentAccount(bot, bot)).toBe(true)
+      expect(isAgentAccount(callAccountUserId(bot), bot)).toBe(true)
+    }
+    expect(callAccountUserId('@tutor:example.org:8448')).toBe('@tutor-chamada:example.org:8448')
+  })
+
+  test('takes neither a student nor the same name on another server for MoniBot', () => {
+    expect(isAgentAccount('@aluno-0123:localhost', '@monibot:localhost')).toBe(false)
+    expect(isAgentAccount('@monibot-chamada:example.org', '@monibot:localhost')).toBe(false)
   })
 })
 

@@ -44,6 +44,11 @@ export const tutoringSessions = pgTable(
     livekitRoomName: text('livekit_room_name').notNull(),
     /** Whether `livekitRoomName` is the room the call runs in, not the one minted at creation. */
     callRoomAdopted: boolean('call_room_adopted').notNull().default(false),
+    /**
+     * Whether the Matrix call room is encrypted, so each participant has their own media key.
+     * Fixed at creation; false in sessions that share one key (`e2eeKeyCiphertext`).
+     */
+    callRoomEncrypted: boolean('call_room_encrypted').notNull().default(false),
     ragEnabled: boolean('rag_enabled').notNull().default(true),
     avatarEnabled: boolean('avatar_enabled').notNull().default(true),
     llmModel: text('llm_model').notNull().default(DEFAULT_LLM_MODEL),
