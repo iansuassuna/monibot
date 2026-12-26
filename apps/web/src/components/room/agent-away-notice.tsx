@@ -1,5 +1,7 @@
-import { Alert } from '@/components/ui/alert'
+import { AlertTriangle, PhoneCall } from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 
 interface AgentAwayNoticeProps {
   calling: boolean
@@ -10,16 +12,31 @@ interface AgentAwayNoticeProps {
 export function AgentAwayNotice({ calling, onCall }: AgentAwayNoticeProps) {
   if (calling) {
     return (
-      <p role="status" className="rounded-lg border px-4 py-3 text-sm">
-        O MoniBot saiu da chamada. Chamando de novo…
-      </p>
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/60 px-4 py-2.5 text-foreground text-sm"
+      >
+        <Spinner aria-hidden="true" className="size-4 shrink-0 text-primary" />
+        <span>O MoniBot saiu da chamada. Chamando de novo…</span>
+      </div>
     )
   }
+
   return (
-    <Alert className="flex flex-wrap items-center justify-between gap-3">
-      O MoniBot não está na chamada.
-      <Button size="sm" onClick={onCall}>
-        Chamar o MoniBot
+    <Alert className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-warning/40 bg-warning/10 px-4 py-3 text-foreground">
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning-ink" />
+        <div className="flex flex-col gap-0.5">
+          <AlertTitle className="font-semibold text-sm">O MoniBot não está na chamada</AlertTitle>
+          <AlertDescription className="text-muted-foreground text-xs">
+            Você pode chamá-lo de volta sem sair da sala.
+          </AlertDescription>
+        </div>
+      </div>
+      <Button size="sm" variant="outline" onClick={onCall} className="shrink-0 rounded-lg">
+        <PhoneCall aria-hidden="true" className="size-3.5" />
+        <span>Chamar o MoniBot</span>
       </Button>
     </Alert>
   )
