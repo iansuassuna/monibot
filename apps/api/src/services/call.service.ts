@@ -11,6 +11,7 @@ import type {
   TutoringSession,
 } from '@monibot/types'
 import { env } from '../env'
+import { finishEncryptedEntry } from '../lib/encrypted-entry'
 import { HttpError, upstreamUnavailable } from '../lib/http-error'
 import {
   agentLivekitIdentity,
@@ -110,15 +111,12 @@ async function enterEncryptedCall(
   roomId: string,
   participant: CallParticipant
 ): Promise<StudentCallCredentials> {
-  const [login] = await Promise.all([
+  const login = await finishEncryptedEntry(
     loginStudentOnNewDevice(session.id, roomId, participant),
     callAgent(session, roomId),
-  ])
-  // A session that ended meanwhile may have revoked its devices before this one existed.
-  if ((await getSessionRow(session.id)).status === 'ended') {
-    await removeStudentDevices(login.userId, session.id)
-    throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
-  }
+    async () => (await getSessionRow(session.id)).status === 'ended',
+    (userId) => removeStudentDevices(userId, session.id)
+  )
   return {
     homeserverUrl: env.MATRIX_PUBLIC_URL ?? env.MATRIX_HOMESERVER_URL,
     elementCallUrl: env.ELEMENT_CALL_URL,

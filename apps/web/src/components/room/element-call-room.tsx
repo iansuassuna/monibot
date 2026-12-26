@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useAwaitAgent, useEnterCall } from '@/hooks/queries/sessions'
-import { RecallLimit } from '@/lib/agent-call'
+import { presenceOnCallSuccess, RecallLimit } from '@/lib/agent-call'
 import { AGENT_STATE_LABELS } from '@/lib/labels'
 import { useAgentStateStore } from '@/stores/agent-state-store'
 import { useRoomStore } from '@/stores/room-store'
@@ -32,7 +32,6 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
   const agentArrival = useAwaitAgent(sessionId)
   const [recallLimit] = useState(() => new RecallLimit())
   const [studentInCall, setStudentInCall] = useState(false)
-  const applyPresence = useAgentStateStore((state) => state.applyPresence)
   const agentPresent = useAgentStateStore((state) => state.agentPresent)
   const agentArrived = useAgentStateStore((state) => state.agentArrived)
   const agentState = useAgentStateStore((state) => state.state)
@@ -44,7 +43,7 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
     agentArrival.mutate(
       { call: true },
       // Not in the mutation itself, which outlives this page: the store may be another session's.
-      { onSuccess: (outcome) => outcome === 'already_in_call' && applyPresence(true) }
+      { onSuccess: presenceOnCallSuccess() }
     )
   const enter = () =>
     credentials.mutate(undefined, {
@@ -68,7 +67,8 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
   const enterStep = (): EnterCallStep => {
     if (credentials.isPending) return 'preparing'
     if (!credentials.data) return 'ready'
-    return agentArrival.isError ? 'agent_missing' : 'calling_agent'
+    // A successful but stale answer can leave the call unopened. Allow another attempt.
+    return agentArrival.isError || agentArrival.isSuccess ? 'agent_missing' : 'calling_agent'
   }
   // An encrypted call opens once MoniBot has arrived, and stays open if he leaves.
   const openCall = !encrypted || agentArrived ? credentials.data : undefined

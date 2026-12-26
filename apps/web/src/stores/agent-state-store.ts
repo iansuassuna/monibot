@@ -15,6 +15,7 @@ interface AgentStateStore {
   sources: AgentSource[]
   lastEventAt: number
   /** Whether MoniBot is in the call. */
+  presenceRevision: number
   agentPresent: boolean
   /** Whether MoniBot has been in the call since this page began to follow the session. */
   agentArrived: boolean
@@ -28,6 +29,7 @@ const initialState = {
   transcript: [] as TranscriptEntry[],
   sources: [] as AgentSource[],
   lastEventAt: 0,
+  presenceRevision: 0,
   agentPresent: false,
   agentArrived: false,
 }
@@ -74,10 +76,12 @@ export const useAgentStateStore = create<AgentStateStore>()(
         }),
       applyPresence: (present) =>
         set((current) => ({
+          presenceRevision: current.presenceRevision + 1,
           agentPresent: present,
           agentArrived: current.agentArrived || present,
         })),
-      reset: () => set(initialState),
+      reset: () =>
+        set((current) => ({ ...initialState, presenceRevision: current.presenceRevision + 1 })),
     }),
     { name: 'agent-state-store' }
   )

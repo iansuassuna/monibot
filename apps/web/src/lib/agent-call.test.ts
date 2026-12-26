@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { useAgentStateStore } from '@/stores/agent-state-store'
-import { agentArrival, RecallLimit } from './agent-call'
+import { agentArrival, presenceOnCallSuccess, RecallLimit } from './agent-call'
 import { AgentArrivalTimeoutError } from './errors'
 
 const { applyPresence, reset } = useAgentStateStore.getState()
@@ -48,4 +48,23 @@ describe('RecallLimit', () => {
     for (const now of [0, 1, 2, 60_000, 120_000]) limit.take(now)
     expect(limit.take(5 * 60_000)).toBe(true)
   })
+})
+
+test('a delayed call response cannot undo a newer departure', () => {
+  presenceOnCallSuccess()('already_in_call')
+  expect(useAgentStateStore.getState().agentPresent).toBe(true)
+  applyPresence(false)
+  const complete = presenceOnCallSuccess()
+  applyPresence(false)
+  complete('already_in_call')
+  expect(useAgentStateStore.getState()).toMatchObject({ agentPresent: false, agentArrived: true })
+})
+
+test('a newer absence keeps the call closed until a fresh retry succeeds', () => {
+  const complete = presenceOnCallSuccess()
+  applyPresence(false)
+  complete('already_in_call')
+  expect(useAgentStateStore.getState().agentArrived).toBe(false)
+  presenceOnCallSuccess()('already_in_call')
+  expect(useAgentStateStore.getState().agentArrived).toBe(true)
 })

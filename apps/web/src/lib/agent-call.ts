@@ -39,3 +39,14 @@ export class RecallLimit {
     return true
   }
 }
+
+/** A departure during the request takes precedence even if presence was already false. */
+export function presenceOnCallSuccess() {
+  const revision = useAgentStateStore.getState().presenceRevision
+  return (outcome: string) => {
+    const current = useAgentStateStore.getState()
+    if (outcome === 'already_in_call' && current.presenceRevision === revision) {
+      current.applyPresence(true)
+    }
+  }
+}

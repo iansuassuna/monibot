@@ -12,8 +12,8 @@ import {
   MAX_DISPATCH_ATTEMPTS,
   nextArrivalCheck,
 } from '../lib/agent-dispatch'
+import { ArrivalChecks } from '../lib/arrival-checks'
 import { upstreamUnavailable } from '../lib/http-error'
-import { KeyedQueue } from '../lib/keyed-queue'
 import { sessionEventHub } from '../lib/session-event-hub'
 
 const logger = createLogger('LivekitService')
@@ -76,22 +76,16 @@ export function ensureAgentDispatched(
   roomName: string,
   metadata: AgentDispatchMetadata
 ): Promise<boolean> {
-  return dispatchAgent(roomName, metadata, 1)
-}
-
-/** The dispatch in progress per LiveKit room of an encrypted call. */
-const dispatching = new KeyedQueue()
-
-function dispatchAgent(
-  roomName: string,
-  metadata: AgentDispatchMetadata,
-  attempt: number
-): Promise<boolean> {
+  const attempt = 1
   const dispatch = () => dispatchMissingAgent(roomName, metadata, attempt)
   // Pages ask for the agent themselves in an encrypted call, often at the same moment: two that
   // both found no dispatch would bring in two agents.
-  return metadata.callAccountUserId === undefined ? dispatch() : dispatching.run(roomName, dispatch)
+  return metadata.callAccountUserId === undefined
+    ? dispatch()
+    : arrivalChecks.queue.run(roomName, dispatch)
 }
+
+const arrivalChecks = new ArrivalChecks()
 
 async function dispatchMissingAgent(
   roomName: string,
@@ -144,20 +138,22 @@ async function dispatchMissingAgent(
  * another job ends) and removes the dispatch, leaving the student alone in the call.
  */
 function watchAgentArrival(roomName: string, metadata: AgentDispatchMetadata, attempt: number) {
-  const checkAfter = (delayMs: number, check: typeof checkAgentArrival) =>
-    setTimeout(() => {
-      check(roomName, metadata, attempt).catch((error: unknown) =>
-        logger.warn('Agent arrival check failed', {
-          roomName,
-          sessionId: metadata.sessionId,
-          error,
-        })
-      )
-    }, delayMs)
-  checkAfter(DISPATCH_JOIN_GRACE_MS + ARRIVAL_CHECK_MARGIN_MS, checkAgentArrival)
-  if (metadata.callAccountUserId !== undefined) {
-    checkAfter(LOST_DISPATCH_CHECK_MS, replaceLostDispatch)
+  const lateMs = DISPATCH_JOIN_GRACE_MS + ARRIVAL_CHECK_MARGIN_MS
+  const check = () => checkAgentArrival(roomName, metadata, attempt)
+  const failed = (error: unknown) =>
+    logger.warn('Agent arrival check failed', { roomName, sessionId: metadata.sessionId, error })
+  if (metadata.callAccountUserId === undefined) {
+    setTimeout(() => check().catch(failed), lateMs)
+    return
   }
+  arrivalChecks.watch(
+    roomName,
+    LOST_DISPATCH_CHECK_MS,
+    lateMs,
+    () => replaceLostDispatch(roomName, metadata, attempt),
+    check,
+    failed
+  )
 }
 
 /** Dispatches again when LiveKit has already dropped the dispatch; a slow agent keeps his. */
@@ -201,7 +197,8 @@ async function checkAgentArrival(
     sessionId: metadata.sessionId,
     attempt,
   })
-  await dispatchAgent(roomName, metadata, attempt + 1)
+  // Encrypted checks already hold the room queue.
+  await dispatchMissingAgent(roomName, metadata, attempt + 1)
 }
 
 /**
