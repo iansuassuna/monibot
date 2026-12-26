@@ -1,6 +1,15 @@
 'use client'
 
-import { Bar, BarChart, CartesianGrid, Legend, Tooltip, XAxis, YAxis } from 'recharts'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Tooltip,
+  XAxis,
+  type XAxisTickContentProps,
+  YAxis,
+} from 'recharts'
 import { ChartContainer } from '@/components/ui/chart'
 import { ChartTooltip } from './chart-tooltip'
 import { CONDITION_CHART_CONFIG, type ConditionSeries } from './conditions'
@@ -10,10 +19,10 @@ interface GroupedBarChartProps {
   categoryKey: string
   series: readonly ConditionSeries[]
   format: (value: number) => string
-  /** Tick labels omit the unit; the axis label carries it. */
+  /** Tick labels omit the unit; the card title carries it. */
   axisFormat?: (value: number) => string
-  yDomain?: [number, number]
-  yLabel: string
+  /** Names the statistic in the tooltip title. */
+  tooltipSuffix: string
   height?: number
 }
 
@@ -24,19 +33,18 @@ export function GroupedBarChart({
   series,
   format,
   axisFormat = format,
-  yDomain,
-  yLabel,
+  tooltipSuffix,
   height = 300,
 }: GroupedBarChartProps) {
   return (
     <ChartContainer
       config={CONDITION_CHART_CONFIG}
-      className="aspect-auto w-full"
+      className="aspect-auto w-full [&_.recharts-surface]:rounded-md [&_.recharts-surface]:focus-visible:ring-3 [&_.recharts-surface]:focus-visible:ring-ring/50"
       style={{ height }}
     >
       <BarChart
         data={data}
-        margin={{ top: 8, right: 8, bottom: 0, left: 8 }}
+        margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
         barGap={2}
         barCategoryGap="22%"
       >
@@ -45,34 +53,35 @@ export function GroupedBarChart({
           dataKey={categoryKey}
           tickLine={false}
           axisLine={{ stroke: 'var(--border)' }}
-          tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
+          interval={0}
+          height={40}
+          tick={StageTick}
         />
         <YAxis
-          domain={yDomain}
           tickLine={false}
           axisLine={false}
-          width={60}
+          width={48}
           tickFormatter={axisFormat}
           tick={{ fill: 'var(--muted-foreground)', fontSize: 12 }}
-          label={{
-            value: yLabel,
-            angle: -90,
-            position: 'insideLeft',
-            fill: 'var(--muted-foreground)',
-            fontSize: 11,
-            dx: -4,
-          }}
         />
         <Tooltip
+          filterNull={false}
           cursor={{ fill: 'var(--muted)', opacity: 0.6 }}
           content={({ active, label, payload }) => (
-            <ChartTooltip active={active} label={label} payload={payload} format={format} />
+            <ChartTooltip
+              active={active}
+              label={`${label} · ${tooltipSuffix}`}
+              payload={payload}
+              format={format}
+            />
           )}
         />
         <Legend
+          verticalAlign="top"
+          align="right"
           iconType="circle"
           iconSize={8}
-          wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+          wrapperStyle={{ fontSize: 12, paddingBottom: 12 }}
           formatter={(value) => <span className="text-muted-foreground">{value}</span>}
         />
         {series.map((condition) => (
@@ -87,5 +96,20 @@ export function GroupedBarChart({
         ))}
       </BarChart>
     </ChartContainer>
+  )
+}
+
+/** One word per line, so that all six stages fit on a phone and none is skipped. */
+function StageTick({ x, y, payload }: XAxisTickContentProps) {
+  return (
+    <text x={x} y={y} textAnchor="middle" fill="var(--muted-foreground)" fontSize={12}>
+      {String(payload.value)
+        .split(' ')
+        .map((word, index) => (
+          <tspan key={word} x={x} dy={index === 0 ? '0.71em' : '1.2em'}>
+            {word}
+          </tspan>
+        ))}
+    </text>
   )
 }
