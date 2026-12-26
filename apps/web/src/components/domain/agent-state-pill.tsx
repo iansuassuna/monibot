@@ -1,0 +1,169 @@
+import type { AgentState } from '@monibot/types'
+import { AudioLines, Brain, Ear, type LucideIcon, Mic, PauseCircle, Search } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Spinner } from '@/components/ui/spinner'
+import { AGENT_STATE_LABELS } from '@/lib/labels'
+import { cn } from '@/lib/utils'
+
+export type AgentActivityKind = 'none' | 'spinner' | 'waveform'
+
+export interface AgentStateVisual {
+  label: string
+  icon: LucideIcon
+  activity: AgentActivityKind
+  pillClassName: string
+}
+
+const AGENT_STATE_VISUALS = {
+  idle: {
+    icon: PauseCircle,
+    activity: 'none',
+    pillClassName: 'bg-agent-idle text-agent-idle-fg border-agent-idle-fg/20',
+  },
+  listening: {
+    icon: Mic,
+    activity: 'waveform',
+    pillClassName: 'bg-agent-listening text-agent-listening-fg border-agent-listening-fg/25',
+  },
+  understanding: {
+    icon: Ear,
+    activity: 'spinner',
+    pillClassName:
+      'bg-agent-understanding text-agent-understanding-fg border-agent-understanding-fg/25',
+  },
+  searching_rag: {
+    icon: Search,
+    activity: 'waveform',
+    pillClassName: 'bg-agent-searching text-agent-searching-fg border-agent-searching-fg/25',
+  },
+  thinking: {
+    icon: Brain,
+    activity: 'spinner',
+    pillClassName: 'bg-agent-thinking text-agent-thinking-fg border-agent-thinking-fg/25',
+  },
+  speaking: {
+    icon: AudioLines,
+    activity: 'waveform',
+    pillClassName: 'bg-agent-speaking text-agent-speaking-fg border-agent-speaking-fg/25',
+  },
+} as const satisfies Record<
+  AgentState,
+  { icon: LucideIcon; activity: AgentActivityKind; pillClassName: string }
+>
+
+/** Resolves the semantic tokens, icon, and calm motion indicator for any canonical `AgentState`. */
+export function getAgentStateVisual(state: AgentState): AgentStateVisual {
+  const config = AGENT_STATE_VISUALS[state]
+  return {
+    label: AGENT_STATE_LABELS[state],
+    icon: config.icon,
+    activity: config.activity,
+    pillClassName: config.pillClassName,
+  }
+}
+
+/** Formats the visible pt-BR label for `AgentStatePill`, optionally prefixed with `MoniBot: `. */
+export function formatAgentStateText(state: AgentState, showPrefix = false): string {
+  const label = AGENT_STATE_LABELS[state]
+  return showPrefix ? `MoniBot: ${label}` : label
+}
+
+export interface AgentStatePillProps {
+  state: AgentState
+  size?: 'sm' | 'md'
+  showPrefix?: boolean
+  className?: string
+}
+
+function CalmWaveform({ size }: { size: 'sm' | 'md' }) {
+  return (
+    <svg
+      width={size === 'sm' ? 14 : 16}
+      height={size === 'sm' ? 12 : 14}
+      viewBox="0 0 16 14"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect
+        x="1"
+        y="4"
+        width="2"
+        height="6"
+        rx="1"
+        fill="currentColor"
+        className="origin-center animate-pulse motion-reduce:animate-none"
+      />
+      <rect
+        x="5"
+        y="2"
+        width="2"
+        height="10"
+        rx="1"
+        fill="currentColor"
+        className="origin-center animate-pulse [animation-delay:180ms] motion-reduce:animate-none"
+      />
+      <rect
+        x="9"
+        y="3"
+        width="2"
+        height="8"
+        rx="1"
+        fill="currentColor"
+        className="origin-center animate-pulse [animation-delay:360ms] motion-reduce:animate-none"
+      />
+      <rect
+        x="13"
+        y="5"
+        width="2"
+        height="4"
+        rx="1"
+        fill="currentColor"
+        className="origin-center animate-pulse [animation-delay:120ms] motion-reduce:animate-none"
+      />
+    </svg>
+  )
+}
+
+/**
+ * Calm voice-agent status pill covering all 6 canonical `AgentState` values with polite live-region
+ * semantics and reduced-motion compliance.
+ */
+export function AgentStatePill({
+  state,
+  size = 'md',
+  showPrefix = false,
+  className,
+}: AgentStatePillProps) {
+  const visual = getAgentStateVisual(state)
+  const Icon = visual.icon
+
+  return (
+    <Badge
+      variant="outline"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-agent-state={state}
+      className={cn(
+        'rounded-full font-medium transition-colors',
+        size === 'sm' ? 'gap-1.5 px-2.5 py-1 text-xs' : 'gap-2 px-3.5 py-1.5 text-[12.5px]',
+        visual.pillClassName,
+        className
+      )}
+    >
+      <Icon className={cn('shrink-0', size === 'sm' ? 'size-3' : 'size-3.5')} aria-hidden="true" />
+      <span>{formatAgentStateText(state, showPrefix)}</span>
+      {visual.activity === 'waveform' && <CalmWaveform size={size} />}
+      {visual.activity === 'spinner' && (
+        <Spinner
+          aria-hidden="true"
+          className={cn(
+            'shrink-0 motion-reduce:animate-none',
+            size === 'sm' ? 'size-3' : 'size-3.5'
+          )}
+        />
+      )}
+    </Badge>
+  )
+}
