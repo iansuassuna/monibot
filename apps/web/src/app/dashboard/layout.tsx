@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { requireResearcherSession } from '@/lib/server-session'
+import { DashboardShell } from './dashboard-shell'
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
-  await requireResearcherSession('/dashboard')
-  return <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-8">{children}</main>
+  const session = await requireResearcherSession('/dashboard')
+  return <DashboardShell researcherName={session.user.name}>{children}</DashboardShell>
 }
