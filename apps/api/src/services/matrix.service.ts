@@ -31,6 +31,7 @@ import { findRoomWithParticipant } from './livekit.service'
 import {
   ensureDisplayName,
   getLivekitTransport,
+  isInRoom,
   joinRoom,
   listDelayedEvents,
   scheduleStickyEvent,
@@ -254,6 +255,8 @@ async function withdrawAgentMembership(
   const published = publishedMemberships.get(sessionId)
   publishedMemberships.delete(sessionId)
   if (published) await updateDelayedEvent(published.delayId, 'cancel')
+  // Ending a session closes its room, usually before the worker reports that it left.
+  if (!(await isInRoom(roomId))) return { matrixMembership: 'not_applicable' }
   await sendStickyEvent(
     roomId,
     RTC_MEMBER_EVENT_TYPE,
