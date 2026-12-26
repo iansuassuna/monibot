@@ -12,10 +12,10 @@ The whole system can also run on Railway, for tests over the internet (*On Railw
 
 ## Status
 
-As of 2026-12-24. The plan and the technical decisions are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
+As of 2026-12-25. The plan and the technical decisions are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
 
 - **Working end to end**: a voice call through Element Call in the four conditions, per-turn telemetry, the SUS/TAM questionnaire, metrics and exports. Tested locally and, with two students on different networks, on Railway.
-- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25; full voice calls passed locally that day, not yet on Railway. One key per participant comes next, then stages 7 and 8 (call frontend, ports and adapters).
+- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25; voice calls passed that day, locally and on Railway. One key per participant comes next (plan approved and tried in a throwaway proof, not in use yet), then stages 7 and 8 (call frontend, ports and adapters).
 - **Not ready for real student data.** Still open before the data collection:
   - where the collection runs, and with which LLM and Whisper model;
   - a database backup with a tested restore, and deleting the test sessions.
@@ -317,7 +317,7 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 - **The first 3 seconds of MoniBot's first speech**: what the student says then is ignored, without warning (LiveKit's echo protection). Ask students to wait for the greeting.
 - **A class on one network** shares one IP, and the sign-in limits count by IP: of 6 simultaneous sign-ins, 3 were refused (measured locally). Space them out.
 - **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS, as `docker/external` does for tests.
-- **E2EE**: only Element Call's shared-key mode is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) would need MoniBot to run a full Matrix crypto device. A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
+- **E2EE**: only Element Call's shared-key mode is supported. Per-participant keys (Element Web / Element X, keys exchanged over Olm) need MoniBot to run a full Matrix crypto device: planned, not in use yet ([`docs/REFATORACAO.md`](docs/REFATORACAO.md), step 6.2, in Portuguese). A wrong or missing key fails silently in LiveKit (the audio is digital silence); the worker logs `E2EE key mismatch?` when an unmuted student track stays silent for 5 s.
 - **Sessions from before Matrix became mandatory** (`livekit_web`, or linked to a call started elsewhere) keep their data and can still be evaluated and ended, but no longer joined.
 - **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A hosted LLM avoids this (*Hosted LLM* above); a smaller model, a shorter history or capped answers would also help (not applied).

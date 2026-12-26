@@ -145,8 +145,8 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 4 | Redução dos scripts | Feita |
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
-| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamada de voz real feita no mesmo dia, local. Faltam uma chamada no Railway e a medição da latência |
-| 6.2 | Uma chave por participante | Aguarda a 6.1 |
+| 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Falta a medição da latência |
+| 6.2 | Uma chave por participante | Plano aprovado e prova feita em 2026-12-25; nada em uso ainda. A troca (onda 3) espera a medição da latência da 6.1 |
 | 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
 
@@ -301,9 +301,9 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
 - [x] Testar o Element Call no `matrix_2_0` com o MoniBot na mesma chamada, com voz. Feito em 2026-12-25, local, com o LiveKit local e o LLM na nuvem:
   - `test:voice-e2e` nas quatro condições (RAG e avatar, ligados e desligados): 13 de 13 verificações em cada uma. O MoniBot parou de falar em até 0,13 s depois da saída do aluno.
   - Uma chamada pelo navegador, com microfone, na condição RAG com avatar: perguntar, recarregar a página, fechar a aba, voltar e encerrar. O MoniBot ouviu e respondeu em todas as etapas: 4 turnos completos, nenhum descartado, 1 deles com material recuperado.
-- [ ] Repetir a chamada no Railway.
-- [ ] Decidir se o pedido de credenciais também deve chamar o MoniBot de volta no `matrix_2_0`. No `compatibility`, ele já o chama antes de o aluno entrar de novo (`wasInCall`, no `call.service.ts`). No `matrix_2_0`, tudo depende do evento da entrada: se o Synapse demorar a entregá-lo, ou se o aluno levar mais de 5 s para se conectar ao LiveKit, o MoniBot atrasa ou não vem. É o mesmo risco que a primeira entrada já tem nos dois modos.
-- [ ] Medir a latência nos dois modos, no mesmo commit e na mesma máquina, com as mesmas perguntas. Só o modo muda entre as medições.
+- [x] Repetir a chamada de voz no Railway. Feita em 2026-12-25, no `matrix_2_0`, e passou.
+- [ ] Decidir se o pedido de credenciais também deve chamar o MoniBot de volta no `matrix_2_0`. No `compatibility`, ele já o chama antes de o aluno entrar de novo (`wasInCall`, no `call.service.ts`). No `matrix_2_0`, tudo depende do evento da entrada: se o Synapse demorar a entregá-lo, ou se o aluno levar mais de 5 s para se conectar ao LiveKit, o MoniBot atrasa ou não vem. É o mesmo risco que a primeira entrada já tem nos dois modos. O plano da 6.2 resolve isso nas sessões com sala criptografada, a partir da onda 3: o MoniBot é chamado antes de o aluno entrar.
+- [ ] Medir a latência nos dois modos, no mesmo commit e na mesma máquina, com as mesmas perguntas. Só o modo muda entre as medições. Precisa vir antes da troca da 6.2: com a sala criptografada, a comparação com o `compatibility` deixa de ser possível.
 
 **Para a metodologia (2026-12-25):** a chamada passou do modo `compatibility` para o `matrix_2_0`.
 
@@ -326,13 +326,63 @@ As salas que já existem funcionam nos dois modos, e a API, o site e o worker ac
 
 **6.2 — Uma chave por participante**
 
-- [ ] Sala Matrix criptografada.
-- [ ] Uma chave por participante, no lugar da senha compartilhada.
-- [ ] Conta Matrix separada para o MoniBot, com o worker entrando como cliente Matrix.
-- [ ] Na página da chamada: ligar a criptografia do cliente Matrix e aceitar mensagens cifradas entre dispositivos, que o `widget-driver` hoje recusa.
-- [ ] Dispositivo novo do aluno a cada abertura da página.
-- [ ] Decidir o que fazer com as sessões já criadas, que têm sala sem criptografia e senha compartilhada.
-- [ ] Outra forma de saber quem entrou e saiu: em sala criptografada, o application service recebe só `m.room.encrypted`.
+Plano aprovado em 2026-12-25, depois de uma prova. **Nada disto está em uso:** até a onda 3, as chamadas continuam com a senha compartilhada.
+
+**O que muda:** hoje a API cria uma senha por sessão, guarda-a e a envia no link da chamada. Na 6.2, cada participante cria a própria chave e a envia, cifrada, só aos dispositivos que estão na chamada (MSC4143 e MSC4195). A senha sai do link, da API e das sessões novas.
+
+- A sala Matrix passa a ser criptografada: o Element Call só usa chaves por participante em sala criptografada e sem senha.
+- O MoniBot ganha uma segunda conta Matrix, `@monibot-chamada`, só para as chamadas, e o worker entra com ela como cliente Matrix. O Synapse não deixa a conta `@monibot` sincronizar.
+- Em sala criptografada, o application service recebe só `m.room.encrypted`. Quem informa à API a chegada do aluno passa a ser o worker.
+- Um dispositivo não lê a presença enviada antes de ele existir. Por isso o MoniBot entra antes do aluno, e cada lado reenvia a sua presença quando o outro chega com um dispositivo novo.
+
+**O que não dá:** proteção contra o nosso próprio servidor. A API continua podendo entrar no Matrix como o MoniBot ou como um aluno e, assim, participar de uma chamada.
+
+**Ordem aprovada.** Um PR por item, menos na onda 3, que é um só. Cada onda só começa depois do merge da anterior.
+
+Onda 1, itens independentes entre si, sem mudança nas chamadas:
+
+- [x] Documentação: este plano e o resultado da prova.
+- [ ] Worker: chaves próprias de mídia.
+- [ ] API, banco e Synapse: a conta de chamada do MoniBot, e a opção de sala criptografada, desligada.
+- [ ] Página da chamada: criptografia no cliente Matrix e mensagens cifradas entre dispositivos, que o `widget-driver` hoje recusa.
+- [ ] Worker: cliente Matrix, ainda sem uso na chamada.
+
+Onda 2, só para as sessões com sala criptografada, que não existem em uso até a onda 3:
+
+- [ ] API e página: o MoniBot é chamado antes do aluno, e o aluno recebe um dispositivo novo a cada abertura da página.
+- [ ] Worker: usar as chaves e o cliente Matrix na chamada, e informar a chegada do aluno.
+
+Onda 3, a troca, só depois de medir a latência (6.1), sem chamada em andamento e antes do início da coleta:
+
+- [ ] Criar as salas novas criptografadas, tirar a senha do link e registrar a mudança na metodologia, com data.
+- [ ] Recusar entradas nas sessões de antes da troca, no mesmo PR (abaixo).
+
+Onda 4:
+
+- [ ] Levar ao Railway e repetir lá a chamada de voz.
+
+Onda 5, depois que a chamada no Railway funcionar:
+
+- [ ] Limpeza: remover a senha compartilhada e o código que só ela usa. As colunas do banco ficam.
+
+**Sessões abertas de antes da troca** (decidido em 2026-12-25): deixam de aceitar entradas. A API responderá 409, e a página avisará que é preciso criar outra sessão. Os dados delas ficam e continuam podendo ser exportados.
+
+**Prova de 2026-12-25.** Feita em um ambiente local separado, com código descartável, que não entra na `main`. Usou a página real e o Element Call 0.30.2, um microfone sintético e um script de teste no lugar do worker, sem Whisper, LLM nem voz sintetizada. Ela mostra que as chaves funcionam; não testa uma monitoria completa nem mede a latência das respostas.
+
+| O que foi testado | Resultado |
+|---|---|
+| Áudio nos dois sentidos, por 60 s | Sem interrupções |
+| Duas trocas de chave no meio da chamada | Nenhuma falha no áudio |
+| Recarregar a página | Os dois voltaram a se ouvir em 2,5 s |
+| Reiniciar o worker | Os dois voltaram a se ouvir 1,5 s depois do início do novo |
+| Fechar a aba | Saída vista na hora, pelo LiveKit |
+| Matar o worker | O MoniBot some da chamada em cerca de 8 s, o tempo configurado na prova |
+| Participante sem as chaves | Recebeu só ruído e nenhum dado. Em uma chamada de controle, sem criptografia, recebeu os dois |
+| Nome da sala do LiveKit | Obtido antes de o aluno chegar |
+| Custo no worker | Cerca de 290 MB de memória e 14% de CPU; o maior bloqueio do event loop foi de 75 ms |
+
+- **Não confirmado:** a imagem do avatar depois de reiniciar o worker.
+- **Limitação:** um MoniBot reiniciado não consegue ler a saída do aluno no Matrix. A saída do aluno vem, então, do LiveKit.
 
 ### Etapa 7 — Frontend da chamada
 
@@ -473,7 +523,7 @@ Comportamentos do pipeline de voz a considerar nas etapas 6 e 8. Nada foi decidi
 | Criptografia | Chaves por participante no modo embutido | Senha compartilhada, porque o agente não troca chaves por Olm |
 | Agente | Não previsto | Próprio: a API recebe o `call.member`, chama o agente e publica a presença dele |
 
-Funciona enquanto as versões ficarem fixadas. A senha compartilhada e a presença do agente continuam nossas em qualquer versão.
+Funciona enquanto as versões ficarem fixadas. A senha compartilhada e a presença do agente continuam nossas em qualquer versão. Desde 2026-12-25, o plano é trocar a senha por uma chave por participante ([etapa 6.2](#etapas-61-e-62--migração-para-o-matrix_2_0)).
 
 Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.167.1, Element Call 0.30.2, `lk-jwt-service` 0.11.0):
 
@@ -483,7 +533,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
   - **Decisão de 2026-12-25:** migrar para o `matrix_2_0` mesmo assim, depois da etapa 6 e antes da etapa 7 ([etapas 6.1 e 6.2](#etapas-61-e-62--migração-para-o-matrix_2_0)). O `widget-driver` passará a aceitar sticky events, e o MoniBot, a acompanhar a identidade nova do aluno.
   - **Conferido em 2026-12-25**, em um ambiente descartável e sem o Element Call: em sala sem criptografia, o application service recebe legíveis as entradas e saídas em `m.rtc.member`; em sala criptografada, recebe só `m.room.encrypted`.
   - **Feito em 2026-12-25:** o `widget-driver` aceita sticky events (PR 51), o MoniBot acompanha a identidade nova (PR 50), e o modo configurado é o `matrix_2_0` (PR 54).
-  - **Testado em 2026-12-25:** chamada de voz real no `matrix_2_0`, com o MoniBot, local. Falta no Railway.
+  - **Testado em 2026-12-25:** chamada de voz real no `matrix_2_0`, com o MoniBot, local e no Railway.
 - **O que não muda:** o token do agente é gerado pela própria API, não pelo `lk-jwt-service`; o worker, o pipeline de voz e a telemetria não dependem desse fluxo.
 - **Webhook do LiveKit:** no fluxo novo, a saída da chamada fica com o `lk-jwt-service`, acionada por webhook do LiveKit. No Railway o `lk-jwt-service` está na internet e o webhook do LiveKit Cloud chega. O risco volta na ida para o laboratório, onde o servidor só é acessível pela VPN.
 - **Situação (2026-12-22):** migração concluída, em sete PRs pequenos (20 a 26), antes da coleta, para que ela use um só fluxo. O primeiro passo, o `lk-jwt-service` 0.10.1, veio com a consulta periódica ao LiveKit (`LIVEKIT_SANITY_CHECK_INTERVAL_SECONDS=30`). O Element Call delega a saída com atraso de 1 h, e sem webhook quem fechava a aba continuava na chamada. No teste local de 2026-12-21 a saída veio 26 s depois; na imagem anterior, o aluno ainda estava na chamada após 80 s.
@@ -518,7 +568,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; faltam a chamada no Railway e a medição da latência), chaves por participante e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; falta a medição da latência), chaves por participante (plano aprovado e prova feita em 2026-12-25) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
@@ -594,3 +644,5 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-24 | Backup do Postgres do Railway adiado para antes da coleta | Decidido pelo pesquisador |
 | 2026-12-24 | TTS próprio, para que uma resposta cortada não feche a sessão de voz | Aprovado, depois de reproduzir o problema |
 | 2026-12-25 | Começar a etapa 6 e, depois dela, migrar o Element Call para o `matrix_2_0` | Aprovado, em duas partes: primeiro o modo, com a senha compartilhada; depois, uma chave por participante. As duas vêm antes da etapa 7, e o modo nunca muda durante a coleta |
+| 2026-12-25 | Uma chave por participante (6.2), em cinco ondas | Aprovado, depois da prova. A troca só vem depois de medir a latência |
+| 2026-12-25 | Sessões ainda abertas de antes da troca para chaves por participante | Decidido pelo pesquisador: não aceitam novas entradas (409 e aviso para criar outra); os dados ficam e podem ser exportados |
