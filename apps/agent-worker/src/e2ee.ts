@@ -12,6 +12,7 @@ import {
 } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
 import { DecryptionWatchdog } from './decryption-watchdog'
+import { MEDIA_KEY_RING_SIZE } from './media-keys'
 
 const logger = createLogger('E2ee')
 
@@ -34,6 +35,25 @@ export function sharedKeyE2eeOptions(sharedKey: string): E2EEOptions {
       keyRingSize: 16,
       // KeyDerivationFunction.PBKDF2 (enum lives in @livekit/rtc-ffi-bindings, not a direct dependency).
       keyDerivationFunction: 0,
+    },
+    encryptionType: EncryptionType.GCM,
+  }
+}
+
+/**
+ * Element Call's per-participant mode (`matrix_2_0` in an encrypted room): no key at connection,
+ * each participant's arrives later (`applyMediaKeys`). HKDF and the ratchet window are Element
+ * Call's own values, verified against it; its key ring has 256 places, one more than ours can.
+ */
+export function perParticipantE2eeOptions(): E2EEOptions {
+  return {
+    keyProviderOptions: {
+      ratchetSalt: new TextEncoder().encode('LKFrameEncryptionKey'),
+      ratchetWindowSize: 10,
+      failureTolerance: -1,
+      keyRingSize: MEDIA_KEY_RING_SIZE,
+      // KeyDerivationFunction.HKDF
+      keyDerivationFunction: 1,
     },
     encryptionType: EncryptionType.GCM,
   }

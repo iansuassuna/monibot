@@ -13,6 +13,7 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json bun.lock bunfig.toml ./
+COPY patches/ patches/
 COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/logger/package.json packages/logger/
 COPY packages/types/package.json packages/types/

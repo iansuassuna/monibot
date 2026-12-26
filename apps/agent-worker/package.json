@@ -8,6 +8,7 @@
     "start": "bun --env-file=../../.env run src/main.ts start",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "test:media-keys-e2e": "bun --env-file=../../.env scripts/media-keys-e2e.ts",
     "test:voice-e2e": "bun --env-file=../../.env scripts/voice-e2e.ts"
   },
   "dependencies": {
