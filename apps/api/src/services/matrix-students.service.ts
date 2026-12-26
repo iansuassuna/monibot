@@ -51,9 +51,9 @@ const overlapping = new Map<string, OverlappingLogins>()
 
 /**
  * Puts the user in the call room and logs them in on a new device: a page keeps its encryption keys
- * in memory, so no other page load can take its device over. The student's earlier devices in the session are removed,
- * or every message would still be encrypted for them. Logins in progress at the same time keep each
- * other's device: neither page is an earlier one.
+ * in memory, so no other page load can take its device over. The student's earlier devices in the
+ * session are removed, or every message would still be encrypted for them. Logins in progress at the
+ * same time keep each other's device: neither page is an earlier one.
  */
 export async function loginStudentOnNewDevice(
   sessionId: string,

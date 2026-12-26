@@ -397,7 +397,10 @@ Onda 5, depois que a chamada no Railway funcionar:
 **Verificação da troca (2026-12-26), local:**
 
 - Pelo navegador, com a página e o Element Call reais, e voz, transcrição e LLM simulados: entrar, perguntar, recarregar, matar o worker, fechar a aba, voltar e encerrar. Do clique à saudação, 3,1 a 3,5 s. Depois de matar o worker, o MoniBot novo cumprimentou em 32 s. A senha não aparece no link nem na resposta da API.
-@@VOICE@@
+- `test:voice-e2e` nas quatro condições (RAG e avatar, ligados e desligados), agora com um cliente Matrix criptografado: 14 de 14 verificações em cada uma. Transcrição, busca e síntese reais.
+- Uma chamada pelo navegador, com a página e o Element Call reais e perguntas gravadas: 3 de 3 respondidas, ouvidas e gravadas.
+- **O LLM foi simulado** nessas chamadas com voz: o serviço gratuito tinha chegado ao limite diário (429). Por isso, os tempos delas não servem de medida.
+- **Falta:** uma chamada com uma pessoa ao microfone e o LLM de verdade, local e no Railway.
 
 **Como desfazer:** reverter o PR da onda 3. As sessões novas voltam a usar a senha, e as já criadas com sala criptografada continuam a funcionar. Depois da limpeza (onda 5), é preciso reverter também o PR dela.
 

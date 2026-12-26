@@ -414,7 +414,7 @@ describe('callMembershipStateKey', () => {
 describe('sessionDeviceId', () => {
   const SESSION = 'c87563d8-0f38-461c-bc66-25335a0dc781'
 
-  test('is the same every time, so the devices of a session can be told apart', () => {
+  test('never changes for a session, so all of its device ids start alike', () => {
     expect(sessionDeviceId(SESSION)).toBe(sessionDeviceId(SESSION))
   })
 
