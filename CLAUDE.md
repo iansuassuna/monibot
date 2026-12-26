@@ -22,7 +22,7 @@ Modular monolith on Bun Workspaces and Turborepo:
 | `01-monorepo-tooling.md` | root configs, `package.json`s, tsconfig presets, package boundaries |
 | `02-backend-hono.md` | `apps/api/**`: RPC chaining, validation, layers, error envelope, auth |
 | `03-database-drizzle.md` | `packages/db/**`: schema split, pgvector, queries, migrations |
-| `04-frontend-nextjs.md` | `apps/web/**`: RSC boundary, typed RPC client, TanStack Query, Zustand |
+| `04-frontend-nextjs.md` | `apps/web/**`: RSC boundary, typed RPC client, TanStack Query, Zustand, design system |
 | `05-voice-agent-matrix.md` | `apps/agent-worker/**`, LiveKit/Matrix/telemetry code in the API, `docker/**` |
 | `06-shared-contracts.md` | `packages/types/**`: schema naming, envelopes, constants |
 
@@ -45,6 +45,7 @@ Modular monolith on Bun Workspaces and Turborepo:
 - **Contracts**: every payload between processes is a Zod schema in `@monibot/types`, used by both sides. The web app calls the API only through `hc<AppType>`.
 - **Imports**: packages only through their `exports` entry points.
 - **Names**: files and folders `kebab-case` (`rag.service.ts`, `element-call-frame.tsx`), React components `PascalCase`, functions and variables `camelCase`, SQL identifiers `snake_case`.
+- **Frontend design**: every visual change in `apps/web` follows `docs/design-system/DESIGN.md`, with the exceptions listed in the `README.md` beside it.
 - **Logging**: `createLogger`, never `console.*`.
 - **Env**: `apps/api` and `apps/agent-worker` parse `process.env` once, in `src/env.ts`; packages read only their own documented variables. `apps/web` has no `src/env.ts` yet and reads `API_INTERNAL_URL` directly; do not add other direct reads.
 - **Comments**: names explain *what*; a comment exists only for a non-obvious *why*. TSDoc on exported APIs. No banner separators or commented-out code.

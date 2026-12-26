@@ -8,9 +8,9 @@ Material de projeto da etapa 7, feito no Stitch em 2026-12-25 e copiado para cá
 - `refs/`: resumo de cada design system de referência.
 - `screens/`: imagens das sete telas do Stitch. São maquetes, com dados inventados. O HTML não foi copiado porque não passa no Biome; ele pode ser exportado do [projeto no Stitch](https://stitch.google.com/projects/17166642287336710912), com a conta que tem acesso.
 
-## Onde o projeto não vale
+## Exceções: onde vale o código
 
-Quando este material e o código divergem, vale o código. Diferenças conhecidas:
+O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em `.claude/rules/04-frontend-nextjs.md`). As exceções são estas, em que vale o código:
 
 - **Faixas de similaridade (0,85 e 0,65):** não servem para o modelo de embeddings em uso. Os valores medidos estão em `packages/types/src/constants.ts`.
 - **Estilo do shadcn/ui:** o material diz `base-nova`; o app usa `radix-nova` (`apps/web/components.json`).
