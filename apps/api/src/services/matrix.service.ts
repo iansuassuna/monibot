@@ -132,6 +132,14 @@ async function memberJoined(
   event: MatrixMembershipEvent,
   identity: string | undefined
 ): Promise<MatrixWebhookResult> {
+  // There the worker reports who joins; a readable membership is a leftover or a mistake.
+  if (session.callRoomEncrypted) {
+    return {
+      action: 'ignored',
+      sessionId: session.id,
+      reason: 'The worker reports who joins an encrypted call',
+    }
+  }
   // The agent must join the participants' room, not the one minted at session creation. A member
   // without a LiveKit identity (older clients) falls back to the session's own room; one with an
   // identity but no connection has left, so dispatching would only open an empty room.
@@ -295,7 +303,8 @@ async function applyAgentPresence(
   state: AgentPresenceState
 ): Promise<AgentPresenceResult> {
   const session = await getSessionRow(sessionId)
-  if (!session.matrixRoomId) {
+  // In an encrypted call the worker announces MoniBot itself.
+  if (!session.matrixRoomId || session.callRoomEncrypted) {
     return { matrixMembership: 'not_applicable' }
   }
   const roomId = session.matrixRoomId

@@ -30,6 +30,11 @@ describe('elementCallWidgetUrl', () => {
     expect(params(url.href).get('password')).toBe('segredo-da-chamada')
   })
 
+  test('without a password sends none, or Element Call would take the call for a shared-key one', () => {
+    const url = elementCallWidgetUrl({ ...base, callPassword: undefined })
+    expect(params(url).has('password')).toBe(false)
+  })
+
   test('accepts a base URL with or without a trailing slash', () => {
     expect(elementCallWidgetUrl({ ...base, elementCallUrl: 'http://127.0.0.1:8090/' })).toBe(
       elementCallWidgetUrl(base)

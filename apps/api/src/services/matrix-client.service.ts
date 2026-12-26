@@ -3,7 +3,7 @@ import { type LivekitFocus, type MatrixStateEvent, matrixStateEventSchema } from
 import { z } from 'zod'
 import { env } from '../env'
 import { upstreamUnavailable } from '../lib/http-error'
-import { isSessionDevice, livekitFocusOf } from '../lib/matrix-rtc'
+import { CALL_SLOT_ID, isSessionDevice, livekitFocusOf, livekitRoomOf } from '../lib/matrix-rtc'
 
 const logger = createLogger('MatrixClient')
 
@@ -159,6 +159,31 @@ const transportsResponseSchema = z.object({ transports: z.array(z.unknown()) })
 export async function getLivekitTransport(): Promise<LivekitFocus | undefined> {
   const body = await expectOk('GET', '/_matrix/client/v1/rtc/transports')
   return livekitFocusOf(transportsResponseSchema.parse(body).transports)
+}
+
+const livekitTokenResponseSchema = z.object({ jwt: z.string() })
+
+/**
+ * Name of the LiveKit room a Matrix room's call runs in, known before anyone is there. Read from a
+ * token requested for `memberUserId`, a member of the Matrix room; the token is dropped.
+ */
+export async function findCallLivekitRoom(roomId: string, memberUserId: string): Promise<string> {
+  const transport = await getLivekitTransport()
+  if (!transport) throw upstreamUnavailable('LiveKit transport')
+  const body = await expectOk('POST', '/_matrix/client/v1/rtc/livekit/get_token', {
+    asUser: memberUserId,
+    body: {
+      server_name: memberUserId.slice(memberUserId.indexOf(':') + 1),
+      url: transport.url,
+      room_id: roomId,
+      slot_id: CALL_SLOT_ID,
+      member_id: crypto.randomUUID(),
+    },
+  })
+  const token = livekitTokenResponseSchema.safeParse(body)
+  const roomName = token.success ? livekitRoomOf(token.data.jwt) : undefined
+  if (!roomName) throw upstreamUnavailable('LiveKit token')
+  return roomName
 }
 
 /**

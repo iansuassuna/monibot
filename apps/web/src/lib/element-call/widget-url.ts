@@ -7,8 +7,8 @@ export interface ElementCallWidgetUrlInput {
   userId: string
   deviceId: string
   homeserverUrl: string
-  /** Shared-key E2EE password. */
-  callPassword: string
+  /** Shared-key E2EE password; without one, each participant of an encrypted room has their own key. */
+  callPassword?: string
 }
 
 /**
@@ -28,7 +28,7 @@ export function elementCallWidgetUrl(input: ElementCallWidgetUrlInput): string {
     confineToRoom: 'true',
     header: 'none',
     lang: 'pt-BR',
-    password: input.callPassword,
+    ...(input.callPassword === undefined ? {} : { password: input.callPassword }),
   })
   const room = new URL(
     'room',

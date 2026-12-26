@@ -21,6 +21,7 @@ import {
   LIVE_MEMBERSHIP_MAX_AGE_MS,
   livekitFocusOf,
   livekitIdentityOf,
+  livekitRoomOf,
   MEMBERSHIP_STICKY_MS,
   membersToRemove,
   pendingAgentLeaves,
@@ -456,5 +457,22 @@ describe('sessionDeviceId', () => {
 
   test('looks like a Matrix device id (uppercase letters and digits)', () => {
     expect(sessionDeviceId(SESSION)).toMatch(/^[A-Z0-9]{12}$/)
+  })
+})
+
+describe('livekitRoomOf', () => {
+  const token = (claims: unknown) =>
+    `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`
+
+  test('reads the room, whose name may carry characters base64 writes differently', () => {
+    expect(livekitRoomOf(token({ video: { room: 'Çalé+/sala?', roomJoin: true } }))).toBe(
+      'Çalé+/sala?'
+    )
+  })
+
+  test('an answer that is no token, or admits to no room, yields nothing instead of a wrong room', () => {
+    for (const jwt of ['', 'not-a-token', 'a.b.c', token({}), token({ video: { room: '' } })]) {
+      expect(livekitRoomOf(jwt)).toBeUndefined()
+    }
   })
 })

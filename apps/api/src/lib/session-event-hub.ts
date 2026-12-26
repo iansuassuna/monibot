@@ -19,6 +19,8 @@ interface LiveSession {
   agentState: SessionSnapshot['agentState']
   /** Set while MoniBot is present; fires when its reports stop. */
   presenceTimer: ReturnType<typeof setTimeout> | undefined
+  /** When MoniBot last arrived. */
+  agentJoinedAt: number | undefined
 }
 
 /** Whether the session's stream closes after this event. */
@@ -92,6 +94,24 @@ export class SessionEventHub {
     return stop
   }
 
+  /** Whether MoniBot is in the call, by its worker's reports. */
+  isAgentPresent(sessionId: string): boolean {
+    return this.#sessions.get(sessionId)?.presenceTimer !== undefined
+  }
+
+  /**
+   * When MoniBot last arrived (epoch ms), even if he has left since. Forgotten once nobody follows
+   * the session.
+   */
+  agentJoinedAt(sessionId: string): number | undefined {
+    return this.#sessions.get(sessionId)?.agentJoinedAt
+  }
+
+  /** Whether some page is following the session, in the call or waiting for MoniBot to open it. */
+  isWatched(sessionId: string): boolean {
+    return (this.#sessions.get(sessionId)?.listeners.size ?? 0) > 0
+  }
+
   /** Returns how many watchers the event reached. */
   publishAgentState(sessionId: string, event: AgentStateEvent): number {
     const session = this.#sessions.get(sessionId)
@@ -110,6 +130,8 @@ export class SessionEventHub {
     }
     const session = this.#open(sessionId)
     const arrived = session.presenceTimer === undefined
+    // Not a heartbeat: one of an agent on his way out may come after the next was called.
+    if (state === 'joined') session.agentJoinedAt = Date.now()
     clearTimeout(session.presenceTimer)
     session.presenceTimer = setTimeout(() => this.#agentLeft(sessionId), this.presenceTtlMs)
     if (arrived) this.#publish(session, { type: 'agent-presence', data: { present: true } })
@@ -151,6 +173,7 @@ export class SessionEventHub {
       listeners: new Set(),
       agentState: null,
       presenceTimer: undefined,
+      agentJoinedAt: undefined,
     }
     this.#sessions.set(sessionId, session)
     return session

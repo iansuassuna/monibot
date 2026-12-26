@@ -3,21 +3,28 @@ import type { AgentDispatchMetadata } from '@monibot/types'
 import { AgentDispatchClient, RoomServiceClient, TwirpError } from 'livekit-server-sdk'
 import { env } from '../env'
 import {
+  AGENT_PARTICIPANT_KIND,
   DISPATCH_JOIN_GRACE_MS,
   dispatchSessionId,
+  isAgentInRoom,
   isOrphanedDispatch,
   isSameDispatch,
   MAX_DISPATCH_ATTEMPTS,
   nextArrivalCheck,
 } from '../lib/agent-dispatch'
 import { upstreamUnavailable } from '../lib/http-error'
+import { KeyedQueue } from '../lib/keyed-queue'
+import { sessionEventHub } from '../lib/session-event-hub'
 
 const logger = createLogger('LivekitService')
 
-/** `ParticipantInfo_Kind.AGENT` from @livekit/protocol, which livekit-server-sdk does not re-export. */
-const AGENT_PARTICIPANT_KIND = 4
 /** Extra wait after the join grace period, so a dispatch past it counts as orphaned. */
 const ARRIVAL_CHECK_MARGIN_MS = 2000
+/**
+ * First check on the dispatch of an encrypted call: the page gives up after 20 s, before the join
+ * grace period has passed.
+ */
+const LOST_DISPATCH_CHECK_MS = 5000
 /** Seconds an agent-only room survives without a human participant. */
 const ROOM_EMPTY_TIMEOUT_S = 300
 
@@ -62,19 +69,35 @@ async function retireAgents(
  * agent. Element Call reuses one LiveKit room per Matrix room, so an agent left over from an
  * earlier session is retired first: it would otherwise log this session's turns under that one.
  * So is one with another identity, which the call would no longer show.
+ *
+ * @returns whether the agent is in the room already; if not, it is on its way.
  */
 export function ensureAgentDispatched(
   roomName: string,
   metadata: AgentDispatchMetadata
-): Promise<void> {
+): Promise<boolean> {
   return dispatchAgent(roomName, metadata, 1)
 }
 
-async function dispatchAgent(
+/** The dispatch in progress per LiveKit room of an encrypted call. */
+const dispatching = new KeyedQueue()
+
+function dispatchAgent(
   roomName: string,
   metadata: AgentDispatchMetadata,
   attempt: number
-): Promise<void> {
+): Promise<boolean> {
+  const dispatch = () => dispatchMissingAgent(roomName, metadata, attempt)
+  // Pages ask for the agent themselves in an encrypted call, often at the same moment: two that
+  // both found no dispatch would bring in two agents.
+  return metadata.callAccountUserId === undefined ? dispatch() : dispatching.run(roomName, dispatch)
+}
+
+async function dispatchMissingAgent(
+  roomName: string,
+  metadata: AgentDispatchMetadata,
+  attempt: number
+): Promise<boolean> {
   try {
     // Dispatch RPCs time out on a room that does not exist yet; createRoom is idempotent.
     await roomClient.createRoom({ name: roomName, emptyTimeout: ROOM_EMPTY_TIMEOUT_S })
@@ -83,17 +106,18 @@ async function dispatchAgent(
         dispatch.agentName === env.LIVEKIT_AGENT_NAME && isSameDispatch(dispatch.metadata, metadata)
     )
     if (existing) {
-      const agentInRoom = (await roomClient.listParticipants(roomName)).some(
-        (participant) =>
-          participant.kind === AGENT_PARTICIPANT_KIND &&
-          participant.identity === metadata.participantIdentity
-      )
+      const agentInRoom = isAgentInRoom(await roomClient.listParticipants(roomName), metadata)
       const orphaned = isOrphanedDispatch({
         createdAtNs: existing.state?.createdAt,
         agentInRoom,
+        // With a shared password, only the time since the dispatch counts.
+        agentJoinedAtMs:
+          metadata.callAccountUserId === undefined
+            ? undefined
+            : sessionEventHub.agentJoinedAt(metadata.sessionId),
         nowMs: Date.now(),
       })
-      if (!orphaned) return
+      if (!orphaned) return agentInRoom
       // A restarted worker leaves its dispatch behind; without replacing it no agent ever returns.
       logger.warn('Replacing an orphaned agent dispatch', {
         roomName,
@@ -107,6 +131,7 @@ async function dispatchAgent(
     })
     logger.info('Agent dispatched', { roomName, sessionId: metadata.sessionId, attempt })
     watchAgentArrival(roomName, metadata, attempt)
+    return false
   } catch (error) {
     logger.error('Agent dispatch failed', { roomName, error })
     throw upstreamUnavailable('LiveKit', error)
@@ -119,11 +144,31 @@ async function dispatchAgent(
  * another job ends) and removes the dispatch, leaving the student alone in the call.
  */
 function watchAgentArrival(roomName: string, metadata: AgentDispatchMetadata, attempt: number) {
-  setTimeout(() => {
-    checkAgentArrival(roomName, metadata, attempt).catch((error: unknown) =>
-      logger.warn('Agent arrival check failed', { roomName, sessionId: metadata.sessionId, error })
-    )
-  }, DISPATCH_JOIN_GRACE_MS + ARRIVAL_CHECK_MARGIN_MS)
+  const checkAfter = (delayMs: number, check: typeof checkAgentArrival) =>
+    setTimeout(() => {
+      check(roomName, metadata, attempt).catch((error: unknown) =>
+        logger.warn('Agent arrival check failed', {
+          roomName,
+          sessionId: metadata.sessionId,
+          error,
+        })
+      )
+    }, delayMs)
+  checkAfter(DISPATCH_JOIN_GRACE_MS + ARRIVAL_CHECK_MARGIN_MS, checkAgentArrival)
+  if (metadata.callAccountUserId !== undefined) {
+    checkAfter(LOST_DISPATCH_CHECK_MS, replaceLostDispatch)
+  }
+}
+
+/** Dispatches again when LiveKit has already dropped the dispatch; a slow agent keeps his. */
+async function replaceLostDispatch(
+  roomName: string,
+  metadata: AgentDispatchMetadata,
+  attempt: number
+): Promise<void> {
+  const dispatches = await dispatchClient.listDispatch(roomName)
+  if (dispatches.some((dispatch) => isSameDispatch(dispatch.metadata, metadata))) return
+  await checkAgentArrival(roomName, metadata, attempt)
 }
 
 async function checkAgentArrival(
@@ -133,12 +178,11 @@ async function checkAgentArrival(
 ): Promise<void> {
   const participants = await roomClient.listParticipants(roomName)
   const next = nextArrivalCheck({
-    agentInRoom: participants.some(
-      (participant) =>
-        participant.kind === AGENT_PARTICIPANT_KIND &&
-        participant.identity === metadata.participantIdentity
-    ),
-    studentInRoom: participants.some((participant) => participant.kind !== AGENT_PARTICIPANT_KIND),
+    agentInRoom: isAgentInRoom(participants, metadata),
+    studentWaiting:
+      participants.some((participant) => participant.kind !== AGENT_PARTICIPANT_KIND) ||
+      // The page of an encrypted call opens it only once the agent is there.
+      (metadata.callAccountUserId !== undefined && sessionEventHub.isWatched(metadata.sessionId)),
     attempt,
   })
   if (next === 'arrived') return

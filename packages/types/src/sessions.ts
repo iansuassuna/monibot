@@ -230,6 +230,16 @@ export const matrixCallCredentialsSchema = z.object({
 })
 export type MatrixCallCredentials = z.infer<typeof matrixCallCredentialsSchema>
 
+/**
+ * Answer to `POST /sessions/:id/call`. `encrypted` tells the page to start Matrix encryption: each
+ * participant of that call has their own media key, so there is no password.
+ */
+export const studentCallCredentialsSchema = z.discriminatedUnion('encrypted', [
+  matrixCallCredentialsSchema.extend({ encrypted: z.literal(false) }),
+  matrixCallCredentialsSchema.omit({ callPassword: true }).extend({ encrypted: z.literal(true) }),
+])
+export type StudentCallCredentials = z.infer<typeof studentCallCredentialsSchema>
+
 /** Matrix Application Service transaction pushed by the homeserver (Matrix AS API v1). */
 export const matrixTransactionSchema = z.object({
   events: z.array(z.looseObject({ type: z.string() })),

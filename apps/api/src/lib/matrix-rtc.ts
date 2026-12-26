@@ -6,6 +6,7 @@ import {
   type MatrixCallMemberEvent,
   type MatrixStateEvent,
 } from '@monibot/types'
+import { z } from 'zod'
 
 const CALL_MEMBER_EVENT_TYPES = new Set(['m.call.member', 'org.matrix.msc3401.call.member'])
 
@@ -13,7 +14,7 @@ const CALL_MEMBER_EVENT_TYPES = new Set(['m.call.member', 'org.matrix.msc3401.ca
 export const RTC_MEMBER_EVENT_TYPE = 'm.rtc.member'
 
 /** The slot of a room's one call; matrix-js-sdk writes `ROOM` where MSC4196 has `room`. */
-const CALL_SLOT_ID = 'm.call#ROOM'
+export const CALL_SLOT_ID = 'm.call#ROOM'
 const RTC_SLOT_EVENT_TYPE = 'org.matrix.msc4143.rtc.slot'
 
 /**
@@ -152,6 +153,18 @@ export const LIVE_MEMBERSHIP_MAX_AGE_MS = 30_000
 /** Whether a membership sent at `originServerTs` reaches the API as a delayed retry. */
 export function isReplayedMembership(originServerTs: number, now: number): boolean {
   return now - originServerTs > LIVE_MEMBERSHIP_MAX_AGE_MS
+}
+
+const livekitTokenClaimsSchema = z.object({ video: z.object({ room: z.string().min(1) }) })
+
+/** LiveKit room a token of lk-jwt-service admits to; the service alone knows how it names them. */
+export function livekitRoomOf(jwt: string): string | undefined {
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString())
+    return livekitTokenClaimsSchema.safeParse(claims).data?.video.room
+  } catch {
+    return undefined
+  }
 }
 
 export interface PollOptions {

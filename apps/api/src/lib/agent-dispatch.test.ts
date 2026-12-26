@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  AGENT_PARTICIPANT_KIND,
   DISPATCH_JOIN_GRACE_MS,
   dispatchSessionId,
+  isAgentInRoom,
   isOrphanedDispatch,
   isSameDispatch,
   MAX_DISPATCH_ATTEMPTS,
@@ -49,6 +51,33 @@ describe('isSameDispatch', () => {
   })
 })
 
+describe('an encrypted call', () => {
+  const wanted = { sessionId: SESSION_ID, callAccountUserId: '@monibot-chamada:localhost' }
+  const agent = { kind: AGENT_PARTICIPANT_KIND, identity: 'new-to-each-job' }
+
+  test('its dispatch is recognized, and never taken for one of a shared-password call', () => {
+    const shared = { sessionId: SESSION_ID, participantIdentity: 'Rry1ojzjgj' }
+    expect(isSameDispatch(JSON.stringify(wanted), wanted)).toBe(true)
+    expect(isSameDispatch(JSON.stringify(shared), wanted)).toBe(false)
+    expect(isSameDispatch(JSON.stringify(wanted), shared)).toBe(false)
+  })
+
+  test('its agent is found whatever its identity, or a second one would be dispatched', () => {
+    expect(isAgentInRoom([agent], wanted)).toBe(true)
+  })
+
+  test('a student alone in the room is not the agent', () => {
+    expect(isAgentInRoom([{ kind: 0, identity: 'aluno' }], wanted)).toBe(false)
+    expect(isAgentInRoom([], wanted)).toBe(false)
+  })
+
+  test('with a shared password, an agent under another identity still does not count', () => {
+    expect(isAgentInRoom([agent], { sessionId: SESSION_ID, participantIdentity: 'fixed' })).toBe(
+      false
+    )
+  })
+})
+
 describe('isOrphanedDispatch', () => {
   const nowMs = 1_794_264_339_632
   const createdNsAgo = (ms: number) => BigInt(nowMs - ms) * 1_000_000n
@@ -81,6 +110,16 @@ describe('isOrphanedDispatch', () => {
     ).toBe(false)
   })
 
+  test('an agent who came and left at once is not waited for as if still connecting', () => {
+    const dispatch = { createdAtNs: createdNsAgo(8_000), agentInRoom: false, nowMs }
+    expect(isOrphanedDispatch({ ...dispatch, agentJoinedAtMs: nowMs - 3_000 })).toBe(true)
+  })
+
+  test('the arrival of the agent before it does not end a new dispatch', () => {
+    const dispatch = { createdAtNs: createdNsAgo(2_000), agentInRoom: false, nowMs }
+    expect(isOrphanedDispatch({ ...dispatch, agentJoinedAtMs: nowMs - 3_000 })).toBe(false)
+  })
+
   test('a dispatch without a creation time and no agent is orphaned', () => {
     expect(isOrphanedDispatch({ createdAtNs: undefined, agentInRoom: false, nowMs })).toBe(true)
   })
@@ -88,22 +127,24 @@ describe('isOrphanedDispatch', () => {
 
 describe('nextArrivalCheck', () => {
   test('nothing more to do once the agent is in the room', () => {
-    expect(nextArrivalCheck({ agentInRoom: true, studentInRoom: true, attempt: 1 })).toBe('arrived')
+    expect(nextArrivalCheck({ agentInRoom: true, studentWaiting: true, attempt: 1 })).toBe(
+      'arrived'
+    )
   })
 
   test('re-dispatches while a student waits and no agent came (LiveKit dropped the job)', () => {
-    expect(nextArrivalCheck({ agentInRoom: false, studentInRoom: true, attempt: 1 })).toBe('retry')
+    expect(nextArrivalCheck({ agentInRoom: false, studentWaiting: true, attempt: 1 })).toBe('retry')
   })
 
   test('stops when the student has left: nobody needs the agent any more', () => {
-    expect(nextArrivalCheck({ agentInRoom: false, studentInRoom: false, attempt: 1 })).toBe(
+    expect(nextArrivalCheck({ agentInRoom: false, studentWaiting: false, attempt: 1 })).toBe(
       'give_up'
     )
   })
 
   test('gives up after the last attempt instead of retrying forever', () => {
     expect(
-      nextArrivalCheck({ agentInRoom: false, studentInRoom: true, attempt: MAX_DISPATCH_ATTEMPTS })
+      nextArrivalCheck({ agentInRoom: false, studentWaiting: true, attempt: MAX_DISPATCH_ATTEMPTS })
     ).toBe('give_up')
   })
 })

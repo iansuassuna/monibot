@@ -188,4 +188,31 @@ describe('SessionEventHub', () => {
     await expect(failing).rejects.toThrow('database down')
     expect(hub.size).toBe(0)
   })
+
+  test('a page is only waiting for MoniBot while it is connected', async () => {
+    expect(hub.isWatched(SESSION)).toBe(false)
+    const [first, second] = [await watch(), await watch()]
+    first.stop()
+    expect(hub.isWatched(SESSION)).toBe(true)
+    second.stop()
+    expect(hub.isWatched(SESSION)).toBe(false)
+  })
+
+  test('a silent MoniBot stops counting as present, even with nobody watching', () => {
+    hub.reportAgentPresence(SESSION, 'joined')
+    expect(hub.isAgentPresent(SESSION)).toBe(true)
+    jest.advanceTimersByTime(PRESENCE_TTL_MS)
+    expect(hub.isAgentPresent(SESSION)).toBe(false)
+  })
+
+  test('the arrival of a MoniBot who left is still known, and a heartbeat is not one', async () => {
+    await watch()
+    expect(hub.agentJoinedAt(SESSION)).toBeUndefined()
+    hub.reportAgentPresence(SESSION, 'joined')
+    const joinedAt = Date.now()
+    jest.advanceTimersByTime(5_000)
+    hub.reportAgentPresence(SESSION, 'heartbeat')
+    hub.reportAgentPresence(SESSION, 'left')
+    expect(hub.agentJoinedAt(SESSION)).toBe(joinedAt)
+  })
 })
