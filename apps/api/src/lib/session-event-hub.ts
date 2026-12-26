@@ -198,5 +198,5 @@ export class SessionEventHub {
   }
 }
 
-/** The API's hub. MoniBot counts as gone after missing three heartbeats, as in the Matrix room. */
+/** The API's hub. MoniBot counts as gone after missing three heartbeats. */
 export const sessionEventHub = new SessionEventHub(3 * AGENT_PRESENCE_HEARTBEAT_MS)

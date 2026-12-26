@@ -1,6 +1,6 @@
 import { KeyedQueue } from './keyed-queue'
 
-/** Serialize encrypted-call checks with dispatches so even a queued timer sees a replacement. */
+/** Serialize arrival checks with dispatches so even a queued timer sees a replacement. */
 export class ArrivalChecks {
   readonly queue = new KeyedQueue()
   readonly #current = new Map<string, symbol>()

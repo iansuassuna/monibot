@@ -24,7 +24,7 @@ apps/api/src/
 | Layer | Does | Never does |
 |---|---|---|
 | `routes/*.routes.ts` | declare paths, `zValidator`, auth middleware, map service result → status + JSON | query the DB, call Ollama/LiveKit/Matrix, contain branching business rules |
-| `services/*.service.ts` | chunking, embeddings, pgvector search, LiveKit tokens + agent dispatch, Matrix hooks, analytics, SUS scoring | read `Context`, return `Response`, know about HTTP status codes |
+| `services/*.service.ts` | chunking, embeddings, pgvector search, agent dispatch, Matrix rooms and accounts, analytics, SUS scoring | read `Context`, return `Response`, know about HTTP status codes |
 | `middlewares/*.middleware.ts` | Better Auth session extraction, `x-agent-secret` worker auth, request logging, global `onError` | business logic |
 
 Services are plain functions (or a factory taking dependencies) that accept typed input and return typed output or throw an `HttpError`/domain error. They are testable without Hono.
@@ -87,12 +87,12 @@ Every error response is:
 
 ## Auth
 
-- Student/researcher endpoints: `requireSession` / `requireResearcher` from `auth.middleware.ts`, applied **per route** (one router mixes user, researcher, agent, and webhook routes). They set `c.var.user`.
+- Student/researcher endpoints: `requireSession` / `requireResearcher` from `auth.middleware.ts`, applied **per route** (one router mixes user, researcher and agent routes). They set `c.var.user`.
 - Role checks must bypass Better Auth's cookie cache (`query: { disableCookieCache: true }`) — the cached cookie holds a copy of `role` for up to five minutes.
 - Endpoints both the worker and users read (retrieval) use the explicit `requireUserOrAgent`.
 - A session's condition (`ragEnabled`, `avatarEnabled`, `llmModel`) goes only to researchers (`GET /sessions`) and the worker (`GET /sessions/:id`). Students get `studentSessionSchema` (`/sessions/open`, `/sessions/:id/summary`) and, for the form, `questionnaireSchema` (`/evaluations/questionnaire/:id`). Never add a condition field to those. The live events of the call are the decided exception: they show the search and its sources.
 - Worker endpoints (`POST /telemetry/logs`, RAG retrieval called by the worker): `requireAgentSecret` compares `x-agent-secret` against `env.AGENT_SECRET` with a timing-safe comparison. Never accept both auth modes on the same route implicitly.
-- Matrix webhook: verify the homeserver/appservice token before parsing the body.
+- Matrix application service (`/api/matrix`): requires the homeserver's token and reads nothing from the body.
 
 ## External calls
 
@@ -102,7 +102,7 @@ Every error response is:
 ## Verification
 
 - Pure logic (chunking, SUS scoring) has `bun test` specs next to the service.
-- `bun run --cwd apps/api test:e2e` drives the running API over HTTP against a real Postgres (sign-up, roles, envelopes, telemetry, analytics, export, webhook). Set `E2E_REPORT_PATH` for a JSON report. Add a check there for every new endpoint.
+- `bun run --cwd apps/api test:e2e` drives the running API over HTTP against a real Postgres (sign-up, roles, envelopes, telemetry, analytics, export, calls). Set `E2E_REPORT_PATH` for a JSON report. Add a check there for every new endpoint.
 
 ## Logging
 

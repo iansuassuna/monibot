@@ -4,12 +4,11 @@
  * data, never an error. Run it after changing the SDK, its patch or `src/media-keys.ts`.
  *
  * Every participant speaks a tone of their own and sends numbered data, and the run asserts who
- * recognises whom: with a key per participant, across a key change and a reconnection, and with
- * the shared password. Someone without keys must recognise only the participant who does not
+ * recognises whom, across a key change and a reconnection. Someone without keys must recognise only the participant who does not
  * encrypt, which shows that they do receive the call.
  *
  * Usage: bun --env-file=../../.env scripts/media-keys-e2e.ts
- * Env: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET. Needs only LiveKit; takes about 40 s.
+ * Env: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET. Needs only LiveKit; takes about 30 s.
  */
 import { createHmac } from 'node:crypto'
 import {
@@ -26,7 +25,7 @@ import {
   TrackSource,
 } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
-import { encryptRoomData, perParticipantE2eeOptions, sharedKeyE2eeOptions } from '../src/e2ee'
+import { perParticipantE2eeOptions } from '../src/e2ee'
 import { applyMediaKeys, type MediaKey } from '../src/media-keys'
 
 const logger = createLogger('MediaKeysE2E')
@@ -305,29 +304,5 @@ async function perParticipantKeys(): Promise<void> {
   await Promise.all([bot, student, former, keyless, plain, open].map((caller) => caller.leave()))
 }
 
-async function sharedPassword(): Promise<void> {
-  const roomName = `shared-password-${crypto.randomUUID()}`
-  const password = crypto.randomUUID()
-  const joinWith = (identity: Tone) =>
-    join(roomName, identity, {
-      speaks: identity,
-      encryption: sharedKeyE2eeOptions(password),
-      prepare: encryptRoomData,
-    })
-  const bot = await joinWith('bot')
-  const student = await joinWith('aluno')
-  const outsider = await join(roomName, 'outra-senha', {
-    encryption: sharedKeyE2eeOptions(crypto.randomUUID()),
-  })
-  await sleep(1_500)
-  const since = Date.now()
-  await sleep(PHASE_MS)
-  checkFollows('shared password: the student hears and reads MoniBot', student, 'bot', since)
-  checkFollows('shared password: MoniBot hears and reads the student', bot, 'aluno', since)
-  checkLocksOut('shared password: another password opens nothing', outsider, ['bot', 'aluno'], 0)
-  await Promise.all([bot, student, outsider].map((caller) => caller.leave()))
-}
-
 await perParticipantKeys()
-await sharedPassword()
 process.exit(checks.every(({ ok }) => ok) ? 0 : 1)

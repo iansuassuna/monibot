@@ -38,19 +38,11 @@ export const AGENT_STATES = [
 
 /** Name the agent shows in LiveKit and, as its Matrix display name, in Element Call. */
 export const AGENT_DISPLAY_NAME = 'MoniBot'
-/** MatrixRTC device of the agent; its LiveKit identity is `<bot user id>:<device>`. */
-export const AGENT_MATRIX_DEVICE_ID = 'MONIBOT'
 
-/** Lifecycle reports the worker sends so the API can mirror its presence as a MatrixRTC member. */
+/** Reports the worker sends so the API can tell the pages whether MoniBot is in the call. */
 export const AGENT_PRESENCE_STATES = ['joined', 'heartbeat', 'left'] as const
-/** How often the worker sends `heartbeat`; must stay well below the API's delayed-leave timeout. */
+/** How often the worker sends `heartbeat`; after missing three, MoniBot counts as gone. */
 export const AGENT_PRESENCE_HEARTBEAT_MS = 10_000
-export const AGENT_MATRIX_MEMBERSHIP_OUTCOMES = [
-  'published',
-  'refreshed',
-  'removed',
-  'not_applicable',
-] as const
 
 /** How the answer of a turn ended, i.e. whether the student heard all of it. */
 export const ANSWER_ENDINGS = [

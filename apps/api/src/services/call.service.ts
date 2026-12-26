@@ -13,14 +13,7 @@ import type {
 import { env } from '../env'
 import { finishEncryptedEntry } from '../lib/encrypted-entry'
 import { HttpError, upstreamUnavailable } from '../lib/http-error'
-import {
-  agentLivekitIdentity,
-  callAccountUserId,
-  ENCRYPT_NEW_CALL_ROOMS,
-  isAgentAccount,
-  pollUntil,
-  roomCreatedBy,
-} from '../lib/matrix-rtc'
+import { callAccountUserId, isAgentAccount, pollUntil, roomCreatedBy } from '../lib/matrix-rtc'
 import { sessionEventHub } from '../lib/session-event-hub'
 import { loginCallAccount, revokeCallAccount } from './call-account.service'
 import { ensureAgentDispatched, retireSessionAgent } from './livekit.service'
@@ -46,9 +39,7 @@ const logger = createLogger('CallService')
 
 /** Creates a session with its own Matrix call room. */
 export async function createSession(input: CreateTutoringSession): Promise<TutoringSession> {
-  const callRoomEncrypted = ENCRYPT_NEW_CALL_ROOMS
-  const matrixRoomId = await createCallRoom(input.title, callRoomEncrypted)
-  return insertSession(input, { matrixRoomId, callRoomEncrypted })
+  return insertSession(input, await createCallRoom(input.title))
 }
 
 /**
@@ -92,7 +83,6 @@ async function enterEncryptedCall(
     elementCallUrl: env.ELEMENT_CALL_URL,
     ...login,
     roomId,
-    encrypted: true,
   }
 }
 
@@ -186,25 +176,6 @@ export async function enterCallAsAgent(sessionId: string): Promise<AgentCallCred
   return { homeserverUrl: env.MATRIX_HOMESERVER_URL, ...login, roomId, transport }
 }
 
-/** A student entered a session's call, whichever Matrix event said so. */
-export interface StudentJoinedFact {
-  session: TutoringSessionRow
-  matrixUserId: string
-  joinedAt: Date
-  /** LiveKit room the student is connected to; null when the member names no LiveKit identity. */
-  livekitRoomName: string | null
-}
-
-/** Records who joined; false when the Matrix account belongs to no web account. */
-async function recordStudent(
-  sessionId: string,
-  { matrixUserId, joinedAt }: Pick<StudentJoinedFact, 'matrixUserId' | 'joinedAt'>
-): Promise<boolean> {
-  const recorded = await recordParticipant(sessionId, { matrixUserId, joinedAt })
-  if (!recorded) logger.warn('Call member has no web account', { sessionId })
-  return recorded
-}
-
 /**
  * Records the student and activates the session, from what the worker read in the encrypted room.
  * A failure is an error for the worker, which reports again: MoniBot is in the call already.
@@ -216,38 +187,10 @@ export async function studentArrived(
   const { session } = await getEncryptedCall(sessionId)
   if (isAgentAccount(matrixUserId, env.MATRIX_BOT_USER_ID)) return { recorded: false }
   const arrivedAt = new Date(joinedAt)
-  const recorded = await recordStudent(sessionId, { matrixUserId, joinedAt: arrivedAt })
+  const recorded = await recordParticipant(sessionId, { matrixUserId, joinedAt: arrivedAt })
+  if (!recorded) logger.warn('Call member has no web account', { sessionId })
   await markSessionActive(session, arrivedAt)
   return { recorded }
-}
-
-/**
- * Records the student, adopts the call's LiveKit room, activates the session and dispatches the
- * agent there. Without a known room, the agent goes to the one the session already has.
- */
-export async function studentJoined({
-  session,
-  matrixUserId,
-  joinedAt,
-  livekitRoomName,
-}: StudentJoinedFact): Promise<TutoringSessionRow> {
-  // The student is in the call either way: a failure here must not leave them without the agent.
-  try {
-    await recordStudent(session.id, { matrixUserId, joinedAt })
-  } catch (error) {
-    logger.error('Could not record who joined the call', { sessionId: session.id, error })
-  }
-  const target = livekitRoomName === null ? session : await adoptCallRoom(session, livekitRoomName)
-  const active = await markSessionActive(target)
-  await ensureAgentDispatched(active.livekitRoomName, {
-    sessionId: active.id,
-    participantIdentity: agentLivekitIdentity(env.MATRIX_BOT_USER_ID),
-  })
-  logger.info('Agent dispatched from MatrixRTC membership', {
-    sessionId: active.id,
-    roomName: active.livekitRoomName,
-  })
-  return active
 }
 
 /**

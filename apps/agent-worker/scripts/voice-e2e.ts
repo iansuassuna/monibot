@@ -175,7 +175,6 @@ room.on(RoomEvent.DataReceived, (_payload, _participant, _kind, _topic, encrypti
 const credentials = studentCallCredentialsSchema.parse(
   await apiJson(`/api/sessions/${sessionId}/call`, studentCookie, { method: 'POST' })
 )
-if (!credentials.encrypted) throw new Error('The API gave credentials for a shared-password call')
 
 // Only now, as the page does: asking for the credentials is what makes the API forget a MoniBot whose
 // worker died. The stream starts with the current state, so one who has already come is not missed.

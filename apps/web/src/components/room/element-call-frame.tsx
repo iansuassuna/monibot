@@ -29,8 +29,7 @@ export function ElementCallFrame({ credentials, onJoin, onHangup }: ElementCallF
       iframe,
       credentials,
       { onJoin: () => join(), onHangup: () => hangup() },
-      controller.signal,
-      { encrypted: credentials.encrypted }
+      controller.signal
     ).then(
       (stopHost) => {
         if (controller.signal.aborted) stopHost()

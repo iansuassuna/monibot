@@ -1,11 +1,6 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, uuidSchema } from './common'
-import {
-  AGENT_MATRIX_MEMBERSHIP_OUTCOMES,
-  AGENT_PRESENCE_STATES,
-  CALL_CLIENTS,
-  TUTORING_SESSION_STATUSES,
-} from './constants'
+import { AGENT_PRESENCE_STATES, CALL_CLIENTS, TUTORING_SESSION_STATUSES } from './constants'
 
 export const tutoringSessionStatusSchema = z.enum(TUTORING_SESSION_STATUSES)
 
@@ -40,7 +35,7 @@ export const tutoringSessionSchema = z.object({
   startedAt: isoDateTimeSchema.nullable(),
   endedAt: isoDateTimeSchema.nullable(),
   createdAt: isoDateTimeSchema,
-  /** Whether the session still holds its call key: until it ends (the key is never exposed). */
+  /** Whether the call room is encrypted, each participant with their own media key. */
   e2eeEnabled: z.boolean(),
   /** Client the call ran on; fixed at creation (see `CALL_CLIENTS`). */
   callClient: callClientSchema,
@@ -69,10 +64,6 @@ export const sessionParticipantSchema = z.object({
   joinedAt: isoDateTimeSchema,
 })
 export type SessionParticipant = z.infer<typeof sessionParticipantSchema>
-
-/** Agent-only: the session's Element Call E2EE key, or null once the session has ended. */
-export const agentE2eeKeySchema = z.object({ sharedKey: z.string().min(1).nullable() })
-export type AgentE2eeKey = z.infer<typeof agentE2eeKeySchema>
 
 export const listTutoringSessionsQuerySchema = z.object({
   status: tutoringSessionStatusSchema.optional(),
@@ -104,100 +95,17 @@ export const matrixStateEventSchema = z.looseObject({
 export type MatrixStateEvent = z.infer<typeof matrixStateEventSchema>
 
 /**
- * MSC4143 `m.call.member` state event as forwarded by the homeserver webhook.
- * Empty `content` means the member left the call.
- */
-export const matrixCallMemberEventSchema = z.object({
-  type: z.enum(['m.call.member', 'org.matrix.msc3401.call.member']),
-  /** Always set by the homeserver in appservice transactions; absent in hand-made webhook calls. */
-  event_id: z.string().optional(),
-  room_id: z.string(),
-  sender: z.string(),
-  state_key: z.string(),
-  origin_server_ts: z.number().int(),
-  content: z.looseObject({
-    application: z.string().optional(),
-    call_id: z.string().optional(),
-    device_id: z.string().optional(),
-    /** Id of this membership; the member's LiveKit identity is a hash of it. */
-    membershipID: z.string().optional(),
-    focus_active: z.looseObject({ type: z.string() }).optional(),
-    foci_preferred: z
-      .array(z.union([livekitFocusSchema, z.looseObject({ type: z.string() })]))
-      .optional(),
-  }),
-})
-export type MatrixCallMemberEvent = z.infer<typeof matrixCallMemberEventSchema>
-
-/**
- * MSC4143 `m.rtc.member` event of a member in `matrix_2_0`: a sticky message event (MSC4354), so it
- * has no `state_key`. Each join has its own `member.id`, and only a leave naming that id ends it:
- * one user can hold several memberships at once.
- */
-export const matrixRtcMemberEventSchema = z.object({
-  type: z.literal('m.rtc.member'),
-  event_id: z.string().optional(),
-  room_id: z.string(),
-  sender: z.string(),
-  origin_server_ts: z.number().int(),
-  content: z.union([
-    z.looseObject({
-      member: z.looseObject({ id: z.string().min(1), membership: z.literal('join') }),
-      application: z.looseObject({ type: z.string() }),
-      transports: z.looseObject({
-        published: z.array(z.union([livekitFocusSchema, z.looseObject({ type: z.string() })])),
-      }),
-    }),
-    z.looseObject({
-      member: z.looseObject({ id: z.string().min(1), membership: z.literal('leave') }),
-    }),
-  ]),
-})
-export type MatrixRtcMemberEvent = z.infer<typeof matrixRtcMemberEventSchema>
-
-/** Call membership in either format: Element Call's `compatibility` or `matrix_2_0`. */
-export const matrixMembershipEventSchema = z.discriminatedUnion('type', [
-  matrixCallMemberEventSchema,
-  matrixRtcMemberEventSchema,
-])
-export type MatrixMembershipEvent = z.infer<typeof matrixMembershipEventSchema>
-
-/** `membership_ended`: one of the sender's memberships is over; they may still hold another. */
-export const MATRIX_WEBHOOK_ACTIONS = [
-  'dispatched',
-  'member_left',
-  'membership_ended',
-  'ignored',
-] as const
-
-export const matrixWebhookResultSchema = z.object({
-  action: z.enum(MATRIX_WEBHOOK_ACTIONS),
-  sessionId: uuidSchema.nullable(),
-  reason: z.string().optional(),
-})
-export type MatrixWebhookResult = z.infer<typeof matrixWebhookResultSchema>
-
-/**
  * Metadata the API attaches to a LiveKit agent dispatch; the worker parses it on job start. Element
- * Call shows a participant only if its LiveKit identity matches a MatrixRTC membership, so exactly
- * one of the two fields below says how the agent gets its identity, and which kind of call it is.
+ * Call shows a participant only if its LiveKit identity matches a MatrixRTC membership.
  */
-export const agentDispatchMetadataSchema = z
-  .object({
-    sessionId: uuidSchema,
-    /** Shared password: the identity to join with, of the membership the API publishes. */
-    participantIdentity: z.string().min(1).optional(),
-    /**
-     * Encrypted call room: MoniBot's Matrix account in it. The worker publishes its own membership
-     * and joins with the identity derived from this account and a `member.id` new to each job.
-     */
-    callAccountUserId: matrixUserIdSchema.optional(),
-  })
-  .refine(
-    ({ participantIdentity, callAccountUserId }) =>
-      (participantIdentity === undefined) !== (callAccountUserId === undefined),
-    'Exactly one of participantIdentity and callAccountUserId is required'
-  )
+export const agentDispatchMetadataSchema = z.object({
+  sessionId: uuidSchema,
+  /**
+   * MoniBot's Matrix account in the call room. The worker publishes its own membership and joins
+   * with the identity derived from this account and a `member.id` new to each job.
+   */
+  callAccountUserId: matrixUserIdSchema,
+})
 export type AgentDispatchMetadata = z.infer<typeof agentDispatchMetadataSchema>
 
 export const agentPresenceStateSchema = z.enum(AGENT_PRESENCE_STATES)
@@ -207,46 +115,25 @@ export type AgentPresenceState = z.infer<typeof agentPresenceStateSchema>
 export const agentPresenceSchema = z.object({ state: agentPresenceStateSchema })
 export type AgentPresence = z.infer<typeof agentPresenceSchema>
 
-/** What the API did with the agent's MatrixRTC membership for a presence report. */
-export const agentPresenceResultSchema = z.object({
-  matrixMembership: z.enum(AGENT_MATRIX_MEMBERSHIP_OUTCOMES),
-})
+/** Whether MoniBot counts as being in the call after the report. */
+export const agentPresenceResultSchema = z.object({ present: z.boolean() })
 export type AgentPresenceResult = z.infer<typeof agentPresenceResultSchema>
 
 /**
- * What a student's page needs to join a session's call through embedded Element Call: a Matrix
- * login on a device issued for this session (revoked when it ends) and the call password.
+ * Answer to `POST /sessions/:id/call`, what a student's page needs to join the call through embedded
+ * Element Call: a Matrix login on a new device, revoked when the session ends. There is no call
+ * password: each participant makes their own media key.
  * Secret: never cached, never logged.
  */
-export const matrixCallCredentialsSchema = z.object({
+export const studentCallCredentialsSchema = z.object({
   homeserverUrl: z.url(),
   elementCallUrl: z.url(),
   userId: matrixUserIdSchema,
   deviceId: z.string().min(1),
   accessToken: z.string().min(1),
   roomId: z.string().min(1),
-  /** Element Call shared-key password. */
-  callPassword: z.string().min(1),
 })
-export type MatrixCallCredentials = z.infer<typeof matrixCallCredentialsSchema>
-
-/**
- * Answer to `POST /sessions/:id/call`. `encrypted` tells the page to start Matrix encryption: each
- * participant of that call has their own media key, so there is no password.
- */
-export const studentCallCredentialsSchema = z.discriminatedUnion('encrypted', [
-  matrixCallCredentialsSchema.extend({ encrypted: z.literal(false) }),
-  matrixCallCredentialsSchema.omit({ callPassword: true }).extend({ encrypted: z.literal(true) }),
-])
 export type StudentCallCredentials = z.infer<typeof studentCallCredentialsSchema>
-
-/** Matrix Application Service transaction pushed by the homeserver (Matrix AS API v1). */
-export const matrixTransactionSchema = z.object({
-  events: z.array(z.looseObject({ type: z.string() })),
-})
-export type MatrixTransaction = z.infer<typeof matrixTransactionSchema>
-
-export const matrixTransactionParamsSchema = z.object({ txnId: z.string().min(1) })
 
 /**
  * Agent-only, `POST /sessions/:id/agent-call`: a Matrix login of MoniBot's call account on a new
@@ -254,7 +141,7 @@ export const matrixTransactionParamsSchema = z.object({ txnId: z.string().min(1)
  * revoked when the session ends. `homeserverUrl` is the address servers use, not browsers.
  * Secret: never cached, never logged.
  */
-export const agentCallCredentialsSchema = matrixCallCredentialsSchema
+export const agentCallCredentialsSchema = studentCallCredentialsSchema
   .pick({
     homeserverUrl: true,
     userId: true,

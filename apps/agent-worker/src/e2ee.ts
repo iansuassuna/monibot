@@ -20,27 +20,6 @@ const logger = createLogger('E2ee')
 const DECRYPTION_SILENCE_WINDOW_MS = 5000
 
 /**
- * Element Call's shared-key mode (livekit-client `ExternalE2EEKeyProvider`): the call link's
- * `password` as UTF-8 key material, PBKDF2 with salt `LKFrameEncryptionKey`, AES-GCM frames.
- * These match rtc-node's defaults, which rtc-node 1.1.0 does not export, so they are spelled out;
- * verified against Element Call in both directions.
- */
-export function sharedKeyE2eeOptions(sharedKey: string): E2EEOptions {
-  return {
-    keyProviderOptions: {
-      sharedKey: new TextEncoder().encode(sharedKey),
-      ratchetSalt: new TextEncoder().encode('LKFrameEncryptionKey'),
-      ratchetWindowSize: 16,
-      failureTolerance: -1,
-      keyRingSize: 16,
-      // KeyDerivationFunction.PBKDF2 (enum lives in @livekit/rtc-ffi-bindings, not a direct dependency).
-      keyDerivationFunction: 0,
-    },
-    encryptionType: EncryptionType.GCM,
-  }
-}
-
-/**
  * Element Call's per-participant mode (`matrix_2_0` in an encrypted room): no key at connection,
  * each participant's arrives later (`applyMediaKeys`). HKDF and the ratchet window are Element
  * Call's own values, verified against it; its key ring has 256 places, one more than ours can.
@@ -108,12 +87,12 @@ async function watchTrack(
 /**
  * Watches every student audio track for the only symptom of a failed decryption (LiveKit raises
  * no event): sustained digital silence while unmuted. Logs, never interrupts the session.
- * `hasKey` tells whether a participant's own media key arrived; with a shared password all have it.
+ * `hasKey` tells whether a participant's own media key arrived.
  */
 export function watchStudentAudioDecryption(
   room: Room,
   context: { sessionId: string },
-  hasKey: (participantIdentity: string) => boolean = () => true
+  hasKey: (participantIdentity: string) => boolean
 ): void {
   room.on(
     RoomEvent.TrackSubscribed,

@@ -179,40 +179,8 @@ start_apps() {
   wait_for 120 "web" answers http://127.0.0.1:3000/
 }
 
-appservice_is_up() {
-  [ "$(compose exec -T synapse python -c "
-import sqlite3
-c = sqlite3.connect('/data/homeserver.db')
-row = c.execute(\"select state from application_services_state where as_id = 'monibot'\").fetchone()
-print(row[0] if row else 'up')")" = up ]
-}
-
-# Makes Synapse deliver the call memberships it holds for the API. Its retry loop may be sleeping
-# (up to 8.5 min): the appservice ping forces a retry now. After a Synapse restart there is no loop
-# until a new event arrives, so the bot also creates and leaves a room.
-wake_appservice() {
-  local auth bot room
-  auth="Authorization: Bearer $(env_value MATRIX_AS_TOKEN '')"
-  bot="$(env_value MATRIX_BOT_USER_ID @monibot:localhost)"
-  curl -fsS -m 20 -o /dev/null -X POST -H "$auth" -H 'content-type: application/json' -d '{}' \
-    "$SYNAPSE/_matrix/client/v1/appservice/monibot/ping" || true
-  sleep 3
-  if appservice_is_up; then return 0; fi
-  room="$(curl -fsS -m 10 -X POST -H "$auth" -H 'content-type: application/json' \
-    -d '{"name":"monibot-appservice-wake-up","preset":"private_chat"}' \
-    "$SYNAPSE/_matrix/client/v3/createRoom?user_id=$bot" \
-    | sed -E 's/.*"room_id": *"([^"]+)".*/\1/')"
-  curl -fsS -m 10 -o /dev/null -X POST -H "$auth" -H 'content-type: application/json' -d '{}' \
-    "$SYNAPSE/_matrix/client/v3/rooms/$room/leave?user_id=$bot"
-}
-
 check_chain() {
   step "End-to-end checks"
-  if ! appservice_is_up; then
-    echo "  ..  Synapse holds undelivered call memberships: forcing a retry"
-    wake_appservice || fail "could not wake Synapse's delivery to the API"
-  fi
-  wait_for 30 "Synapse delivers to the API" appservice_is_up
   # Through the API, so the embedder loads with the API's options (on the CPU).
   curl -fsS -m 120 -o /dev/null -X POST "$API/api/knowledge/retrieve" \
     -H "x-agent-secret: $(env_value AGENT_SECRET '')" -H 'content-type: application/json' \

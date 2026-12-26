@@ -2,7 +2,6 @@ import { getDb, sessionParticipants } from '@monibot/db'
 import type { AgentPresenceResult, AgentPresenceState, SessionEvent } from '@monibot/types'
 import { eq, min } from 'drizzle-orm'
 import { type SessionRecord, sessionEventHub } from '../lib/session-event-hub'
-import { updateAgentPresence } from './matrix.service'
 import { getSessionRow } from './sessions.service'
 
 async function loadSessionRecord(sessionId: string): Promise<SessionRecord> {
@@ -27,11 +26,11 @@ export function watchSession(
   return sessionEventHub.watch(sessionId, () => loadSessionRecord(sessionId), deliver)
 }
 
-/** Handles a presence report of the worker: tells the pages, then the Matrix call room. */
+/** Handles a presence report of the worker, telling the pages when MoniBot arrives or leaves. */
 export function reportAgentPresence(
   sessionId: string,
   state: AgentPresenceState
-): Promise<AgentPresenceResult> {
+): AgentPresenceResult {
   sessionEventHub.reportAgentPresence(sessionId, state)
-  return updateAgentPresence(sessionId, state)
+  return { present: sessionEventHub.isAgentPresent(sessionId) }
 }

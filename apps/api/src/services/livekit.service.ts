@@ -1,6 +1,6 @@
 import { createLogger } from '@monibot/logger'
 import type { AgentDispatchMetadata } from '@monibot/types'
-import { AgentDispatchClient, RoomServiceClient, TwirpError } from 'livekit-server-sdk'
+import { AgentDispatchClient, RoomServiceClient } from 'livekit-server-sdk'
 import { env } from '../env'
 import {
   AGENT_PARTICIPANT_KIND,
@@ -21,8 +21,7 @@ const logger = createLogger('LivekitService')
 /** Extra wait after the join grace period, so a dispatch past it counts as orphaned. */
 const ARRIVAL_CHECK_MARGIN_MS = 2000
 /**
- * First check on the dispatch of an encrypted call: the page gives up after 20 s, before the join
- * grace period has passed.
+ * First check on a dispatch: the page gives up after 20 s, before the join grace period has passed.
  */
 const LOST_DISPATCH_CHECK_MS = 5000
 /** Seconds an agent-only room survives without a human participant. */
@@ -65,10 +64,8 @@ async function retireAgents(
 
 /**
  * Dispatches the MoniBot worker into `roomName` for `metadata.sessionId` unless that session's
- * dispatch already exists, so repeated credential requests and Matrix events never add a second
- * agent. Element Call reuses one LiveKit room per Matrix room, so an agent left over from an
- * earlier session is retired first: it would otherwise log this session's turns under that one.
- * So is one with another identity, which the call would no longer show.
+ * dispatch already exists, so pages that ask for him never add a second agent. Any other agent in
+ * the room is retired first: it would log this session's turns under another one.
  *
  * @returns whether the agent is in the room already; if not, it is on its way.
  */
@@ -77,12 +74,8 @@ export function ensureAgentDispatched(
   metadata: AgentDispatchMetadata
 ): Promise<boolean> {
   const attempt = 1
-  const dispatch = () => dispatchMissingAgent(roomName, metadata, attempt)
-  // Pages ask for the agent themselves in an encrypted call, often at the same moment: two that
-  // both found no dispatch would bring in two agents.
-  return metadata.callAccountUserId === undefined
-    ? dispatch()
-    : arrivalChecks.queue.run(roomName, dispatch)
+  // Pages often ask at the same moment: two that both found no dispatch would bring in two agents.
+  return arrivalChecks.queue.run(roomName, () => dispatchMissingAgent(roomName, metadata, attempt))
 }
 
 const arrivalChecks = new ArrivalChecks()
@@ -100,15 +93,11 @@ async function dispatchMissingAgent(
         dispatch.agentName === env.LIVEKIT_AGENT_NAME && isSameDispatch(dispatch.metadata, metadata)
     )
     if (existing) {
-      const agentInRoom = isAgentInRoom(await roomClient.listParticipants(roomName), metadata)
+      const agentInRoom = isAgentInRoom(await roomClient.listParticipants(roomName))
       const orphaned = isOrphanedDispatch({
         createdAtNs: existing.state?.createdAt,
         agentInRoom,
-        // With a shared password, only the time since the dispatch counts.
-        agentJoinedAtMs:
-          metadata.callAccountUserId === undefined
-            ? undefined
-            : sessionEventHub.agentJoinedAt(metadata.sessionId),
+        agentJoinedAtMs: sessionEventHub.agentJoinedAt(metadata.sessionId),
         nowMs: Date.now(),
       })
       if (!orphaned) return agentInRoom
@@ -142,10 +131,6 @@ function watchAgentArrival(roomName: string, metadata: AgentDispatchMetadata, at
   const check = () => checkAgentArrival(roomName, metadata, attempt)
   const failed = (error: unknown) =>
     logger.warn('Agent arrival check failed', { roomName, sessionId: metadata.sessionId, error })
-  if (metadata.callAccountUserId === undefined) {
-    setTimeout(() => check().catch(failed), lateMs)
-    return
-  }
   arrivalChecks.watch(
     roomName,
     LOST_DISPATCH_CHECK_MS,
@@ -174,11 +159,11 @@ async function checkAgentArrival(
 ): Promise<void> {
   const participants = await roomClient.listParticipants(roomName)
   const next = nextArrivalCheck({
-    agentInRoom: isAgentInRoom(participants, metadata),
+    agentInRoom: isAgentInRoom(participants),
     studentWaiting:
       participants.some((participant) => participant.kind !== AGENT_PARTICIPANT_KIND) ||
-      // The page of an encrypted call opens it only once the agent is there.
-      (metadata.callAccountUserId !== undefined && sessionEventHub.isWatched(metadata.sessionId)),
+      // The page opens the call only once the agent is there.
+      sessionEventHub.isWatched(metadata.sessionId),
     attempt,
   })
   if (next === 'arrived') return
@@ -197,7 +182,7 @@ async function checkAgentArrival(
     sessionId: metadata.sessionId,
     attempt,
   })
-  // Encrypted checks already hold the room queue.
+  // The check already holds the room queue.
   await dispatchMissingAgent(roomName, metadata, attempt + 1)
 }
 
@@ -213,33 +198,5 @@ export async function retireSessionAgent(roomName: string, sessionId: string): P
     await retireAgents(roomName, (metadata) => dispatchSessionId(metadata) === sessionId)
   } catch (error) {
     logger.warn('Could not retire the agent of an ended session', { roomName, sessionId, error })
-  }
-}
-
-/** A room listed a moment ago may close before its participants are read: it then has none. */
-async function participantsOfOpenRoom(roomName: string) {
-  try {
-    return await roomClient.listParticipants(roomName)
-  } catch (error) {
-    if (error instanceof TwirpError && error.status === 404) return []
-    throw error
-  }
-}
-
-/**
- * Name of the LiveKit room where the participant `identity` is connected, if any.
- * Element Call participants join rooms named by lk-jwt-service, so this is how the agent finds
- * their room.
- */
-export async function findRoomWithParticipant(identity: string): Promise<string | undefined> {
-  try {
-    for (const room of await roomClient.listRooms()) {
-      const participants = await participantsOfOpenRoom(room.name)
-      if (participants.some((participant) => participant.identity === identity)) return room.name
-    }
-    return undefined
-  } catch (error) {
-    logger.error('LiveKit room lookup failed', { error })
-    throw upstreamUnavailable('LiveKit', error)
   }
 }

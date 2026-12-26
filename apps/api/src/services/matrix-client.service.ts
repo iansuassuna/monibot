@@ -9,7 +9,6 @@ const logger = createLogger('MatrixClient')
 
 const REQUEST_TIMEOUT_MS = 5000
 
-const delayedEventResponseSchema = z.object({ delay_id: z.string().min(1) })
 const profileResponseSchema = z.object({ displayname: z.string().optional() })
 
 interface MatrixResponse {
@@ -63,33 +62,6 @@ async function expectOk(method: HttpMethod, path: string, options: AsRequestOpti
 
 const enc = encodeURIComponent
 
-/**
- * Joins `roomId` as the bot. Returns false when the homeserver refuses (4xx: unknown or remote
- * room, no invite); network failures and server errors still throw as an unavailable upstream.
- */
-export async function joinRoom(roomId: string): Promise<boolean> {
-  const response = await asRequest('POST', `/_matrix/client/v3/join/${enc(roomId)}`, { body: {} })
-  if (response.status >= 200 && response.status < 300) return true
-  if (response.status >= 400 && response.status < 500) {
-    logger.warn('Homeserver refused to let the bot join the room', {
-      roomId,
-      status: response.status,
-      reason: response.body,
-    })
-    return false
-  }
-  logger.error('Matrix request rejected', { method: 'POST', path: 'join', status: response.status })
-  throw upstreamUnavailable('Matrix', response.body)
-}
-
-const joinedRoomsResponseSchema = z.object({ joined_rooms: z.array(z.string()) })
-
-/** Whether the bot is a member of the room right now. */
-export async function isInRoom(roomId: string): Promise<boolean> {
-  const body = await expectOk('GET', '/_matrix/client/v3/joined_rooms')
-  return joinedRoomsResponseSchema.parse(body).joined_rooms.includes(roomId)
-}
-
 /** Sets a display name unless the user already has it (each change is announced to every room). */
 export async function ensureDisplayName(
   displayName: string,
@@ -104,53 +76,6 @@ export async function ensureDisplayName(
 export async function getRoomState(roomId: string): Promise<MatrixStateEvent[]> {
   const body = await expectOk('GET', `/_matrix/client/v3/rooms/${enc(roomId)}/state`)
   return z.array(matrixStateEventSchema).parse(body)
-}
-
-const STICKY_DURATION_PARAM = 'org.matrix.msc4354.sticky_duration_ms'
-
-/**
- * Sends a sticky event (MSC4354) as the bot: whoever enters the room within `stickyMs` still gets
- * it. A homeserver without the feature ignores the duration and sends an ordinary event.
- */
-export async function sendStickyEvent(
-  roomId: string,
-  eventType: string,
-  content: Record<string, unknown>,
-  stickyMs: number
-): Promise<void> {
-  await expectOk(
-    'PUT',
-    `/_matrix/client/v3/rooms/${enc(roomId)}/send/${enc(eventType)}/${crypto.randomUUID()}`,
-    { body: content, query: { [STICKY_DURATION_PARAM]: String(stickyMs) } }
-  )
-}
-
-/**
- * Schedules a sticky event the homeserver sends by itself after `delayMs` unless restarted
- * (MSC4140). Returns its delay id.
- */
-export async function scheduleStickyEvent(
-  roomId: string,
-  eventType: string,
-  content: Record<string, unknown>,
-  { stickyMs, delayMs }: { stickyMs: number; delayMs: number }
-): Promise<string> {
-  const body = await expectOk(
-    'PUT',
-    `/_matrix/client/unstable/org.matrix.msc4140/rooms/${enc(roomId)}/delayed_event/${enc(eventType)}/${crypto.randomUUID()}`,
-    { body: { delay_ms: delayMs, content, [STICKY_DURATION_PARAM]: stickyMs } }
-  )
-  return delayedEventResponseSchema.parse(body).delay_id
-}
-
-const versionsResponseSchema = z.object({
-  unstable_features: z.record(z.string(), z.boolean()).optional(),
-})
-
-/** Whether the homeserver keeps sticky events; without the feature it accepts them all the same. */
-export async function supportsStickyEvents(): Promise<boolean> {
-  const versions = versionsResponseSchema.parse(await expectOk('GET', '/_matrix/client/versions'))
-  return versions.unstable_features?.['org.matrix.msc4354'] === true
 }
 
 const transportsResponseSchema = z.object({ transports: z.array(z.unknown()) })
@@ -184,24 +109,6 @@ export async function findCallLivekitRoom(roomId: string, memberUserId: string):
   const roomName = token.success ? livekitRoomOf(token.data.jwt) : undefined
   if (!roomName) throw upstreamUnavailable('LiveKit token')
   return roomName
-}
-
-/**
- * Restarts or cancels a delayed event. Returns false when the homeserver no longer knows it
- * (already sent, cancelled, or lost), so the caller can re-establish it.
- */
-export async function updateDelayedEvent(
-  delayId: string,
-  action: 'restart' | 'cancel'
-): Promise<boolean> {
-  const path = `/_matrix/client/unstable/org.matrix.msc4140/delayed_events/${enc(delayId)}`
-  const response = await asRequest('POST', path, { body: { action } })
-  if (response.status === 404) return false
-  if (response.status < 200 || response.status >= 300) {
-    logger.error('Matrix delayed event update rejected', { action, status: response.status })
-    throw upstreamUnavailable('Matrix', response.body)
-  }
-  return true
 }
 
 const createRoomResponseSchema = z.object({ room_id: z.string().min(1) })
@@ -301,34 +208,4 @@ export async function deleteDeviceOf(userId: string, deviceId: string): Promise<
     body: {},
     asUser: userId,
   })
-}
-
-const delayedEventsResponseSchema = z.object({
-  delayed_events: z.array(
-    z.looseObject({
-      delay_id: z.string(),
-      room_id: z.string(),
-      type: z.string(),
-      content: z.record(z.string(), z.unknown()),
-    })
-  ),
-})
-
-/** The bot's delayed events the homeserver still holds (MSC4140). */
-export async function listDelayedEvents() {
-  const body = await expectOk('GET', '/_matrix/client/unstable/org.matrix.msc4140/delayed_events')
-  return delayedEventsResponseSchema.parse(body).delayed_events
-}
-
-/** Withdraws a member's call membership for one device, acting as that member. */
-export async function clearCallMembership(
-  roomId: string,
-  userId: string,
-  stateKey: string
-): Promise<void> {
-  await expectOk(
-    'PUT',
-    `/_matrix/client/v3/rooms/${enc(roomId)}/state/${enc('org.matrix.msc3401.call.member')}/${enc(stateKey)}`,
-    { body: {}, asUser: userId }
-  )
 }

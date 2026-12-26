@@ -1,8 +1,6 @@
-import { randomBytes } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { getDb, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
 import type {
-  AgentE2eeKey,
   CreateTutoringSession,
   InferenceConfig,
   ListTutoringSessionsQuery,
@@ -13,7 +11,6 @@ import type {
 import { and, desc, eq, isNull, ne } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
-import { openSecret, sealSecret } from '../lib/secret-box'
 
 export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => ({
   id: row.id,
@@ -27,7 +24,7 @@ export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => (
   startedAt: row.startedAt?.toISOString() ?? null,
   endedAt: row.endedAt?.toISOString() ?? null,
   createdAt: row.createdAt.toISOString(),
-  e2eeEnabled: row.callRoomEncrypted || row.e2eeKeyCiphertext !== null,
+  e2eeEnabled: row.callRoomEncrypted,
   callClient: row.callClient,
 })
 
@@ -42,28 +39,20 @@ export function hasAdoptedCallRoom(row: TutoringSessionRow): boolean {
   return row.callRoomAdopted
 }
 
-/** Element Call's shared-key password for a call room the API creates (128 bits). */
-const newCallPassword = () => randomBytes(16).toString('base64url')
-
-/**
- * Stores a new session for a call room that already exists. Only a room that is not encrypted gets a
- * call password: in the others each participant makes their own key, which never comes here.
- */
+/** Stores a new session for an encrypted call room that already exists. */
 export async function insertSession(
   input: CreateTutoringSession,
-  room: { matrixRoomId: string; callRoomEncrypted: boolean }
+  matrixRoomId: string
 ): Promise<TutoringSession> {
   const [row] = await getDb()
     .insert(tutoringSessions)
     .values({
       ...input,
-      ...room,
+      matrixRoomId,
+      callRoomEncrypted: true,
       llmModel: input.llmModel ?? defaultLlmModel,
       livekitRoomName: `${PLACEHOLDER_ROOM_PREFIX}${crypto.randomUUID()}`,
       callClient: 'element_call',
-      e2eeKeyCiphertext: room.callRoomEncrypted
-        ? null
-        : await sealSecret(newCallPassword(), env.AGENT_SECRET),
     })
     .returning()
   if (!row) throw new Error('Insert into tutoring_sessions returned no row')
@@ -111,22 +100,6 @@ export async function getSession(id: string): Promise<TutoringSession> {
 }
 
 /**
- * The session's Element Call E2EE key for the agent. The key is sealed with `AGENT_SECRET`, so
- * rotating that secret makes keys of open sessions unreadable (they are cleared at session end).
- */
-export async function getAgentE2eeKey(id: string): Promise<AgentE2eeKey> {
-  const row = await getSessionRow(id)
-  if (row.e2eeKeyCiphertext === null) return { sharedKey: null }
-  try {
-    return { sharedKey: await openSecret(row.e2eeKeyCiphertext, env.AGENT_SECRET) }
-  } catch (error) {
-    throw new HttpError(500, 'INTERNAL_ERROR', 'Stored E2EE key cannot be decrypted', undefined, {
-      cause: error,
-    })
-  }
-}
-
-/**
  * Records what the agent answers this session with. It never changes afterwards: another worker
  * joining with other settings gets a conflict, since the session would mix two configurations.
  */
@@ -147,14 +120,6 @@ export async function recordInferenceConfig(
     throw new HttpError(409, 'CONFLICT', 'The session was recorded with another configuration')
   }
   return inferenceConfig
-}
-
-export async function findSessionsByMatrixRoom(matrixRoomId: string) {
-  return getDb()
-    .select()
-    .from(tutoringSessions)
-    .where(eq(tutoringSessions.matrixRoomId, matrixRoomId))
-    .orderBy(desc(tutoringSessions.createdAt))
 }
 
 /**
@@ -193,7 +158,7 @@ export async function markSessionActive(
   return current
 }
 
-/** Ends the session. Its call key is erased: it is only needed while the agent is in the call. */
+/** Ends the session, erasing the call password that one from before 2026-12-26 may still have. */
 export async function markSessionEnded(row: TutoringSessionRow): Promise<TutoringSessionRow> {
   const [updated] = await getDb()
     .update(tutoringSessions)

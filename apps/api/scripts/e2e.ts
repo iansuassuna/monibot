@@ -10,8 +10,8 @@
  * (default monibot), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
  *
  * Ollama and LiveKit may be offline: the API endpoints that need them must then fail with
- * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call token and call
- * membership checks do need LiveKit, and Synapse must deliver its events to this API.
+ * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call checks do need
+ * LiveKit, and Synapse must reach this API.
  */
 import { isDeepStrictEqual } from 'node:util'
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
@@ -20,14 +20,7 @@ import { createLogger } from '@monibot/logger'
 import { type SessionEvent, type SessionEventType, sessionEventSchemas } from '@monibot/types'
 import { eq } from 'drizzle-orm'
 import { AccessToken, AgentDispatchClient } from 'livekit-server-sdk'
-import {
-  agentLeave,
-  agentMembershipId,
-  callAccountUserId,
-  MEMBERSHIP_STICKY_MS,
-  sessionDeviceId,
-  sessionDeviceName,
-} from '../src/lib/matrix-rtc'
+import { callAccountUserId } from '../src/lib/matrix-rtc'
 
 const logger = createLogger('ApiE2E')
 
@@ -140,6 +133,7 @@ let ragSessionId = ''
 let audioOnlySessionId = ''
 let matrixRoomId = ''
 let legacySessionId = ''
+let olderCallToken = ''
 
 await check('health responds with the success envelope', async () => {
   const { status, json } = await call('/api/health')
@@ -634,17 +628,70 @@ await check('export returns CSV evaluations and JSON interactions', async () => 
   return json.status
 })
 
-/** Makes a session one from before the encrypted call rooms, whose participants shared a password. */
-const makeOutdated = (sessionId: string) =>
-  db
-    .update(tutoringSessions)
-    .set({ callRoomEncrypted: false })
-    .where(eq(tutoringSessions.id, sessionId))
+const enterCall = async (sessionId: string, cookie: string) => {
+  const { status, json, text, response } = await call(`/api/sessions/${sessionId}/call`, {
+    cookie,
+    method: 'POST',
+  })
+  assert(status === 200, `entering: ${status} ${text}`)
+  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
+  return dataOf<{ userId: string; deviceId: string; accessToken: string }>(json)
+}
+const reportArrival = (sessionId: string, body: object, secret = agentSecret) =>
+  call(`/api/sessions/${sessionId}/student-arrival`, {
+    headers: { 'x-agent-secret': secret },
+    body,
+  })
+
+interface Participant {
+  sessionId: string
+  userId: string | null
+  name: string | null
+  joinedAt: string
+}
+
+await check('whoever joins the call is listed by name and exported without it', async () => {
+  const { userId, accessToken } = await enterCall(ragSessionId, student)
+  olderCallToken = accessToken
+  await enterCall(audioOnlySessionId, student)
+  const joinedAt = new Date(Date.now() - 60_000).toISOString()
+  const arrival = await reportArrival(ragSessionId, { matrixUserId: userId, joinedAt })
+  assert(arrival.status === 200, `arrival: ${arrival.status}`)
+
+  const { status, json } = await call('/api/sessions/participants', { cookie: researcher })
+  assert(status === 200, `status ${status}`)
+  const participants = dataOf<Participant[]>(json)
+  const joined = participants.filter((row) => row.sessionId === ragSessionId)
+  assert(joined.length === 1, `${joined.length} participants for one student`)
+  assert(joined[0]?.name === 'E2E student', `name ${joined[0]?.name}`)
+  assert(joined[0].joinedAt === joinedAt, `joined at ${joined[0].joinedAt}`)
+  assert(
+    !participants.some((row) => row.sessionId === audioOnlySessionId),
+    'asking for credentials is not joining the call'
+  )
+
+  const read = async (dataset: string) => {
+    const response = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
+      cookie: researcher,
+    })
+    return dataOf<Record<string, unknown>[]>(response.json).find(
+      (row) => row.sessionId === ragSessionId
+    )
+  }
+  const [exported, evaluation] = [await read('participants'), await read('evaluations')]
+  assert(exported?.userId && exported.userId === evaluation?.userId, 'same student in both exports')
+  assert(!JSON.stringify(exported).includes('E2E student'), 'the export carries the name')
+  return status
+})
 
 await check(
   'an open session from before the encrypted calls takes no entry, only exports',
   async () => {
-    await makeOutdated(ragSessionId)
+    // One whose participants shared a password, kept sealed until the session ends.
+    await db
+      .update(tutoringSessions)
+      .set({ callRoomEncrypted: false, e2eeKeyCiphertext: 'v1.sealed.password' })
+      .where(eq(tutoringSessions.id, ragSessionId))
     const entry = await call(`/api/sessions/${ragSessionId}/call`, {
       cookie: student,
       method: 'POST',
@@ -667,41 +714,6 @@ await check(
   }
 )
 
-await check('matrix webhook rejects a wrong token (401)', async () => {
-  const { status, json } = await call('/api/sessions/matrix-webhook', {
-    headers: { authorization: 'Bearer wrong' },
-    body: {},
-  })
-  assert(status === 401, `status ${status}`)
-  expectEnvelopeError(json, 'UNAUTHORIZED')
-  return status
-})
-
-const memberEvent = (roomId: string) => ({
-  type: 'm.call.member',
-  room_id: roomId,
-  sender: '@aluno:monibot.test',
-  state_key: '_@aluno:monibot.test_DEVICE',
-  origin_server_ts: Date.now(),
-  content: {
-    application: 'm.call',
-    call_id: '',
-    device_id: 'DEVICE',
-    focus_active: { type: 'livekit', focus_selection: 'oldest_membership' },
-    foci_preferred: [{ type: 'livekit', url: 'wss://sfu.monibot.test' }],
-  },
-})
-
-await check('matrix webhook ignores rooms without an open session', async () => {
-  const { status, json } = await call('/api/sessions/matrix-webhook', {
-    headers: { authorization: `Bearer ${matrixSecret}` },
-    body: memberEvent('!unlinked:monibot.test'),
-  })
-  assert(status === 200, `status ${status}`)
-  assert(dataOf<{ action: string }>(json).action === 'ignored', 'action ignored')
-  return status
-})
-
 await check('matrix appservice transaction rejects a wrong homeserver token (401)', async () => {
   const { status } = await call('/api/matrix/_matrix/app/v1/transactions/txn-bad', {
     method: 'PUT',
@@ -713,7 +725,7 @@ await check('matrix appservice transaction rejects a wrong homeserver token (401
 })
 
 await check(
-  'matrix appservice accepts a transaction batch and answers {} per the Matrix spec',
+  'matrix appservice takes any transaction, or the homeserver would resend it forever',
   async () => {
     const { status, json } = await call(
       `/api/matrix/_matrix/app/v1/transactions/txn-${Date.now()}`,
@@ -723,7 +735,8 @@ await check(
         body: {
           events: [
             { type: 'm.room.message', room_id: '!x:monibot.test', content: { body: 'oi' } },
-            memberEvent('!unlinked:monibot.test'),
+            { type: 'm.room.encrypted', room_id: matrixRoomId, content: {} },
+            { type: 'm.rtc.member', content: 'malformed' },
           ],
         },
       }
@@ -733,20 +746,6 @@ await check(
     return status
   }
 )
-
-await check('matrix webhook ignores the agent’s own memberships (no dispatch loop)', async () => {
-  for (const sender of [botUserId, callAccountUserId(botUserId)]) {
-    const { status, json } = await call('/api/sessions/matrix-webhook', {
-      headers: { authorization: `Bearer ${matrixSecret}` },
-      body: { ...memberEvent(matrixRoomId), sender },
-    })
-    assert(status === 200, `status ${status}`)
-    const result = dataOf<{ action: string; reason?: string }>(json)
-    assert(result.action === 'ignored', `${sender}: action ${result.action}`)
-    assert(result.reason === 'Own MatrixRTC membership', `${sender}: reason ${result.reason}`)
-  }
-  return 200
-})
 
 await check('agent presence rejects a missing agent secret (401)', async () => {
   const { status, json } = await call(`/api/sessions/${ragSessionId}/agent-presence`, {
@@ -774,6 +773,19 @@ await check('agent events relay accepts the agent and reports open viewers (202)
   assert(status === 202, `status ${status}`)
   assert(dataOf<{ listeners: number }>(json).listeners === 0, 'no viewers connected')
   return status
+})
+
+await check('the routes of the shared call password are gone (404)', async () => {
+  const key = await call(`/api/sessions/${ragSessionId}/e2ee-key`, {
+    headers: { 'x-agent-secret': agentSecret },
+  })
+  assert(key.status === 404, `password: ${key.status}`)
+  const webhook = await call('/api/sessions/matrix-webhook', {
+    headers: { authorization: `Bearer ${matrixSecret}` },
+    body: {},
+  })
+  assert(webhook.status === 404, `webhook: ${webhook.status}`)
+  return webhook.status
 })
 
 await check('the routes replaced by /call and /events are gone (404)', async () => {
@@ -978,64 +990,6 @@ await check(
   }
 )
 
-await check(
-  'matrix webhook does not dispatch for a member not connected to LiveKit (or 503 if LiveKit is down)',
-  async () => {
-    const { status, json } = await call('/api/sessions/matrix-webhook', {
-      headers: { authorization: `Bearer ${matrixSecret}` },
-      body: memberEvent(matrixRoomId),
-    })
-    if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-    else {
-      const result = dataOf<{ action: string; reason?: string }>(json)
-      assert(result.action === 'ignored', `action ${result.action}`)
-      assert(result.reason === 'Call member is not connected to LiveKit', `reason ${result.reason}`)
-    }
-    return status
-  }
-)
-
-await check(
-  'matrix webhook accepts a membership without focus_active and does not trust livekit_alias',
-  async () => {
-    const event = memberEvent(matrixRoomId)
-    const { status, json } = await call('/api/sessions/matrix-webhook', {
-      headers: { authorization: `Bearer ${matrixSecret}` },
-      body: {
-        ...event,
-        content: {
-          ...event.content,
-          focus_active: undefined,
-          foci_preferred: [
-            { type: 'livekit', url: 'wss://sfu.monibot.test', livekit_alias: matrixRoomId },
-          ],
-        },
-      },
-    })
-    if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-    else {
-      const result = dataOf<{ action: string; reason?: string }>(json)
-      assert(result.action === 'ignored', `action ${result.action}`)
-      assert(result.reason === 'Call member is not connected to LiveKit', `reason ${result.reason}`)
-    }
-    return status
-  }
-)
-
-await check(
-  'matrix webhook dispatches the agent for a member without identity (or 503 if LiveKit is down)',
-  async () => {
-    const event = memberEvent(matrixRoomId)
-    const { status, json } = await call('/api/sessions/matrix-webhook', {
-      headers: { authorization: `Bearer ${matrixSecret}` },
-      body: { ...event, content: { ...event.content, device_id: undefined } },
-    })
-    if (status === 503) expectEnvelopeError(json, 'UPSTREAM_UNAVAILABLE')
-    else assert(dataOf<{ action: string }>(json).action === 'dispatched', 'action dispatched')
-    return status
-  }
-)
-
 // Documents present before this run are never touched by the cleanup.
 const createdDocumentIds: string[] = []
 const knownDocumentIds = new Set(
@@ -1077,7 +1031,6 @@ const asToken = required('MATRIX_AS_TOKEN')
 let callSessionId = ''
 let callRoomId = ''
 let issuedAccessToken = ''
-let callMember = { userId: '', deviceId: '' }
 
 /** Room state as the appservice bot, to check what the API created. */
 async function botRoomState(roomId: string) {
@@ -1088,10 +1041,10 @@ async function botRoomState(roomId: string) {
   return { status: response.status, events: Array.isArray(body) ? body : [] }
 }
 
-/** A Matrix API call of one of the appservice's accounts, as the appservice makes it. */
-async function asAccount(userId: string, path: string, method: string, body?: unknown) {
+/** A Matrix API call of the appservice's bot. */
+async function asBot(path: string, method: string, body?: unknown) {
   const url = new URL(path, homeserverUrl)
-  url.searchParams.set('user_id', userId)
+  url.searchParams.set('user_id', botUserId)
   const response = await fetch(url, {
     method,
     headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
@@ -1100,9 +1053,6 @@ async function asAccount(userId: string, path: string, method: string, body?: un
   assert(response.status === 200, `${method} ${url.pathname}: ${response.status}`)
   return response.json()
 }
-
-const asBot = (path: string, method: string, body?: unknown) =>
-  asAccount(botUserId, path, method, body)
 
 async function matrixWhoamiStatus(accessToken: string) {
   const response = await fetch(new URL('/_matrix/client/v3/account/whoami', homeserverUrl), {
@@ -1137,21 +1087,7 @@ await check('a session gets its own invite-only, encrypted Matrix call room', as
   return status
 })
 
-await check('the E2EE key endpoint rejects callers without the agent secret (401)', async () => {
-  const { status, json } = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
-    cookie: researcher,
-  })
-  assert(status === 401, `status ${status}`)
-  expectEnvelopeError(json, 'UNAUTHORIZED')
-  return status
-})
-
-await check('an encrypted call has no password, not even for the agent', async () => {
-  const { status, json } = await call(`/api/sessions/${callSessionId}/e2ee-key`, {
-    headers: { 'x-agent-secret': agentSecret },
-  })
-  assert(status === 200, `status ${status}`)
-  assert(dataOf<{ sharedKey: string | null }>(json).sharedKey === null, 'the agent gets a password')
+await check('a new session keeps no call password', async () => {
   const [row] = await db
     .select({ sealed: tutoringSessions.e2eeKeyCiphertext })
     .from(tutoringSessions)
@@ -1160,102 +1096,14 @@ await check('an encrypted call has no password, not even for the agent', async (
   const list = await call('/api/sessions', { cookie: researcher })
   const listed = dataOf<{ id: string; e2eeEnabled: boolean }[]>(list.json)
   assert(listed.find(({ id }) => id === callSessionId)?.e2eeEnabled, 'listed as not encrypted')
-  return status
+  assert(!listed.find(({ id }) => id === ragSessionId)?.e2eeEnabled, 'an older one, as encrypted')
+  return list.status
 })
 
 await check('entering the call requires a signed-in user (401)', async () => {
   const { status, json } = await call(`/api/sessions/${callSessionId}/call`, { method: 'POST' })
   assert(status === 401, `status ${status}`)
   expectEnvelopeError(json, 'UNAUTHORIZED')
-  return status
-})
-
-/**
- * A student's page still in the call of a session from before the encrypted calls: a login on the
- * session's one device, which `POST /sessions/:id/call` no longer gives.
- */
-await check('a page left open in an older call keeps its login', async () => {
-  await makeOutdated(callSessionId)
-  const entry = await call(`/api/sessions/${audioOnlySessionId}/call`, {
-    cookie: student,
-    method: 'POST',
-  })
-  const { userId } = dataOf<{ userId: string }>(entry.json)
-  const room = `/_matrix/client/v3/rooms/${encodeURIComponent(callRoomId)}`
-  await asAccount(botUserId, `${room}/invite`, 'POST', { user_id: userId })
-  await asAccount(userId, `${room}/join`, 'POST', {})
-  const login = await fetch(new URL('/_matrix/client/v3/login', homeserverUrl), {
-    method: 'POST',
-    headers: { authorization: `Bearer ${asToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      type: 'm.login.application_service',
-      identifier: { type: 'm.id.user', user: userId },
-      device_id: sessionDeviceId(callSessionId),
-      initial_device_display_name: sessionDeviceName(callSessionId),
-    }),
-  })
-  assert(login.status === 200, `login ${login.status}`)
-  const issued = (await login.json()) as { access_token: string; device_id: string }
-  issuedAccessToken = issued.access_token
-  callMember = { userId, deviceId: issued.device_id }
-
-  const refused = await call(`/api/sessions/${callSessionId}/call`, {
-    cookie: student,
-    method: 'POST',
-  })
-  assert(refused.status === 409, `a new entry: ${refused.status}`)
-  assert((await matrixWhoamiStatus(issuedAccessToken)) === 200, 'the refusal revoked the login')
-  return login.status
-})
-
-interface Participant {
-  sessionId: string
-  userId: string | null
-  name: string | null
-  joinedAt: string
-}
-
-await check('whoever joins the call is recorded once, at the time they first joined', async () => {
-  const join = (joinedAt: number) => {
-    const event = memberEvent(matrixRoomId)
-    // No device: a member that cannot be looked up in LiveKit counts as connected.
-    return call('/api/sessions/matrix-webhook', {
-      headers: { authorization: `Bearer ${matrixSecret}` },
-      body: {
-        ...event,
-        sender: callMember.userId,
-        origin_server_ts: joinedAt,
-        content: { ...event.content, device_id: undefined },
-      },
-    })
-  }
-  const firstJoin = Date.now() - 60_000
-  await join(firstJoin)
-  await join(Date.now())
-
-  const { status, json } = await call('/api/sessions/participants', { cookie: researcher })
-  assert(status === 200, `status ${status}`)
-  const participants = dataOf<Participant[]>(json)
-  const joined = participants.filter((row) => row.sessionId === ragSessionId)
-  assert(joined.length === 1, `${joined.length} participants for one student`)
-  assert(joined[0]?.name === 'E2E student', `name ${joined[0]?.name}`)
-  assert(Date.parse(joined[0].joinedAt) === firstJoin, `joined at ${joined[0].joinedAt}`)
-  assert(
-    !participants.some((row) => row.sessionId === callSessionId),
-    'asking for credentials is not joining the call'
-  )
-
-  const read = async (dataset: string) => {
-    const response = await call(`/api/evaluations/export?dataset=${dataset}&format=json`, {
-      cookie: researcher,
-    })
-    return dataOf<Record<string, unknown>[]>(response.json).find(
-      (row) => row.sessionId === ragSessionId
-    )
-  }
-  const [exported, evaluation] = [await read('participants'), await read('evaluations')]
-  assert(exported?.userId && exported.userId === evaluation?.userId, 'same student in both exports')
-  assert(!JSON.stringify(exported).includes('E2E student'), 'the export carries the name')
   return status
 })
 
@@ -1266,17 +1114,8 @@ await check('students cannot see who took part in the sessions (403)', async () 
   return status
 })
 
-/** The student's own Matrix API call, as Element Call makes it. */
-function asStudent(path: string, body: unknown, method = 'POST') {
-  return fetch(new URL(path, homeserverUrl), {
-    method,
-    headers: { authorization: `Bearer ${issuedAccessToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-}
-
 /** The SFU address Synapse advertises, which token requests must repeat. */
-async function advertisedLivekitUrl(accessToken = issuedAccessToken) {
+async function advertisedLivekitUrl(accessToken: string) {
   const response = await fetch(new URL('/_matrix/client/v1/rtc/transports', homeserverUrl), {
     headers: { authorization: `Bearer ${accessToken}` },
   })
@@ -1290,27 +1129,26 @@ async function advertisedLivekitUrl(accessToken = issuedAccessToken) {
 }
 
 /** Asks Synapse for a LiveKit token, a request it forwards to lk-jwt-service. */
-function homeserverCallToken(
-  roomId: string,
-  livekitUrl: string,
-  memberId = `${callMember.userId}:${callMember.deviceId}`
-) {
-  return asStudent('/_matrix/client/v1/rtc/livekit/get_token', {
-    server_name: botUserId.slice(botUserId.indexOf(':') + 1),
-    url: livekitUrl,
-    room_id: roomId,
-    slot_id: 'm.call#ROOM',
-    member_id: memberId,
+async function homeserverCallToken(roomId: string, accessToken: string) {
+  return fetch(new URL('/_matrix/client/v1/rtc/livekit/get_token', homeserverUrl), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      server_name: botUserId.slice(botUserId.indexOf(':') + 1),
+      url: await advertisedLivekitUrl(accessToken),
+      room_id: roomId,
+      slot_id: 'm.call#ROOM',
+      member_id: crypto.randomUUID(),
+    }),
   })
 }
 
 await check('only members of the call room get a LiveKit token', async () => {
-  const url = await advertisedLivekitUrl()
-  const member = await homeserverCallToken(callRoomId, url)
+  issuedAccessToken = (await enterCall(callSessionId, student)).accessToken
+  const member = await homeserverCallToken(callRoomId, issuedAccessToken)
   assert(member.status === 200, `member: status ${member.status}`)
-
-  assert(matrixRoomId !== callRoomId, 'another session with its own room')
-  const outsider = await homeserverCallToken(matrixRoomId, url)
+  const { accessToken } = await enterCall(audioOnlySessionId, researcher)
+  const outsider = await homeserverCallToken(callRoomId, accessToken)
   assert(outsider.status === 403, `outsider: status ${outsider.status}`)
   return outsider.status
 })
@@ -1322,8 +1160,6 @@ const dispatchClient = new AgentDispatchClient(
   required('LIVEKIT_API_SECRET')
 )
 const agentName = process.env.LIVEKIT_AGENT_NAME ?? 'monibot'
-let livekitRoom = ''
-
 /** Joins a LiveKit room: signalling alone makes the token's holder a participant. */
 async function connectLivekit(jwt: string) {
   const query = new URLSearchParams({ access_token: jwt, protocol: '15', sdk: 'js' })
@@ -1335,54 +1171,7 @@ async function connectLivekit(jwt: string) {
   return socket
 }
 
-/** Connects the student to LiveKit under `memberId`. */
-async function enterLivekit(memberId: string) {
-  const token = await homeserverCallToken(callRoomId, await advertisedLivekitUrl(), memberId)
-  assert(token.status === 200, `LiveKit token: ${token.status}`)
-  const { jwt } = (await token.json()) as { jwt: string }
-  const claims = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString()) as {
-    video: { room: string }
-  }
-  livekitRoom = claims.video.room
-  return connectLivekit(jwt)
-}
-
-/** Content of the memberships Element Call sends in `matrix_2_0`. */
-const stickyMembership = (memberId: string, membership: 'join' | 'leave') => ({
-  slot_id: 'm.call#ROOM',
-  member:
-    membership === 'leave'
-      ? { id: memberId, membership }
-      : { id: memberId, membership, user_id: callMember.userId, device_id: callMember.deviceId },
-  ...(membership === 'join' && {
-    application: { type: 'm.call' },
-    transports: {
-      published: [{ type: 'm.livekit', url: livekitUrl }],
-      can_subscribe: ['m.livekit'],
-    },
-  }),
-  msc4354_sticky_key: memberId,
-})
-
-async function sendStickyMembership(memberId: string, membership: 'join' | 'leave') {
-  const response = await asStudent(
-    `/_matrix/client/v3/rooms/${encodeURIComponent(callRoomId)}/send/m.rtc.member/${crypto.randomUUID()}?org.matrix.msc4354.sticky_duration_ms=${MEMBERSHIP_STICKY_MS}`,
-    stickyMembership(memberId, membership),
-    'PUT'
-  )
-  assert(response.status === 200, `sticky ${membership}: ${response.status}`)
-}
-
-/** Hands events straight to the API, which has handled them when this returns. */
-async function deliver(...events: object[]) {
-  const { status } = await call(
-    `/api/matrix/_matrix/app/v1/transactions/txn-${crypto.randomUUID()}`,
-    { method: 'PUT', headers: { authorization: `Bearer ${matrixSecret}` }, body: { events } }
-  )
-  assert(status === 200, `transaction: ${status}`)
-}
-
-async function sessionDispatches(roomName = livekitRoom, sessionId = callSessionId) {
+async function sessionDispatches(roomName: string, sessionId: string) {
   const dispatches = await dispatchClient.listDispatch(roomName)
   return dispatches.filter(
     ({ agentName: name, metadata }) => name === agentName && metadata.includes(sessionId)
@@ -1399,207 +1188,15 @@ async function until<T>(what: string, probe: () => Promise<T | undefined>): Prom
   throw new Error(`timed out waiting for ${what}`)
 }
 
-const dispatchedAgent = () =>
-  until('the agent dispatch', async () => {
-    const dispatches = await sessionDispatches()
-    assert(dispatches.length <= 1, `${dispatches.length} dispatches of one session`)
-    return dispatches[0]?.id
-  })
-
-async function callSessionRow(sessionId = callSessionId) {
+async function callSessionRow(sessionId: string) {
   const { json } = await call(`/api/sessions/${sessionId}`, {
     headers: { 'x-agent-secret': agentSecret },
   })
   return dataOf<{ status: string; startedAt: string | null; livekitRoomName: string }>(json)
 }
 
-const [firstMember, secondMember] = [crypto.randomUUID(), crypto.randomUUID()]
-let studentSocket: WebSocket | undefined
-
 await check('Synapse reaches this API', async () => {
-  // After failed deliveries it waits up to 8.5 minutes to try again; a ping ends the wait.
   await asBot('/_matrix/client/v1/appservice/monibot/ping', 'POST', {})
-  return 200
-})
-
-await check('a sticky membership left behind does not open the call', async () => {
-  await deliver({
-    type: 'm.rtc.member',
-    room_id: callRoomId,
-    sender: callMember.userId,
-    origin_server_ts: Date.now() - 10 * 60_000,
-    content: stickyMembership(crypto.randomUUID(), 'join'),
-  })
-  const { status } = await callSessionRow()
-  assert(status === 'scheduled', `session ${status}`)
-  return 200
-})
-
-await check('a student joining with a sticky membership gets the agent in their room', async () => {
-  studentSocket = await enterLivekit(firstMember)
-  await sendStickyMembership(firstMember, 'join')
-  await dispatchedAgent()
-  const session = await callSessionRow()
-  assert(session.status === 'active', `session ${session.status}`)
-  assert(session.livekitRoomName === livekitRoom, `room ${session.livekitRoomName}`)
-  return 200
-})
-
-await check('a rejoin under a new member id outlives the late leave of the old one', async () => {
-  const [before] = await sessionDispatches()
-  assert(before, 'the first join was dispatched')
-  // Without its dispatch, the session gets another only if the API follows the new membership.
-  await dispatchClient.deleteDispatch(before.id, livekitRoom)
-  studentSocket?.close()
-  studentSocket = await enterLivekit(secondMember)
-  await sendStickyMembership(secondMember, 'join')
-  const dispatchId = await dispatchedAgent()
-
-  await sendStickyMembership(firstMember, 'leave')
-  const event = {
-    type: 'm.rtc.member',
-    room_id: callRoomId,
-    sender: callMember.userId,
-    origin_server_ts: Date.now(),
-  }
-  await deliver(
-    { ...event, content: stickyMembership(firstMember, 'leave') },
-    { ...event, content: stickyMembership(secondMember, 'join') },
-    { ...event, content: stickyMembership(secondMember, 'join') }
-  )
-  assert((await dispatchedAgent()) === dispatchId, 'a leave or a renewal replaced the agent')
-  assert((await callSessionRow()).status === 'active', 'the session is still active')
-  return 200
-})
-
-await check('a student joining with a state membership still gets the agent', async () => {
-  const [before] = await sessionDispatches()
-  assert(before, 'the rejoin was dispatched')
-  await dispatchClient.deleteDispatch(before.id, livekitRoom)
-  studentSocket?.close()
-  const membershipID = `${callMember.userId}:${callMember.deviceId}`
-  studentSocket = await enterLivekit(membershipID)
-  const stateKey = `_${callMember.userId}_${callMember.deviceId}_m.call`
-  const response = await asStudent(
-    `/_matrix/client/v3/rooms/${encodeURIComponent(callRoomId)}/state/org.matrix.msc3401.call.member/${encodeURIComponent(stateKey)}`,
-    {
-      application: 'm.call',
-      call_id: '',
-      device_id: callMember.deviceId,
-      membershipID,
-      focus_active: { type: 'livekit', focus_selection: 'multi_sfu' },
-      foci_preferred: [{ type: 'livekit', url: livekitUrl }],
-    },
-    'PUT'
-  )
-  assert(response.status === 200, `state membership: ${response.status}`)
-  await dispatchedAgent()
-  return 200
-})
-studentSocket?.close()
-
-const DELAYED_EVENTS = '/_matrix/client/unstable/org.matrix.msc4140'
-
-async function pendingLeaves() {
-  const { delayed_events } = (await asBot(`${DELAYED_EVENTS}/delayed_events`, 'GET')) as {
-    delayed_events: { delay_id: string; room_id: string; delay_ms: number }[]
-  }
-  return delayed_events.filter((event) => event.room_id === callRoomId)
-}
-
-interface StickyEvent {
-  type: string
-  sender: string
-  origin_server_ts: number
-  content: { member?: { id: string; membership: string }; transports?: unknown }
-}
-
-let syncs = 0
-
-/** MoniBot's memberships, newest last, as a student who opens the call now receives them. */
-async function botMemberships() {
-  const url = new URL('/_matrix/client/v3/sync', homeserverUrl)
-  // Synapse answers a repeated first sync from a cache; another limit makes it a new one.
-  syncs += 1
-  url.searchParams.set('filter', JSON.stringify({ room: { timeline: { limit: syncs } } }))
-  const response = await fetch(url, {
-    headers: { authorization: `Bearer ${issuedAccessToken}` },
-  })
-  const { rooms } = (await response.json()) as {
-    rooms: {
-      join: Record<
-        string,
-        { timeline: { events: StickyEvent[] }; msc4354_sticky?: { events: StickyEvent[] } }
-      >
-    }
-  }
-  const room = rooms.join[callRoomId]
-  return [...(room?.timeline.events ?? []), ...(room?.msc4354_sticky?.events ?? [])]
-    .filter(({ type, sender }) => type === 'm.rtc.member' && sender === botUserId)
-    .sort((a, b) => a.origin_server_ts - b.origin_server_ts)
-}
-
-const botMembership = async () => (await botMemberships()).at(-1)?.content.member?.membership
-
-async function reportPresence(state: 'joined' | 'heartbeat' | 'left') {
-  const { status, json } = await call(`/api/sessions/${callSessionId}/agent-presence`, {
-    headers: { 'x-agent-secret': agentSecret },
-    body: { state },
-  })
-  assert(status === 200, `${state}: ${status}`)
-  return dataOf<{ matrixMembership: string }>(json).matrixMembership
-}
-
-await check('MoniBot shows in the call with a leave ready before it', async () => {
-  assert((await reportPresence('joined')) === 'published', 'published')
-  const membership = (await botMemberships()).at(-1)
-  assert(membership?.content.member?.membership === 'join', 'students receive the membership')
-  assert(membership.content.member.id === agentMembershipId(botUserId), 'its LiveKit identity')
-  const [leave, ...others] = await pendingLeaves()
-  assert(leave && others.length === 0, `${others.length + 1} pending leaves`)
-  assert(leave.delay_ms === 30_000, `leave after ${leave.delay_ms} ms`)
-  assert((await reportPresence('heartbeat')) === 'refreshed', 'a heartbeat holds the leave back')
-  assert((await botMemberships()).length === 1, 'a heartbeat sent the membership again')
-  return 200
-})
-
-await check('a leave scheduled before an API restart does not hide MoniBot', async () => {
-  await asBot(
-    `${DELAYED_EVENTS}/rooms/${encodeURIComponent(callRoomId)}/delayed_event/m.rtc.member/${crypto.randomUUID()}`,
-    'PUT',
-    {
-      delay_ms: 1000,
-      content: agentLeave(botUserId),
-      'org.matrix.msc4354.sticky_duration_ms': MEMBERSHIP_STICKY_MS,
-    }
-  )
-  assert((await reportPresence('joined')) === 'published', 'published again')
-  await Bun.sleep(1500)
-  assert((await botMembership()) === 'join', 'the old leave removed MoniBot')
-  assert((await pendingLeaves()).length === 1, 'only the new leave is pending')
-  return 200
-})
-
-await check(
-  'MoniBot leaves the call without heartbeats, and returns with the next one',
-  async () => {
-    const [leave] = await pendingLeaves()
-    assert(leave, 'a leave is pending')
-    // What the homeserver does by itself 30 s after the last heartbeat.
-    await asBot(`${DELAYED_EVENTS}/delayed_events/${leave.delay_id}`, 'POST', { action: 'send' })
-    assert((await botMembership()) === 'leave', 'the delayed leave ends the membership')
-    assert((await reportPresence('heartbeat')) === 'published', 'announced again')
-    assert((await botMembership()) === 'join', 'back in the call')
-    return 200
-  }
-)
-
-await check('MoniBot leaves the call when the worker says so', async () => {
-  // Sent together, as when the worker stops during a heartbeat.
-  const [, left] = await Promise.all([reportPresence('heartbeat'), reportPresence('left')])
-  assert(left === 'removed', `outcome ${left}`)
-  assert((await botMembership()) === 'leave', 'the membership ended')
-  assert((await pendingLeaves()).length === 0, 'no leave stays pending')
   return 200
 })
 
@@ -1616,12 +1213,6 @@ await check('ending a session closes the call room the API created', async () =>
   const joined = ((await response.json()) as { joined_rooms?: string[] }).joined_rooms ?? []
   assert(!joined.includes(callRoomId), 'the bot is still in the room')
   return status
-})
-
-await check('the worker leaving after the room closed is not an error', async () => {
-  const outcome = await reportPresence('left')
-  assert(outcome === 'not_applicable', `outcome ${outcome}`)
-  return 200
 })
 
 await check(
@@ -1670,7 +1261,11 @@ await check('only the worker gets a call login, and only for an encrypted call',
   assert(missing.status === 404, `missing session: ${missing.status}`)
   const [legacy] = await db
     .insert(tutoringSessions)
-    .values({ title: 'E2E sem criptografia', livekitRoomName: 'e2e-plain', matrixRoomId })
+    .values({
+      title: 'E2E sem criptografia',
+      livekitRoomName: 'e2e-plain',
+      matrixRoomId: '!sem-criptografia:monibot.test',
+    })
     .returning()
   assert(legacy, 'row inserted')
   const unencrypted = await agentCall(legacy.id)
@@ -1737,22 +1332,8 @@ await check('each session has one working login of the shared call account', asy
 const encryptedCall = { id: '', matrixRoomId: '' }
 let encryptedStudent = { userId: '', deviceId: '', accessToken: '' }
 
-const enterCall = async (cookie: string) => {
-  const { status, json, text, response } = await call(`/api/sessions/${encryptedCall.id}/call`, {
-    cookie,
-    method: 'POST',
-  })
-  assert(status === 200, `entering: ${status} ${text}`)
-  assert(response.headers.get('cache-control') === 'no-store', 'credentials must not be cached')
-  return dataOf<typeof encryptedStudent & { encrypted: boolean }>(json)
-}
 const callAgentAgain = (sessionId: string, cookie?: string) =>
   call(`/api/sessions/${sessionId}/call/agent`, { cookie, method: 'POST' })
-const reportArrival = (sessionId: string, body: object, secret = agentSecret) =>
-  call(`/api/sessions/${sessionId}/student-arrival`, {
-    headers: { 'x-agent-secret': secret },
-    body,
-  })
 
 await check('MoniBot is called once however many students enter an encrypted call', async () => {
   const { json } = await call('/api/sessions', {
@@ -1760,9 +1341,10 @@ await check('MoniBot is called once however many students enter an encrypted cal
     body: { title: 'E2E chamada criptografada' },
   })
   Object.assign(encryptedCall, dataOf<{ id: string; matrixRoomId: string }>(json))
-  const entries = await Promise.all([enterCall(student), enterCall(student), enterCall(researcher)])
+  const entries = await Promise.all(
+    [student, student, researcher].map((cookie) => enterCall(encryptedCall.id, cookie))
+  )
   for (const entry of entries) {
-    assert(entry.encrypted, 'the page must start encryption')
     assert(!/password/i.test(JSON.stringify(entry)), 'an encrypted call has no password')
     assert(entry.userId.startsWith('@aluno-'), `student namespace, got ${entry.userId}`)
     const joined = await fetch(new URL('/_matrix/client/v3/joined_rooms', homeserverUrl), {
@@ -1796,7 +1378,7 @@ await check('MoniBot is called once however many students enter an encrypted cal
   page.disconnect()
 
   // A reload: the page before it no longer exists, and neither may its device.
-  encryptedStudent = await enterCall(student)
+  encryptedStudent = await enterCall(encryptedCall.id, student)
   assert((await matrixWhoamiStatus(encryptedStudent.accessToken)) === 200, 'the new login works')
   const [first, second, other] = await Promise.all(
     entries.map(({ accessToken }) => matrixWhoamiStatus(accessToken))
@@ -1807,20 +1389,10 @@ await check('MoniBot is called once however many students enter an encrypted cal
 })
 
 await check('the room of an encrypted call is the one its students are sent to', async () => {
-  const response = await fetch(new URL('/_matrix/client/v1/rtc/livekit/get_token', homeserverUrl), {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${encryptedStudent.accessToken}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      server_name: botUserId.slice(botUserId.indexOf(':') + 1),
-      url: await advertisedLivekitUrl(encryptedStudent.accessToken),
-      room_id: encryptedCall.matrixRoomId,
-      slot_id: 'm.call#ROOM',
-      member_id: crypto.randomUUID(),
-    }),
-  })
+  const response = await homeserverCallToken(
+    encryptedCall.matrixRoomId,
+    encryptedStudent.accessToken
+  )
   const { jwt } = (await response.json()) as { jwt: string }
   const claims = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString()) as {
     video: { room: string }
@@ -1856,8 +1428,8 @@ await check(
         headers: { 'x-agent-secret': agentSecret },
         body: { state },
       })
-      const { matrixMembership } = dataOf<{ matrixMembership: string }>(json)
-      assert(matrixMembership === 'not_applicable', `the API announced him: ${matrixMembership}`)
+      const { present } = dataOf<{ present: boolean }>(json)
+      assert(present === (state !== 'left'), `${state}: present ${present}`)
     }
     const dispatchIds = async () =>
       (await sessionDispatches(room, encryptedCall.id)).map(({ id }) => id).join()
@@ -1910,17 +1482,6 @@ await check('the worker reports the student of an encrypted call, recorded once'
     assert(status === 200, `status ${status}: ${text}`)
     return dataOf<{ recorded: boolean }>(json).recorded
   }
-  // A leftover readable membership, in either format.
-  await deliver(
-    { ...memberEvent(encryptedCall.matrixRoomId), sender: encryptedStudent.userId },
-    {
-      type: 'm.rtc.member',
-      room_id: encryptedCall.matrixRoomId,
-      sender: encryptedStudent.userId,
-      origin_server_ts: Date.now(),
-      content: stickyMembership(crypto.randomUUID(), 'join'),
-    }
-  )
   const own = await report({ ...arrival, matrixUserId: callAccountUserId(botUserId) })
   assert(!own, 'MoniBot counted as a student')
   assert((await callSessionRow(encryptedCall.id)).status === 'scheduled', 'nobody arrived yet')
@@ -1938,7 +1499,7 @@ await check('the worker reports the student of an encrypted call, recorded once'
 })
 
 await check('an encrypted call that ended takes back every login and refuses calls', async () => {
-  const other = await enterCall(researcher)
+  const other = await enterCall(encryptedCall.id, researcher)
   await call(`/api/sessions/${encryptedCall.id}/end`, { cookie: researcher, method: 'POST' })
   for (const { accessToken } of [encryptedStudent, other]) {
     assert((await matrixWhoamiStatus(accessToken)) === 401, 'a login outlived its session')
@@ -1951,6 +1512,21 @@ await check('an encrypted call that ended takes back every login and refuses cal
   })
   assert(late.status === 409, `late arrival: ${late.status}`)
   return late.status
+})
+
+await check('ending an older session erases its password and takes back its login', async () => {
+  const { status } = await call(`/api/sessions/${ragSessionId}/end`, {
+    cookie: researcher,
+    method: 'POST',
+  })
+  assert(status === 200, `status ${status}`)
+  const [row] = await db
+    .select({ sealed: tutoringSessions.e2eeKeyCiphertext })
+    .from(tutoringSessions)
+    .where(eq(tutoringSessions.id, ragSessionId))
+  assert(row && row.sealed === null, 'the password outlived the session')
+  assert((await matrixWhoamiStatus(olderCallToken)) === 401, 'its login still works')
+  return status
 })
 
 await check('researcher ends a session', async () => {
