@@ -187,11 +187,13 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
 
   const errorEntries = getStepErrorEntries()
 
+  // Only a failed attempt may move the focus. If answering a question did, the arrow keys would stop
+  // reaching its options and the first one would be recorded instead of the student's choice.
   useEffect(() => {
-    if (validationAttempt === 0 || errorEntries.length === 0) return
+    if (validationAttempt === 0) return
     errorSummaryRef.current?.focus()
     errorSummaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [validationAttempt, errorEntries.length])
+  }, [validationAttempt])
 
   if (questionnaire.isPending) {
     return (
