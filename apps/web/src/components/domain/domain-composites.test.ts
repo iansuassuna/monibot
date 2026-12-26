@@ -90,4 +90,15 @@ describe('AgentStatePill exhaustive state mapping', () => {
     expect(formatAgentStateText('searching_rag', true)).toBe('MoniBot: Consultando o material')
     expect(formatAgentStateText('understanding', true)).toBe('MoniBot: Entendendo')
   })
+
+  test('renders calm joining state with spinner instead of Aguardando while MoniBot is still entering the room', () => {
+    const visual = getAgentStateVisual('idle', true)
+    expect(visual.label).toBe('Entrando…')
+    expect(visual.activity).toBe('spinner')
+    expect(visual.pillClassName).toContain('bg-agent-listening')
+    expect(visual.pillClassName).toContain('text-agent-listening-fg')
+
+    expect(formatAgentStateText('idle', false, true)).toBe('Entrando…')
+    expect(formatAgentStateText('idle', true, true)).toBe('MoniBot: Entrando…')
+  })
 })
