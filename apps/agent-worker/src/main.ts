@@ -14,6 +14,7 @@ import * as silero from '@livekit/agents-plugin-silero'
 import { createLogger } from '@monibot/logger'
 import {
   AGENT_DISPLAY_NAME,
+  type AgentDispatchMetadata,
   type AgentSource,
   agentDispatchMetadataSchema,
   type WorkerInferenceConfig,
@@ -31,6 +32,7 @@ import {
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
+import { newCallIdentity, openEncryptedCall } from './encrypted-call'
 import { env, hostedLlm } from './env'
 import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
 import { startMatrixPresence } from './matrix-presence'
@@ -64,7 +66,10 @@ export default defineAgent<ProcessData>({
     // Here, not in `prewarm`: starting the job replaced the SDK's logger, and the session's
     // loggers are created from this one.
     redactSdkTranscripts()
-    const { sessionId } = agentDispatchMetadataSchema.parse(JSON.parse(ctx.job.metadata || '{}'))
+    const { sessionId, callAccountUserId } = agentDispatchMetadataSchema.parse(
+      JSON.parse(ctx.job.metadata || '{}')
+    )
+    const encryptedCall = callAccountUserId ? openEncryptedCall(ctx, { sessionId }) : undefined
     // Experimental flags are read once and stay fixed for the whole session.
     const session = await fetchSession(sessionId)
     if (session.status === 'ended') {
@@ -72,12 +77,8 @@ export default defineAgent<ProcessData>({
       return
     }
 
-    // Joining an encrypted call without its key would fail silently (no error, only silence).
-    const { sharedKey } = await fetchE2eeKey(sessionId)
-    if (!sharedKey) throw new Error(`Session ${sessionId} has no call key`)
-    watchStudentAudioDecryption(ctx.room, { sessionId })
-    encryptRoomData(ctx.room)
-    await ctx.connect(sharedKeyE2eeOptions(sharedKey))
+    if (encryptedCall) await encryptedCall.connect()
+    else await connectWithSharedPassword(ctx, sessionId)
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
     const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
     const configReporter = new TelemetryReporter(
@@ -325,6 +326,7 @@ export default defineAgent<ProcessData>({
         tracker.onStudentReturned()
       },
     })
+    await encryptedCall?.listening()
     logger.info('MoniBot joined the room', {
       sessionId,
       room: ctx.room.name,
@@ -341,24 +343,42 @@ export default defineAgent<ProcessData>({
       })
       ctx.addShutdownCallback(stopAvatar)
     }
-    greeting = agentSession.say(GREETING)
+    if (encryptedCall)
+      encryptedCall.awaitStudent(() => {
+        // A greeting queued after an answer would be odd, and take that answer's place in the turn.
+        if (!tutor.wasAsked) greeting = agentSession.say(GREETING)
+      })
+    else greeting = agentSession.say(GREETING)
   },
 })
 
+async function connectWithSharedPassword(ctx: JobContext, sessionId: string): Promise<void> {
+  // Joining an encrypted call without its key would fail silently (no error, only silence).
+  const { sharedKey } = await fetchE2eeKey(sessionId)
+  if (!sharedKey) throw new Error(`Session ${sessionId} has no call key`)
+  watchStudentAudioDecryption(ctx.room, { sessionId })
+  encryptRoomData(ctx.room)
+  await ctx.connect(sharedKeyE2eeOptions(sharedKey))
+}
+
 /**
- * Joins with the identity the API chose (the agent's MatrixRTC identity);
- * malformed metadata falls back to the SDK default and fails loudly in `entry`.
+ * Joins with the identity of the agent's MatrixRTC membership: chosen by the API or, in an encrypted
+ * call, made here for this job. Malformed metadata falls back to the SDK default and fails loudly in
+ * `entry`.
  */
 async function acceptJob(request: JobRequest): Promise<void> {
-  let identity = ''
+  const { participantIdentity, callAccountUserId } = dispatchOf(request) ?? {}
+  if (!callAccountUserId) return request.accept(AGENT_DISPLAY_NAME, participantIdentity ?? '')
+  const { identity, attributes } = newCallIdentity(callAccountUserId)
+  await request.accept(AGENT_DISPLAY_NAME, identity, '', attributes)
+}
+
+function dispatchOf({ job }: JobRequest): AgentDispatchMetadata | undefined {
   try {
-    identity =
-      agentDispatchMetadataSchema.safeParse(JSON.parse(request.job.metadata || '{}')).data
-        ?.participantIdentity ?? ''
+    return agentDispatchMetadataSchema.safeParse(JSON.parse(job.metadata || '{}')).data
   } catch {
-    identity = ''
+    return undefined
   }
-  await request.accept(AGENT_DISPLAY_NAME, identity)
 }
 
 cli.runApp(

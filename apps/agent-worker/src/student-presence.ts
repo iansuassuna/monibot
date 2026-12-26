@@ -12,6 +12,17 @@ import {
  */
 export const RECONNECT_GRACE_MS = 2_000
 
+const isStudent = (participant: RemoteParticipant) => participant.kind !== ParticipantKind.AGENT
+const joinedAt = ({ info }: RemoteParticipant) => Number(info.joinedAt ?? 0)
+
+/** The student who entered the call last. */
+export function newestStudent(room: Pick<Room, 'remoteParticipants'>) {
+  return [...room.remoteParticipants.values()]
+    .filter(isStudent)
+    .sort((a, b) => joinedAt(a) - joinedAt(b))
+    .at(-1)
+}
+
 interface StudentPresenceOptions {
   /** Hear this student from now on. */
   follow: (identity: string) => void
@@ -39,14 +50,6 @@ export function watchStudentPresence(
   let followed: string | undefined
   let grace: ReturnType<typeof setTimeout> | undefined
 
-  const isStudent = (participant: RemoteParticipant) => participant.kind !== ParticipantKind.AGENT
-  const joinedAt = ({ info }: RemoteParticipant) => Number(info.joinedAt ?? 0)
-  const newestStudent = () =>
-    [...room.remoteParticipants.values()]
-      .filter(isStudent)
-      .sort((a, b) => joinedAt(a) - joinedAt(b))
-      .at(-1)
-
   const switchTo = (identity: string) => {
     if (identity === followed) return
     followed = identity
@@ -60,7 +63,7 @@ export function watchStudentPresence(
   const settleDeparture = () => {
     clearTimeout(grace)
     if (followed !== undefined && room.remoteParticipants.has(followed)) return
-    const remaining = newestStudent()
+    const remaining = newestStudent(room)
     if (remaining) switchTo(remaining.identity)
     else if (present) {
       present = false
@@ -83,6 +86,6 @@ export function watchStudentPresence(
     present = true
     onReturned()
   })
-  const alreadyIn = newestStudent()
+  const alreadyIn = newestStudent(room)
   if (alreadyIn) switchTo(alreadyIn.identity)
 }

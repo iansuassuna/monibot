@@ -11,11 +11,11 @@ function feed(
   frame: () => Int16Array,
   startMs: number,
   endMs: number,
-  muted = false
+  { muted = false, hasKey = true } = {}
 ) {
   const verdicts: string[] = []
   for (let at = startMs; at < endMs; at += 10) {
-    const verdict = watchdog.observe({ samples: frame(), atMs: at, muted })
+    const verdict = watchdog.observe({ samples: frame(), atMs: at, muted, hasKey })
     if (verdict) verdicts.push(verdict)
   }
   return verdicts
@@ -43,7 +43,7 @@ describe('DecryptionWatchdog', () => {
 
   test('a muted track is silent on purpose and never counts', () => {
     const watchdog = new DecryptionWatchdog({ windowMs: 3000 })
-    expect(feed(watchdog, silent, 0, 10_000, true)).toEqual([])
+    expect(feed(watchdog, silent, 0, 10_000, { muted: true })).toEqual([])
     expect(feed(watchdog, silent, 10_000, 12_900)).toEqual([])
   })
 
@@ -51,5 +51,19 @@ describe('DecryptionWatchdog', () => {
     const watchdog = new DecryptionWatchdog({ windowMs: 3000 })
     expect(feed(watchdog, silent, 0, 20_000)).toEqual(['suspected'])
     expect(feed(watchdog, roomNoise, 20_000, 20_100)).toEqual(['recovered'])
+  })
+
+  test('a key that never arrives is told apart from a wrong one', () => {
+    const watchdog = new DecryptionWatchdog({ windowMs: 3000 })
+    expect(feed(watchdog, silent, 0, 10_000, { hasKey: false })).toEqual(['key_missing'])
+    expect(feed(watchdog, silent, 10_000, 20_000)).toEqual(['suspected'])
+    expect(feed(watchdog, roomNoise, 20_000, 20_100)).toEqual(['recovered'])
+  })
+
+  test('the silence before a late key does not count against it', () => {
+    const watchdog = new DecryptionWatchdog({ windowMs: 3000 })
+    expect(feed(watchdog, silent, 0, 2900, { hasKey: false })).toEqual([])
+    expect(feed(watchdog, silent, 2900, 5000)).toEqual([])
+    expect(feed(watchdog, roomNoise, 5000, 5100)).toEqual([])
   })
 })

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 import { logger as sdkLogger } from 'matrix-js-sdk/lib/logger'
 import {
   type CallParticipant,
+  callMemberIdentity,
   createMatrixCall,
   type MatrixCall,
   type MatrixCallOptions,
@@ -226,6 +227,7 @@ function setUp(options: Partial<MatrixCallOptions> = {}) {
       accessToken: TOKEN,
       roomId: ROOM,
     },
+    memberId: crypto.randomUUID(),
     transport: TRANSPORT,
     onParticipantJoined: (participant) => joined.push(participant),
     onParticipantLeft: (participant) => left.push(participant),
@@ -295,7 +297,14 @@ describe('who is in the call', () => {
     const presenceAt = Date.now() - 4_000
     server.presence(STUDENT, 'PHONE', 'm1', 'join', presenceAt)
     await until(() => joined.length === 1)
-    expect(joined).toEqual([{ userId: STUDENT, deviceId: 'PHONE', presenceAt }])
+    expect(joined).toEqual([
+      {
+        livekitIdentity: callMemberIdentity(STUDENT, 'm1'),
+        userId: STUDENT,
+        deviceId: 'PHONE',
+        presenceAt,
+      },
+    ])
     // Sent again by a page that saw MoniBot return: still the same arrival.
     server.presence(STUDENT, 'PHONE', 'm1')
     server.presence(STUDENT, 'PHONE', 'm1', 'leave')

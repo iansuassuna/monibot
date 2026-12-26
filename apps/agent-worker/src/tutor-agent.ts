@@ -46,6 +46,11 @@ export class TutorAgent extends voice.Agent {
     this.options = options
   }
 
+  /** Whether a student has asked anything yet. */
+  get wasAsked(): boolean {
+    return this.lastMessageId !== undefined
+  }
+
   /**
    * The last question was only part of one. The LLM never sees it again: what completes it comes
    * in a message with the whole question, or never, when the student leaves.
