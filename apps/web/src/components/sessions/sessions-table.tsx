@@ -1,16 +1,16 @@
 'use client'
 
-import type { TutoringSessionStatus } from '@monibot/types'
-import { CalendarClock, ClipboardList, Search, Video } from 'lucide-react'
-import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
-import { getConditionMeta } from '@/components/domain/condition-badge'
+import type { SessionParticipant, TutoringSessionStatus } from '@monibot/types'
+import { CalendarClock, Search } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { type ConditionMeta, getConditionMeta } from '@/components/domain/condition-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import { Kbd } from '@/components/ui/kbd'
+import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -22,21 +22,47 @@ import {
 } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useEndSession, useSessionParticipants, useSessions } from '@/hooks/queries/sessions'
+import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
+import { describeRange, paginate } from '@/lib/pagination'
+import { cn } from '@/lib/utils'
 import { ParticipantsCell } from './participants-cell'
-import { ConditionBadges, SessionStatusBadge } from './session-badges'
+import { SessionActions } from './session-actions'
+import { ConditionText, SessionStatusBadge } from './session-badges'
 
 type StatusFilter = 'all' | TutoringSessionStatus
-type ConditionFilter = 'all' | 'rag-avatar' | 'rag-audio' | 'llm-avatar' | 'llm-audio'
+type ConditionFilter = 'all' | ConditionMeta['key']
+
+const STATUS_FILTERS = [
+  { key: 'all', label: 'Todas' },
+  { key: 'active', label: 'Ativas' },
+  { key: 'scheduled', label: 'Agendadas' },
+  { key: 'ended', label: 'Encerradas' },
+] as const satisfies { key: StatusFilter; label: string }[]
 
 const CONDITION_FILTERS = [
-  { key: 'rag-avatar', label: 'RAG+Av', swatchClass: 'bg-chart-1' },
-  { key: 'rag-audio', label: 'RAG+Áud', swatchClass: 'bg-chart-2' },
-  { key: 'llm-avatar', label: 'SR+Av', swatchClass: 'bg-chart-3' },
-  { key: 'llm-audio', label: 'SR+Áud', swatchClass: 'bg-chart-4' },
-] as const
+  getConditionMeta(true, true),
+  getConditionMeta(true, false),
+  getConditionMeta(false, true),
+  getConditionMeta(false, false),
+]
+
+const PAGE_SIZE = 20
+
+const FILTER_PILL =
+  'rounded-full bg-card text-muted-foreground tabular-nums data-[state=on]:border-transparent data-[state=on]:bg-accent data-[state=on]:text-accent-foreground'
 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+
+function groupBySession(participants: SessionParticipant[]) {
+  const groups = new Map<string, SessionParticipant[]>()
+  for (const participant of participants) {
+    const group = groups.get(participant.sessionId)
+    if (group) group.push(participant)
+    else groups.set(participant.sessionId, [participant])
+  }
+  return groups
+}
 
 export function SessionsTable() {
   const sessions = useSessions()
@@ -45,36 +71,16 @@ export function SessionsTable() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [conditionFilter, setConditionFilter] = useState<ConditionFilter>('all')
   const [query, setQuery] = useState('')
+  const [requestedPage, setRequestedPage] = useState(1)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  // Press `/` outside inputs to focus the session search bar.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return
-      }
-      event.preventDefault()
-      searchRef.current?.focus()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  usePageShortcut('/', () => searchRef.current?.focus())
 
   const allSessions = sessions.data ?? []
-  const counts = {
-    all: allSessions.length,
-    active: allSessions.filter((item) => item.status === 'active').length,
-    scheduled: allSessions.filter((item) => item.status === 'scheduled').length,
-    ended: allSessions.filter((item) => item.status === 'ended').length,
-  }
+  const countOf = (status: StatusFilter) =>
+    status === 'all'
+      ? allSessions.length
+      : allSessions.filter((session) => session.status === status).length
 
   const normalizedQuery = query.trim().toLowerCase()
   const filteredSessions = allSessions.filter((session) => {
@@ -89,6 +95,8 @@ export function SessionsTable() {
     }
     return true
   })
+  const page = paginate(filteredSessions, requestedPage, PAGE_SIZE)
+  const participantsBySession = participants.data && groupBySession(participants.data)
 
   return (
     <div className="flex flex-col gap-3">
@@ -98,46 +106,60 @@ export function SessionsTable() {
             type="single"
             value={statusFilter}
             onValueChange={(value) => {
-              if (value) setStatusFilter(value as StatusFilter)
+              if (!value) return
+              setStatusFilter(value as StatusFilter)
+              setRequestedPage(1)
             }}
             variant="outline"
             size="sm"
+            spacing={1}
+            className="flex-wrap"
             aria-label="Filtrar por status"
           >
-            <ToggleGroupItem value="all" className="tabular-nums">
-              Todas ({counts.all})
-            </ToggleGroupItem>
-            <ToggleGroupItem value="active" className="tabular-nums">
-              Ativas ({counts.active})
-            </ToggleGroupItem>
-            <ToggleGroupItem value="scheduled" className="tabular-nums">
-              Agendadas ({counts.scheduled})
-            </ToggleGroupItem>
-            <ToggleGroupItem value="ended" className="tabular-nums">
-              Encerradas ({counts.ended})
-            </ToggleGroupItem>
+            {STATUS_FILTERS.map(({ key, label }) => (
+              <ToggleGroupItem key={key} value={key} className={FILTER_PILL}>
+                {label}
+                {sessions.data && ` (${countOf(key)})`}
+              </ToggleGroupItem>
+            ))}
           </ToggleGroup>
+
+          <Separator
+            orientation="vertical"
+            className="hidden h-4 data-vertical:self-center xl:block"
+          />
 
           <ToggleGroup
             type="single"
             value={conditionFilter === 'all' ? '' : conditionFilter}
             onValueChange={(value) => {
               setConditionFilter(value ? (value as ConditionFilter) : 'all')
+              setRequestedPage(1)
             }}
             variant="outline"
             size="sm"
+            spacing={1}
+            className="flex-wrap"
             aria-label="Filtrar por condição 2×2"
           >
-            {CONDITION_FILTERS.map((item) => (
-              <ToggleGroupItem key={item.key} value={item.key} className="gap-1.5 text-xs">
-                <span className={`size-2 shrink-0 rounded-full ${item.swatchClass}`} aria-hidden />
-                {item.label}
+            {CONDITION_FILTERS.map(({ key, label, shortLabel, swatchClassName }) => (
+              <ToggleGroupItem
+                key={key}
+                value={key}
+                title={label}
+                className={cn(FILTER_PILL, 'gap-1.5')}
+              >
+                <span
+                  className={cn('size-2 shrink-0 rounded-full', swatchClassName)}
+                  aria-hidden="true"
+                />
+                {shortLabel}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </div>
 
-        <InputGroup className="w-full sm:w-56">
+        <InputGroup className="w-full bg-card sm:w-56">
           <InputGroupAddon align="inline-start">
             <Search className="size-3.5" aria-hidden="true" />
           </InputGroupAddon>
@@ -145,7 +167,10 @@ export function SessionsTable() {
             ref={searchRef}
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setRequestedPage(1)
+            }}
             placeholder="Buscar sessão…"
             aria-label="Buscar sessão"
           />
@@ -155,20 +180,21 @@ export function SessionsTable() {
         </InputGroup>
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-          <CardTitle className="text-base">Sessões</CardTitle>
-          <span className="font-mono text-muted-foreground text-xs tabular-nums">
-            {filteredSessions.length} de {allSessions.length}
-          </span>
-        </CardHeader>
-        <CardContent>
-          {sessions.isPending ? (
-            <Skeleton className="h-32 w-full" />
-          ) : sessions.error ? (
-            <Alert variant="destructive">{describeError(sessions.error)}</Alert>
-          ) : filteredSessions.length === 0 ? (
-            <Empty className="border py-10">
+      {participants.error && (
+        <Alert variant="destructive">
+          Não foi possível carregar quem entrou nas sessões. {describeError(participants.error)}
+        </Alert>
+      )}
+      {endSession.error && <Alert variant="destructive">{describeError(endSession.error)}</Alert>}
+
+      {sessions.isPending ? (
+        <Skeleton className="h-32 w-full rounded-xl" />
+      ) : sessions.error ? (
+        <Alert variant="destructive">{describeError(sessions.error)}</Alert>
+      ) : (
+        <Card className="gap-0 py-0">
+          {filteredSessions.length === 0 ? (
+            <Empty className="py-10">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <CalendarClock aria-hidden="true" />
@@ -186,95 +212,93 @@ export function SessionsTable() {
               </EmptyHeader>
             </Empty>
           ) : (
-            <Table>
+            <Table className="min-w-4xl">
               <TableHeader>
                 <TableRow className="bg-muted/40">
-                  <TableHead>Título</TableHead>
-                  <TableHead>Condição 2×2</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Quem entrou</TableHead>
-                  <TableHead className="text-right">Criada em</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
+                  <TableHead className="h-9 pl-4 text-xs">Sessão</TableHead>
+                  <TableHead className="h-9 text-xs">Condição 2×2</TableHead>
+                  <TableHead className="h-9 text-xs">Status</TableHead>
+                  <TableHead className="h-9 text-right text-xs">Participantes</TableHead>
+                  <TableHead className="h-9 text-right text-xs">Criada em</TableHead>
+                  <TableHead className="h-9 pr-4 text-right text-xs">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredSessions.map((session) => (
-                  <TableRow key={session.id} className="h-10">
-                    <TableCell className="max-w-64 whitespace-normal break-words font-medium">
+                {page.items.map((session) => (
+                  <TableRow key={session.id} className="h-9">
+                    <TableCell
+                      title={session.title}
+                      className="w-full max-w-0 truncate py-0 pl-4 font-medium"
+                    >
                       {session.title}
-                      {session.matrixRoomId && (
-                        <span className="block font-mono text-muted-foreground text-xs">
-                          {session.matrixRoomId}
-                          {session.e2eeEnabled && (
-                            <span className="font-sans"> · chamada criptografada</span>
-                          )}
-                        </span>
-                      )}
                     </TableCell>
-                    <TableCell>
-                      <ConditionBadges
+                    <TableCell className="py-0">
+                      <ConditionText
                         ragEnabled={session.ragEnabled}
                         avatarEnabled={session.avatarEnabled}
                       />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="py-0">
                       <SessionStatusBadge status={session.status} />
                     </TableCell>
-                    <TableCell>
-                      <ParticipantsCell
-                        participants={participants.data?.filter(
-                          ({ sessionId }) => sessionId === session.id
-                        )}
-                      />
+                    <TableCell className="py-0 text-right font-mono text-xs tabular-nums">
+                      {participantsBySession ? (
+                        <ParticipantsCell
+                          sessionTitle={session.title}
+                          participants={participantsBySession.get(session.id) ?? []}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground">
+                          <span aria-hidden="true">{participants.isPending ? '…' : '—'}</span>
+                          <span className="sr-only">
+                            {participants.isPending ? 'Carregando' : 'Indisponível'}
+                          </span>
+                        </span>
+                      )}
                     </TableCell>
-                    <TableCell className="text-right font-mono text-muted-foreground text-xs tabular-nums">
+                    <TableCell className="py-0 text-right font-mono text-muted-foreground text-xs tabular-nums">
                       {dateFormatter.format(new Date(session.createdAt))}
                     </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1.5">
-                        {session.status !== 'ended' && (
-                          <Button asChild size="sm" variant="outline">
-                            <Link href={`/room/${session.id}`}>
-                              <Video aria-hidden="true" />
-                              Sala
-                            </Link>
-                          </Button>
-                        )}
-                        <Button asChild size="sm" variant="outline">
-                          <Link href={`/evaluation/${session.id}`}>
-                            <ClipboardList aria-hidden="true" />
-                            Avaliação
-                          </Link>
-                        </Button>
-                        {session.status !== 'ended' && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={endSession.isPending}
-                            onClick={() => endSession.mutate(session.id)}
-                          >
-                            Encerrar
-                          </Button>
-                        )}
-                      </div>
+                    <TableCell className="py-0 pr-4">
+                      <SessionActions
+                        session={session}
+                        ending={endSession.isPending}
+                        onEnd={() => endSession.mutate(session.id)}
+                      />
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           )}
-          {participants.error && (
-            <Alert variant="destructive" className="mt-4">
-              Não foi possível carregar quem entrou nas sessões. {describeError(participants.error)}
-            </Alert>
-          )}
-          {endSession.error && (
-            <Alert variant="destructive" className="mt-4">
-              {describeError(endSession.error)}
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-border border-t px-4 py-2">
+            <p role="status" className="text-muted-foreground text-xs tabular-nums">
+              {describeRange(page, filteredSessions.length, ['sessão', 'sessões'])}
+            </p>
+            <div className="flex gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={page.page === 1}
+                onClick={() => setRequestedPage(page.page - 1)}
+              >
+                Anterior
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={page.page === page.pageCount}
+                onClick={() => setRequestedPage(page.page + 1)}
+              >
+                Próxima
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
     </div>
   )
 }
