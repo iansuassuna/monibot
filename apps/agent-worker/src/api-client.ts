@@ -1,12 +1,10 @@
 import {
   type AgentCallCredentials,
-  type AgentE2eeKey,
   type AgentEventDelivery,
   type AgentPresenceResult,
   type AgentPresenceState,
   type AgentStateEvent,
   agentCallCredentialsSchema,
-  agentE2eeKeySchema,
   agentEventDeliverySchema,
   agentPresenceResultSchema,
   type DiscardedTurnCreate,
@@ -67,12 +65,7 @@ export function fetchSession(sessionId: string): Promise<TutoringSession> {
   return request(`/api/sessions/${sessionId}`, { method: 'GET' }, tutoringSessionSchema)
 }
 
-/** The session's Element Call E2EE key (agent-only endpoint); null for an unencrypted call. */
-export function fetchE2eeKey(sessionId: string): Promise<AgentE2eeKey> {
-  return request(`/api/sessions/${sessionId}/e2ee-key`, { method: 'GET' }, agentE2eeKeySchema)
-}
-
-/** MoniBot's Matrix login for an encrypted call, on a device of its own each time (agent-only). */
+/** MoniBot's Matrix login for the call, on a device of its own each time (agent-only). */
 export function fetchCallCredentials(sessionId: string): Promise<AgentCallCredentials> {
   return request(
     `/api/sessions/${sessionId}/agent-call`,
@@ -81,7 +74,7 @@ export function fetchCallCredentials(sessionId: string): Promise<AgentCallCreden
   )
 }
 
-/** Tells the API the agent joined, is still in, or left the room (Matrix call membership). */
+/** Tells the API the agent joined, is still in, or left the call. */
 export function reportAgentPresence(
   sessionId: string,
   state: AgentPresenceState
@@ -131,7 +124,7 @@ async function upload<Schema extends z.ZodType>(
   }
 }
 
-/** Records a student's entry in an encrypted call, which the API cannot read by itself. */
+/** Records a student's entry in the call, which the API cannot read by itself. */
 export const sendStudentArrival = (
   sessionId: string,
   arrival: StudentArrival

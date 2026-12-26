@@ -1,38 +1,24 @@
 import { createLogger } from '@monibot/logger'
 import { env } from '../env'
-import {
-  callMembershipStateKey,
-  callRoomCreation,
-  membersToRemove,
-  roomCreatedBy,
-} from '../lib/matrix-rtc'
+import { callRoomCreation, membersToRemove, roomCreatedBy } from '../lib/matrix-rtc'
 import { addCallAccountToRoom, registerCallAccount } from './call-account.service'
-import {
-  clearCallMembership,
-  createRoom,
-  deleteDeviceOf,
-  getRoomState,
-  kickFromRoom,
-  leaveRoom,
-  sessionDevicesOf,
-} from './matrix-client.service'
+import { createRoom, getRoomState, kickFromRoom, leaveRoom } from './matrix-client.service'
+import { removeStudentDevices } from './matrix-students.service'
 
 const logger = createLogger('MatrixRooms')
 
 const CLOSED_REASON = 'Monitoria encerrada'
 
 /**
- * Creates the Matrix room a tutoring session's call happens in, owned by the bot. An encrypted one
- * already has MoniBot's call account in it.
+ * Creates the Matrix room a tutoring session's call happens in, owned by the bot and with MoniBot's
+ * call account already in it.
  */
-export async function createCallRoom(name: string, encrypted: boolean): Promise<string> {
+export async function createCallRoom(name: string): Promise<string> {
   // First, so that a homeserver without the account's registration leaves no room behind.
-  if (encrypted) await registerCallAccount()
-  const roomId = await createRoom(
-    callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID, encrypted })
-  )
-  if (encrypted) await addCallAccountToRoom(roomId)
-  logger.info('Call room created', { roomId, encrypted })
+  await registerCallAccount()
+  const roomId = await createRoom(callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID }))
+  await addCallAccountToRoom(roomId)
+  logger.info('Call room created', { roomId })
   return roomId
 }
 
@@ -47,7 +33,7 @@ export async function closeCallRoom(roomId: string, sessionId: string): Promise<
     if (!roomCreatedBy(state, env.MATRIX_BOT_USER_ID)) return
     const members = membersToRemove(state, env.MATRIX_BOT_USER_ID)
     for (const userId of members) {
-      if (isStudentAccount(userId)) await revokeSessionDevices(userId, sessionId, roomId)
+      if (isStudentAccount(userId)) await removeStudentDevices(userId, sessionId)
       await kickFromRoom(roomId, userId, CLOSED_REASON)
     }
     await leaveRoom(roomId)
@@ -61,20 +47,4 @@ export async function closeCallRoom(roomId: string, sessionId: string): Promise<
 export function isStudentAccount(userId: string): boolean {
   const server = env.MATRIX_BOT_USER_ID.slice(env.MATRIX_BOT_USER_ID.indexOf(':') + 1)
   return userId.startsWith('@aluno-') && userId.endsWith(`:${server}`)
-}
-
-/**
- * Deletes the devices issued to a student for a session, invalidating their access tokens, and
- * withdraws their call memberships: Element Call schedules its own leave an hour ahead, so a
- * revoked device would otherwise linger in the call as an empty tile.
- */
-export async function revokeSessionDevices(
-  userId: string,
-  sessionId: string,
-  roomId: string
-): Promise<void> {
-  for (const deviceId of await sessionDevicesOf(userId, sessionId)) {
-    await deleteDeviceOf(userId, deviceId)
-    await clearCallMembership(roomId, userId, callMembershipStateKey(userId, deviceId))
-  }
 }

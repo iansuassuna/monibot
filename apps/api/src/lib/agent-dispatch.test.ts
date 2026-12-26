@@ -14,7 +14,7 @@ const SESSION_ID = 'c87563d8-0f38-461c-bc66-25335a0dc781'
 
 describe('dispatchSessionId', () => {
   test('reads the session id the API attached to the dispatch', () => {
-    const metadata = { sessionId: SESSION_ID, participantIdentity: '@monibot:localhost:MONIBOT' }
+    const metadata = { sessionId: SESSION_ID, callAccountUserId: '@monibot-chamada:localhost' }
     expect(dispatchSessionId(JSON.stringify(metadata))).toBe(SESSION_ID)
   })
 
@@ -33,48 +33,31 @@ describe('dispatchSessionId', () => {
 })
 
 describe('isSameDispatch', () => {
-  const wanted = { sessionId: SESSION_ID, participantIdentity: '@monibot:localhost:MONIBOT' }
+  const wanted = { sessionId: SESSION_ID, callAccountUserId: '@monibot-chamada:localhost' }
 
   test('recognizes the dispatch of the same agent, so it is never doubled', () => {
     expect(isSameDispatch(JSON.stringify(wanted), wanted)).toBe(true)
   })
 
-  test('an agent under another identity must be replaced: the call would not show it', () => {
-    const hashed = { ...wanted, participantIdentity: 'Rry1ojzjgj' }
-    expect(isSameDispatch(JSON.stringify(hashed), wanted)).toBe(false)
+  test('an agent of another session or account, or without metadata, is not the same', () => {
+    const otherSession = { ...wanted, sessionId: '0ebf6030-9571-492d-95de-74482e78087c' }
+    const otherAccount = { ...wanted, callAccountUserId: '@outro-chamada:localhost' }
+    expect(isSameDispatch(JSON.stringify(otherSession), wanted)).toBe(false)
+    expect(isSameDispatch(JSON.stringify(otherAccount), wanted)).toBe(false)
+    expect(isSameDispatch('', wanted)).toBe(false)
   })
 
-  test('an agent of another session, or without metadata, is not the same', () => {
-    const other = { ...wanted, sessionId: '0ebf6030-9571-492d-95de-74482e78087c' }
-    expect(isSameDispatch(JSON.stringify(other), wanted)).toBe(false)
-    expect(isSameDispatch('', wanted)).toBe(false)
+  test('a dispatch left from the shared-password calls is replaced', () => {
+    const shared = { sessionId: SESSION_ID, participantIdentity: 'Rry1ojzjgj' }
+    expect(isSameDispatch(JSON.stringify(shared), wanted)).toBe(false)
   })
 })
 
-describe('an encrypted call', () => {
-  const wanted = { sessionId: SESSION_ID, callAccountUserId: '@monibot-chamada:localhost' }
-  const agent = { kind: AGENT_PARTICIPANT_KIND, identity: 'new-to-each-job' }
-
-  test('its dispatch is recognized, and never taken for one of a shared-password call', () => {
-    const shared = { sessionId: SESSION_ID, participantIdentity: 'Rry1ojzjgj' }
-    expect(isSameDispatch(JSON.stringify(wanted), wanted)).toBe(true)
-    expect(isSameDispatch(JSON.stringify(shared), wanted)).toBe(false)
-    expect(isSameDispatch(JSON.stringify(wanted), shared)).toBe(false)
-  })
-
-  test('its agent is found whatever its identity, or a second one would be dispatched', () => {
-    expect(isAgentInRoom([agent], wanted)).toBe(true)
-  })
-
+describe('isAgentInRoom', () => {
   test('a student alone in the room is not the agent', () => {
-    expect(isAgentInRoom([{ kind: 0, identity: 'aluno' }], wanted)).toBe(false)
-    expect(isAgentInRoom([], wanted)).toBe(false)
-  })
-
-  test('with a shared password, an agent under another identity still does not count', () => {
-    expect(isAgentInRoom([agent], { sessionId: SESSION_ID, participantIdentity: 'fixed' })).toBe(
-      false
-    )
+    expect(isAgentInRoom([{ kind: 0 }])).toBe(false)
+    expect(isAgentInRoom([])).toBe(false)
+    expect(isAgentInRoom([{ kind: 0 }, { kind: AGENT_PARTICIPANT_KIND }])).toBe(true)
   })
 })
 

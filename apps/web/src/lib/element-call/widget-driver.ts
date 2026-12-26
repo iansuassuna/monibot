@@ -240,8 +240,8 @@ export class ElementCallWidgetDriver extends WidgetDriver {
   }
 
   /**
-   * Encrypted messages need a client with encryption started; without it (the call with a shared
-   * password) they are refused, and so are call keys that would go out in the clear.
+   * Encrypted messages need a client with encryption started; without it they are refused, and so
+   * are call keys that would go out in the clear.
    */
   override async sendToDevice(
     eventType: string,

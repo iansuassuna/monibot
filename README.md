@@ -15,7 +15,7 @@ The whole system can also run on Railway, for tests over the internet (*On Railw
 As of 2026-12-25. The plan and the technical decisions are in [`docs/REFATORACAO.md`](docs/REFATORACAO.md) (in Portuguese).
 
 - **Working end to end**: a voice call through Element Call in the four conditions, per-turn telemetry, the SUS/TAM questionnaire, metrics and exports. Tested locally and, with two students on different networks, on Railway.
-- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25; voice calls passed that day, locally and on Railway. New sessions have an encrypted call room, where each participant has their own media key, since 2026-12-26 (not on Railway yet). Next come removing the code of the old shared password, then stages 7 and 8 (call frontend, ports and adapters).
+- **Refactoring**: stages 1 to 6 of 8 are done, among them the external test, the single Matrix call flow and the call backend. Element Call is in `matrix_2_0` mode since 2026-12-25; voice calls passed that day, locally and on Railway. New sessions have an encrypted call room, where each participant has their own media key, since 2026-12-26 (locally and on Railway); the old shared password and its code are gone. Next come stages 7 and 8 (call frontend, ports and adapters).
 - **Not ready for real student data.** Still open before the data collection:
   - where the collection runs, and with which LLM and Whisper model;
   - a database backup with a tested restore, and deleting the test sessions.
@@ -27,7 +27,7 @@ apps/web           Next.js — knowledge studio + RAG playground, sessions, the 
                    as a widget), SUS/TAM form, analytics
 apps/api           Bun + Hono — typed RPC (AppType), RAG ingestion/retrieval, LiveKit agent dispatch,
                    Matrix application service (session call rooms, students' Matrix accounts and call credentials,
-                   MoniBot's MatrixRTC presence), live agent events over SSE, telemetry, analytics, CSV/JSON export
+                   MoniBot's call account), live agent events over SSE, telemetry, analytics, CSV/JSON export
 apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → LLM (Ollama or hosted) → Piper, its own Matrix client
                    and a media key per participant (E2EE),
                    avatar video track, agent state (sent through the API), telemetry
@@ -164,7 +164,6 @@ bash docker/railway/railway.sh stop
 `bun run up` takes about 25 s from a cold machine and 10 s with the containers up. Each step exists for a reason:
 
 - **Warm-up** with the agent's own options, so the first answer does not pay ~20 s of model loading. It warns when `OLLAMA_EMBED_NUM_GPU` is not 0 and runs with `LOG_LEVEL=info`.
-- **Synapse's delivery queue**: call memberships it could not deliver while the API was down wait in a backoff of up to 8.5 min; `up` forces a retry.
 
 Before presenting, do not run the API e2e suite or index documents: on a small GPU the embedding model evicts the LLM and the next answer times out while it reloads (`OLLAMA_EMBED_NUM_GPU=0` keeps the embedder on the CPU).
 
@@ -243,8 +242,8 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `API_INTERNAL_URL` | `http://localhost:3001` | where the web server reaches the API — **baked in at `next build`** |
 | `AUTH_SIGN_UP_CODE` | — | invitation code (16+ characters) required to sign up; without it, anyone who reaches the site can create a student account |
 | `AUTH_CLIENT_IP_HEADER` | — | header with the client's IP, for the sign-in limits; only behind a proxy that sets it (Railway: `x-real-ip`) |
-| `AGENT_SECRET` | — | worker ↔ API authentication (`x-agent-secret`); it also seals the call passwords of sessions from before 2026-12-26 |
-| `MATRIX_WEBHOOK_SECRET` / `MATRIX_AS_TOKEN` | — | appservice `hs_token` / `as_token`; without `MATRIX_AS_TOKEN` the API cannot publish MoniBot's call membership, so Element Call does not show it |
+| `AGENT_SECRET` | — | worker ↔ API authentication (`x-agent-secret`) |
+| `MATRIX_WEBHOOK_SECRET` / `MATRIX_AS_TOKEN` | — | appservice `hs_token` / `as_token`; without `MATRIX_AS_TOKEN` the API cannot create the call rooms nor sign MoniBot and the students in |
 | `LIVEKIT_AS_TOKEN` / `LIVEKIT_HS_TOKEN` | — | `lk-jwt-service`'s own appservice tokens, used by it and Synapse: random and different from the two above. Required by the containers |
 | `MATRIX_HOMESERVER_URL` | `http://127.0.0.1:8008` | Synapse client-server API, used as the appservice bot |
 | `MATRIX_BOT_USER_ID` | `@monibot:localhost` | the appservice's `sender_localpart` user; its server part is the homeserver's `server_name`. For a homeserver other than the local one, generate its registration file with `docker/synapse/render-appservice.sh`, and `lk-jwt-service`'s with `render-lk-jwt-appservice.sh` |
@@ -320,7 +319,7 @@ Speech synthesis went from about 0.32 s to 0.12 s per sentence, and both models 
 - **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS, as `docker/external` does for tests.
 - **E2EE**: a wrong or missing media key fails silently in LiveKit (the audio is digital silence). The worker logs `their media key has not arrived` or `E2EE key mismatch?` when an unmuted student track stays silent for 5 s; the second can be a false alarm when the student's tab dies.
 - **Older sessions** (`livekit_web`, linked to a call started elsewhere, or with a shared call password, from before 2026-12-26) keep their data and can still be evaluated, exported and ended, but no longer joined: the page asks for a new session.
-- **One API process holds live state in memory**: SSE subscribers, the agent's MSC4140 delay ids (recovered from Synapse after a restart) and the appservice event de-duplication. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
+- **One API process holds live state in memory**: SSE subscribers and whether MoniBot is in each call. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
 - **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A hosted LLM avoids this (*Hosted LLM* above); a smaller model, a shorter history or capped answers would also help (not applied).
 - **Element Call widget host**: sticky events (MSC4354) are sent and read only in the session's own room, and media keys only encrypted.
 - **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is in `interaction_logs` and `discarded_turns`.

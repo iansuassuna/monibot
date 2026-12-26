@@ -4,24 +4,18 @@ import {
   createTutoringSessionSchema,
   idParamsSchema,
   listTutoringSessionsQuerySchema,
-  matrixCallMemberEventSchema,
   workerInferenceConfigSchema,
 } from '@monibot/types'
 import { Hono } from 'hono'
 import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
 import { requireResearcher, requireSession } from '../middlewares/auth.middleware'
-import {
-  requireAgentSecret,
-  requireMatrixWebhookSecret,
-} from '../middlewares/internal-auth.middleware'
+import { requireAgentSecret } from '../middlewares/internal-auth.middleware'
 import { publishAgentEvent } from '../services/agent-events.service'
 import { createSession, endSession } from '../services/call.service'
-import { handleCallMemberEvent } from '../services/matrix.service'
 import { reportAgentPresence } from '../services/session-events.service'
 import { listParticipants } from '../services/session-participants.service'
 import {
-  getAgentE2eeKey,
   getSession,
   getStudentSession,
   listOpenSessions,
@@ -40,12 +34,6 @@ export const sessionsRoutes = new Hono()
   .get('/participants', requireResearcher, async (c) =>
     c.json(success(await listParticipants()), 200)
   )
-  .post(
-    '/matrix-webhook',
-    requireMatrixWebhookSecret,
-    validate('json', matrixCallMemberEventSchema),
-    async (c) => c.json(success(await handleCallMemberEvent(c.req.valid('json'))), 200)
-  )
   .get('/:id', requireAgentSecret, validate('param', idParamsSchema), async (c) =>
     c.json(success(await getSession(c.req.valid('param').id)), 200)
   )
@@ -61,9 +49,6 @@ export const sessionsRoutes = new Hono()
     validate('param', idParamsSchema),
     validate('json', agentStateEventSchema),
     (c) => c.json(success(publishAgentEvent(c.req.valid('param').id, c.req.valid('json'))), 202)
-  )
-  .get('/:id/e2ee-key', requireAgentSecret, validate('param', idParamsSchema), async (c) =>
-    c.json(success(await getAgentE2eeKey(c.req.valid('param').id)), 200)
   )
   .post(
     '/:id/inference-config',
@@ -81,9 +66,6 @@ export const sessionsRoutes = new Hono()
     requireAgentSecret,
     validate('param', idParamsSchema),
     validate('json', agentPresenceSchema),
-    async (c) =>
-      c.json(
-        success(await reportAgentPresence(c.req.valid('param').id, c.req.valid('json').state)),
-        200
-      )
+    (c) =>
+      c.json(success(reportAgentPresence(c.req.valid('param').id, c.req.valid('json').state)), 200)
   )

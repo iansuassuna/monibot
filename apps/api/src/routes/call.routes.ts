@@ -18,7 +18,7 @@ export const callRoutes = new Hono()
       id: c.var.user.id,
       name: c.var.user.name,
     })
-    // An access token and the call password: never cached by the browser or a proxy.
+    // An access token: never cached by the browser or a proxy.
     c.header('Cache-Control', 'no-store')
     return c.json(success(credentials), 200)
   })

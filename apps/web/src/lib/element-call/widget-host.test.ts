@@ -9,7 +9,7 @@ afterEach(async () => {
 })
 
 /** Stops a host while it waits for its first sync; returns what is left of it. */
-async function stopWhileSyncing(encrypted: boolean) {
+async function stopWhileSyncing() {
   const controller = new AbortController()
   const requests: string[] = []
   let syncing = 0
@@ -42,8 +42,7 @@ async function stopWhileSyncing(encrypted: boolean) {
       roomId: '!sessao:localhost',
     },
     { onHangup: () => undefined },
-    controller.signal,
-    { encrypted }
+    controller.signal
   )
   stop()
   await Bun.sleep(100)
@@ -53,8 +52,8 @@ async function stopWhileSyncing(encrypted: boolean) {
 }
 
 describe('startElementCallHost stopped while starting', () => {
-  test.each([false, true])('leaves nothing running (encrypted: %p)', async (encrypted) => {
-    const { iframe, syncing, later } = await stopWhileSyncing(encrypted)
+  test('leaves nothing running', async () => {
+    const { iframe, syncing, later } = await stopWhileSyncing()
     expect({ src: iframe.src, syncing, later }).toEqual({ src: '', syncing: 0, later: [] })
   })
 })

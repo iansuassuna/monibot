@@ -18,7 +18,7 @@ packages/types/src/
 ├── constants.ts      # as const tuples + numeric constants (EMBEDDING_DIMENSIONS, KNOWLEDGE_CATEGORIES…)
 ├── common.ts         # api envelopes, pagination, uuid/likert primitives
 ├── knowledge.ts      # documents, chunks, retrieval
-├── sessions.ts       # tutoring sessions, LiveKit token, Matrix webhook events
+├── sessions.ts       # tutoring sessions, call credentials, agent dispatch and presence
 ├── telemetry.ts      # interaction logs, agent state, analytics
 └── evaluations.ts    # SUS / TAM
 ```

@@ -126,7 +126,7 @@ Prioridade: **P0** compromete os dados ou a privacidade do estudo · **P1** caus
 |---|---|---|---|
 | T1 | P1 | **Resolvido.** Não havia CI; as verificações dependiam de execução manual | [`ci.yml`](../.github/workflows/ci.yml) |
 | T2 | P1 | **Resolvido na etapa 4.** Ollama e speaches usavam a tag `latest`, o que prejudicava a reprodutibilidade das latências | [`docker-compose.yml:46`](../docker/docker-compose.yml) |
-| T3 | P2 | `POST /sessions/matrix-webhook` só é usado pela suíte e2e; o Synapse usa `/api/matrix` | [`sessions.routes.ts:57`](../apps/api/src/routes/sessions.routes.ts) |
+| T3 | P2 | **Resolvido na 6.2.** `POST /sessions/matrix-webhook` só era usado pela suíte e2e; o Synapse usa `/api/matrix` | [`sessions.routes.ts`](../apps/api/src/routes/sessions.routes.ts) |
 | T4 | P2 | Sem uso: `condition` e `participantName` em `room-store`; `agentDispatched` é sempre `true` | [`room-store.ts`](../apps/web/src/stores/room-store.ts), [`telemetry.ts`](../packages/types/src/telemetry.ts) |
 | T5 | P2 | **Resolvido.** Arquivos indevidos no Git: `Websrc.zip` (cópia do `src` do primeiro commit) e `voice-report.json` (relatório antigo da suíte HTTP) | `apps/web`, `apps/api` |
 | T6 | P2 | Documentação defasada: `ARCHITECTURE.md` descreve a versão original (por exemplo, `minScore` 0,65 contra 0,35 atual); o `CLAUDE.md` foi limpo em 2026-12-24; um comentário diz que cada credencial cria um dispositivo novo, mas ele é fixo | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`CLAUDE.md`](../CLAUDE.md), [`sessions.ts:63`](../apps/web/src/hooks/queries/sessions.ts) |
@@ -146,7 +146,7 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 5 | Fluxo único com Matrix | Feita |
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
 | 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
-| 6.2 | Uma chave por participante | Em uso nas sessões novas desde 2026-12-26 (ondas 1 a 3). Faltam o Railway e a limpeza (ondas 4 e 5) |
+| 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Falta medir a latência |
 | 7 | Frontend da chamada | Aguarda a 6.2 |
 | 8 | Ports & Adapters | Aguarda |
 
@@ -339,7 +339,7 @@ O modo define como a presença na chamada é publicada, não a criptografia. Por
 3. Aplique: no local, recrie o contêiner do Element Call; na VPN, gere os arquivos, envie e recrie os contêineres do servidor; no Railway, rode o `deploy`.
 4. Anote a data e o commit aqui. As sessões feitas depois da volta também contêm o PR 54: separe-as pelo commit da volta.
 
-**Desde 2026-12-26, esta volta não é mais possível sozinha:** as salas novas são criptografadas (6.2) e só funcionam no `matrix_2_0`. Seria preciso reverter antes a onda 3.
+**Desde 2026-12-26, esta volta não é mais possível sozinha:** as salas novas são criptografadas (6.2) e só funcionam no `matrix_2_0`. Seria preciso reverter antes a limpeza (onda 5) e a onda 3.
 
 **6.2 — Uma chave por participante**
 
@@ -380,7 +380,7 @@ Onda 4:
 
 Onda 5, depois que a chamada no Railway funcionar:
 
-- [ ] Limpeza: remover a senha compartilhada e o código que só ela usa. As colunas do banco ficam.
+- [x] Limpeza: remover a senha compartilhada e o código que só ela usa. As colunas do banco ficam. Feita em 2026-12-26 (abaixo).
 
 **Sessões abertas de antes da troca** (decidido em 2026-12-25): não aceitam entradas. Elas saem da lista do aluno; a quem abre o endereço, a API responde 409 (`SESSION_OUTDATED`), e a página avisa que é preciso pedir outra sessão. O pesquisador ainda as vê, encerra e exporta. A senha guardada é apagada quando a sessão é encerrada.
 
@@ -423,9 +423,19 @@ Onda 5, depois que a chamada no Railway funcionar:
 - **Conferido localmente** no navegador, com a página e o Element Call reais, e voz, transcrição e LLM simulados: transcrição travada, falha enquanto o aluno falava por cima de uma resposta, trecho perdido e, depois de cada caso, uma pergunta respondida.
 - **Com voz real, local** (transcrição, busca, síntese e o LLM `meta-llama/llama-3.1-8b-instruct`): `test:voice-e2e` com 14 de 14 nas quatro condições. Em uma quinta chamada, o serviço de voz ficou congelado durante a pergunta: aos 30 s, o MoniBot pediu que ela fosse repetida, a perda foi gravada, e a pergunta seguinte teve resposta. **Falta** conferir no Railway.
 
+**Limpeza (2026-12-26):** saíram a senha compartilhada e o que só ela usava.
+
+- **API:** a criação e a guarda da senha, `GET /sessions/:id/e2ee-key`, `POST /sessions/matrix-webhook` (T3), a leitura das presenças na sala e a publicação da presença do MoniBot, que hoje é do worker. O endereço que recebe os eventos do Synapse continua a responder, sem usá-los: sem resposta, o Synapse os reenviaria para sempre.
+- **Worker e página:** a entrada na chamada com a senha.
+- **`bun run up`:** não espera mais o Synapse entregar os eventos à API.
+- **O que fica:** as colunas `e2ee_key_ciphertext` e `call_room_encrypted`, e as sessões antigas, que continuam a ser listadas, avaliadas, exportadas e encerradas. Encerrar uma delas ainda apaga a senha guardada.
+- **Volta ao `compatibility`:** deixou de ser possível só pela configuração, porque esse modo não funciona em sala criptografada.
+- **Para a metodologia:** nada muda nas sessões novas, no prompt, nos modelos, na busca nem na medição.
+- **Conferido localmente:** a suíte da API (62 de 62; as verificações do caminho antigo saíram com ele), as chaves entre participantes no LiveKit e duas chamadas no navegador, com a página e o Element Call reais e voz, transcrição e LLM simulados: entrar, perguntar, recarregar, matar o worker, fechar a aba, voltar, encerrar e ter a entrada recusada em uma sessão antiga. **Falta** repetir com voz real.
+
 **Medição que falta:** a latência depois da troca, com as mesmas perguntas e a mesma máquina da 6.1.
 
-**Como desfazer:** reverter o PR da onda 3. As sessões novas voltam a usar a senha, e as já criadas com sala criptografada continuam a funcionar. Depois da limpeza (onda 5), é preciso reverter também o PR dela.
+**Como desfazer:** reverter o PR da onda 3. As sessões novas voltam a usar a senha, e as já criadas com sala criptografada continuam a funcionar. Desde a limpeza (onda 5), é preciso reverter antes o PR dela.
 
 **Prova de 2026-12-25.** Feita em um ambiente local separado, com código descartável, que não entra na `main`. Usou a página real e o Element Call 0.30.2, um microfone sintético e um script de teste no lugar do worker, sem Whisper, LLM nem voz sintetizada. Ela mostra que as chaves funcionam; não testa uma monitoria completa nem mede a latência das respostas.
 
@@ -628,7 +638,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; faltam medir a latência e a limpeza) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; falta medir a latência) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.

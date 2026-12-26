@@ -19,10 +19,10 @@ import {
   agentDispatchMetadataSchema,
   type WorkerInferenceConfig,
 } from '@monibot/types'
+import { startAgentPresence } from './agent-presence-reporter'
 import { AgentStatePublisher } from './agent-state-publisher'
 import { AnswerPause } from './answer-pause'
 import {
-  fetchE2eeKey,
   fetchSession,
   sendAgentEvent,
   sendDiscardedTurn,
@@ -31,11 +31,9 @@ import {
 } from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
-import { encryptRoomData, sharedKeyE2eeOptions, watchStudentAudioDecryption } from './e2ee'
 import { newCallIdentity, openEncryptedCall } from './encrypted-call'
 import { env, hostedLlm } from './env'
 import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
-import { startMatrixPresence } from './matrix-presence'
 import { QuestionStream } from './question-stream'
 import { RepeatRequest } from './repeat-request'
 import { redactSdkTranscripts } from './sdk-log-redaction'
@@ -67,10 +65,8 @@ export default defineAgent<ProcessData>({
     // Here, not in `prewarm`: starting the job replaced the SDK's logger, and the session's
     // loggers are created from this one.
     redactSdkTranscripts()
-    const { sessionId, callAccountUserId } = agentDispatchMetadataSchema.parse(
-      JSON.parse(ctx.job.metadata || '{}')
-    )
-    const encryptedCall = callAccountUserId ? openEncryptedCall(ctx, { sessionId }) : undefined
+    const { sessionId } = agentDispatchMetadataSchema.parse(JSON.parse(ctx.job.metadata || '{}'))
+    const call = openEncryptedCall(ctx, { sessionId })
     // Experimental flags are read once and stay fixed for the whole session.
     const session = await fetchSession(sessionId)
     if (session.status === 'ended') {
@@ -78,8 +74,7 @@ export default defineAgent<ProcessData>({
       return
     }
 
-    if (encryptedCall) await encryptedCall.connect()
-    else await connectWithSharedPassword(ctx, sessionId)
+    await call.connect()
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
     const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
     const configReporter = new TelemetryReporter(
@@ -284,7 +279,7 @@ export default defineAgent<ProcessData>({
     })
 
     // A closed voice session must not leave the job in the room: the agent would stay visible in
-    // the call (MatrixRTC membership kept alive by heartbeats) while no longer listening.
+    // the call (the Matrix client keeps its membership alive) while no longer listening.
     agentSession.on(voice.AgentSessionEventTypes.Close, ({ reason }) => {
       logger.info('Agent session closed; ending the job', { sessionId, reason })
       ctx.shutdown(`agent session closed: ${reason}`)
@@ -341,7 +336,7 @@ export default defineAgent<ProcessData>({
         tracker.onStudentReturned()
       },
     })
-    await encryptedCall?.listening()
+    await call.listening()
     logger.info('MoniBot joined the room', {
       sessionId,
       room: ctx.room.name,
@@ -349,7 +344,7 @@ export default defineAgent<ProcessData>({
       avatarEnabled: session.avatarEnabled,
       llmModel: session.llmModel,
     })
-    ctx.addShutdownCallback(startMatrixPresence(sessionId))
+    ctx.addShutdownCallback(startAgentPresence(sessionId))
     if (mouth) {
       const stopAvatar = await publishAvatarVideo(ctx.room, {
         sessionId,
@@ -358,33 +353,21 @@ export default defineAgent<ProcessData>({
       })
       ctx.addShutdownCallback(stopAvatar)
     }
-    if (encryptedCall)
-      encryptedCall.awaitStudent(() => {
-        // A greeting queued after an answer would be odd, and take that answer's place in the turn.
-        if (!tutor.wasAsked) greeting = agentSession.say(GREETING)
-      })
-    else greeting = agentSession.say(GREETING)
+    call.awaitStudent(() => {
+      // A greeting queued after an answer would be odd, and take that answer's place in the turn.
+      if (!tutor.wasAsked) greeting = agentSession.say(GREETING)
+    })
   },
 })
 
-async function connectWithSharedPassword(ctx: JobContext, sessionId: string): Promise<void> {
-  // Joining an encrypted call without its key would fail silently (no error, only silence).
-  const { sharedKey } = await fetchE2eeKey(sessionId)
-  if (!sharedKey) throw new Error(`Session ${sessionId} has no call key`)
-  watchStudentAudioDecryption(ctx.room, { sessionId })
-  encryptRoomData(ctx.room)
-  await ctx.connect(sharedKeyE2eeOptions(sharedKey))
-}
-
 /**
- * Joins with the identity of the agent's MatrixRTC membership: chosen by the API or, in an encrypted
- * call, made here for this job. Malformed metadata falls back to the SDK default and fails loudly in
- * `entry`.
+ * Joins with the identity of the agent's MatrixRTC membership, made here for this job. Malformed
+ * metadata falls back to the SDK default and fails loudly in `entry`.
  */
 async function acceptJob(request: JobRequest): Promise<void> {
-  const { participantIdentity, callAccountUserId } = dispatchOf(request) ?? {}
-  if (!callAccountUserId) return request.accept(AGENT_DISPLAY_NAME, participantIdentity ?? '')
-  const { identity, attributes } = newCallIdentity(callAccountUserId)
+  const dispatch = dispatchOf(request)
+  if (!dispatch) return request.accept(AGENT_DISPLAY_NAME, '')
+  const { identity, attributes } = newCallIdentity(dispatch.callAccountUserId)
   await request.accept(AGENT_DISPLAY_NAME, identity, '', attributes)
 }
 

@@ -46,15 +46,15 @@ export const tutoringSessions = pgTable(
     callRoomAdopted: boolean('call_room_adopted').notNull().default(false),
     /**
      * Whether the Matrix call room is encrypted, so each participant has their own media key.
-     * Fixed at creation; false in sessions that share one key (`e2eeKeyCiphertext`).
+     * Fixed at creation; false only in sessions from before 2026-12-26, which shared one password.
      */
     callRoomEncrypted: boolean('call_room_encrypted').notNull().default(false),
     ragEnabled: boolean('rag_enabled').notNull().default(true),
     avatarEnabled: boolean('avatar_enabled').notNull().default(true),
     llmModel: text('llm_model').notNull().default(DEFAULT_LLM_MODEL),
     /**
-     * Element Call shared E2EE key, sealed by the API (never plaintext); cleared when the session
-     * ends.
+     * No longer written. The sealed call password of sessions from before 2026-12-26 that were never
+     * ended; ending one clears it.
      */
     e2eeKeyCiphertext: text('e2ee_key_ciphertext'),
     /** Methodology flag: `element_call` for every new session (see `CALL_CLIENTS`). */

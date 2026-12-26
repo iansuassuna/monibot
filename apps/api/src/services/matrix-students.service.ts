@@ -1,5 +1,5 @@
 import { createLogger } from '@monibot/logger'
-import type { MatrixCallCredentials } from '@monibot/types'
+import type { StudentCallCredentials } from '@monibot/types'
 import { env } from '../env'
 import {
   newSessionDeviceId,
@@ -19,7 +19,7 @@ import {
 
 const logger = createLogger('MatrixStudents')
 
-type StudentLogin = Pick<MatrixCallCredentials, 'userId' | 'deviceId' | 'accessToken'>
+type StudentLogin = Pick<StudentCallCredentials, 'userId' | 'deviceId' | 'accessToken'>
 
 export interface CallParticipant {
   /** Web (Better Auth) user id. */

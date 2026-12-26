@@ -23,8 +23,8 @@ interface ElementCallRoomProps {
 /**
  * The tutoring room as a MatrixRTC call: Element Call embedded with the student's own Matrix
  * account, MoniBot as a call member (its avatar, when on, is its video tile), and the transcript
- * and sources beside it from the agent's live events. An encrypted call opens only once MoniBot is in
- * it, and he is called back if he leaves while the student is there.
+ * and sources beside it from the agent's live events. The call opens only once MoniBot is in it,
+ * and he is called back if he leaves while the student is there.
  */
 export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProps) {
   const router = useRouter()
@@ -38,7 +38,6 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
   const sidePanelOpen = useRoomStore((state) => state.sidePanelOpen)
   const toggleSidePanel = useRoomStore((state) => state.toggleSidePanel)
 
-  const encrypted = credentials.data?.encrypted === true
   const callAgent = () =>
     agentArrival.mutate(
       { call: true },
@@ -46,17 +45,12 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
       { onSuccess: presenceOnCallSuccess() }
     )
   const enter = () =>
-    credentials.mutate(undefined, {
-      onSuccess: (issued) => {
-        if (issued.encrypted) agentArrival.mutate({ call: false })
-      },
-    })
+    credentials.mutate(undefined, { onSuccess: () => agentArrival.mutate({ call: false }) })
   const recallAgent = () => {
     if (useAgentStateStore.getState().agentPresent || agentArrival.isPending) return
     if (recallLimit.take(Date.now())) callAgent()
   }
   const handleJoin = () => {
-    if (!encrypted) return
     setStudentInCall(true)
     recallAgent()
   }
@@ -70,8 +64,8 @@ export function ElementCallRoom({ sessionId, sessionTitle }: ElementCallRoomProp
     // A successful but stale answer can leave the call unopened. Allow another attempt.
     return agentArrival.isError || agentArrival.isSuccess ? 'agent_missing' : 'calling_agent'
   }
-  // An encrypted call opens once MoniBot has arrived, and stays open if he leaves.
-  const openCall = !encrypted || agentArrived ? credentials.data : undefined
+  // It opens once MoniBot has arrived, and stays open if he leaves.
+  const openCall = agentArrived ? credentials.data : undefined
 
   return (
     <>

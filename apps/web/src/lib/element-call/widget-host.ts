@@ -1,26 +1,16 @@
 import { createLogger } from '@monibot/logger'
-import type { MatrixCallCredentials } from '@monibot/types'
+import type { StudentCallCredentials } from '@monibot/types'
 import type { MatrixEvent } from 'matrix-js-sdk'
 import type { ClientWidgetApi, IRoomEvent } from 'matrix-widget-api'
 import { elementCallWidgetUrl } from './widget-url'
 
 const logger = createLogger('ElementCallHost')
 
-type CallCredentials = Omit<MatrixCallCredentials, 'callPassword'>
-
 export interface ElementCallHostHandlers {
   /** The student is in the call, no longer in its lobby. */
   onJoin?: () => void
   /** The student hung up or Element Call closed itself. */
   onHangup: () => void
-}
-
-export interface ElementCallHostOptions {
-  /**
-   * For an encrypted room: the Matrix client encrypts, with its keys only in memory. The device
-   * of the credentials is then good for a single start, since a second one would have other keys.
-   */
-  encrypted?: boolean
 }
 
 /**
@@ -38,6 +28,9 @@ type ToDeviceMessage = Parameters<ClientWidgetApi['feedToDevice']>[0]
  * logged in with the student's session credentials carries out the widget's requests, and the
  * room's events flow back into it. The heavy Matrix SDK is loaded here, on demand.
  *
+ * The client keeps its encryption keys only in memory, so the device of the credentials is good for
+ * a single start: a second one would have other keys.
+ *
  * `signal` cancels a start still in progress, which then leaves nothing running. It acts before the
  * widget API is attached: an attached `ClientWidgetApi` keeps listening to the iframe after `stop()`
  * (it would then report a missing `contentLoaded` for every reload of the iframe).
@@ -46,10 +39,9 @@ type ToDeviceMessage = Parameters<ClientWidgetApi['feedToDevice']>[0]
  */
 export async function startElementCallHost(
   iframe: HTMLIFrameElement,
-  credentials: CallCredentials,
+  credentials: StudentCallCredentials,
   handlers: ElementCallHostHandlers,
-  signal: AbortSignal,
-  { encrypted = false }: ElementCallHostOptions = {}
+  signal: AbortSignal
 ): Promise<() => void> {
   const noop = () => undefined
   const [
@@ -69,7 +61,7 @@ export async function startElementCallHost(
     userId: credentials.userId,
     deviceId: credentials.deviceId,
     // The default store is IndexedDB, which sometimes fails to open and has nothing to migrate.
-    ...(encrypted ? { cryptoStore: new MemoryCryptoStore() } : {}),
+    cryptoStore: new MemoryCryptoStore(),
   })
   const prepared = new Promise<void>((resolve) => {
     client.on(ClientEvent.Sync, (state) => {
@@ -84,7 +76,7 @@ export async function startElementCallHost(
     client.removeAllListeners()
   }
   try {
-    if (encrypted) await client.initRustCrypto({ useIndexedDB: false })
+    await client.initRustCrypto({ useIndexedDB: false })
     // Never stopped while startClient() is pending: it would go on to sync all the same.
     if (!signal.aborted) await client.startClient({ initialSyncLimit: 20 })
     await Promise.race([prepared, aborted])
@@ -144,7 +136,7 @@ export async function startElementCallHost(
   }
   client.on(ClientEvent.Event, (event) => {
     if (!inRoom(event.getRoomId())) return
-    if (encrypted && event.isEncrypted()) void client.decryptEventIfNeeded(event)
+    if (event.isEncrypted()) void client.decryptEventIfNeeded(event)
     else feedEvent(event)
   })
   client.on(RoomStateEvent.Events, (event) => {
@@ -152,28 +144,20 @@ export async function startElementCallHost(
       void api.feedStateUpdate(event.getEffectiveEvent() as IRoomEvent).catch(() => undefined)
     }
   })
-  if (encrypted) {
-    const fed = new WeakSet<MatrixEvent>()
-    client.on(MatrixEventEvent.Decrypted, (event) => {
-      if (!inRoom(event.getRoomId()) || event.isDecryptionFailure() || fed.has(event)) return
-      fed.add(event)
-      feedEvent(event)
-      widgetDriver.answerPresence(event).catch((error: unknown) => {
-        logger.warn("The student's presence was not sent again", { error: String(error) })
-      })
+  const fed = new WeakSet<MatrixEvent>()
+  client.on(MatrixEventEvent.Decrypted, (event) => {
+    if (!inRoom(event.getRoomId()) || event.isDecryptionFailure() || fed.has(event)) return
+    fed.add(event)
+    feedEvent(event)
+    widgetDriver.answerPresence(event).catch((error: unknown) => {
+      logger.warn("The student's presence was not sent again", { error: String(error) })
     })
-    client.on(ClientEvent.ReceivedToDeviceMessage, ({ message, encryptionInfo }) => {
-      void api
-        .feedToDevice(message as ToDeviceMessage, encryptionInfo !== null)
-        .catch(() => undefined)
-    })
-  } else {
-    client.on(ClientEvent.ToDeviceEvent, (event) => {
-      void api
-        .feedToDevice(event.getEffectiveEvent() as ToDeviceMessage, event.isEncrypted())
-        .catch(() => undefined)
-    })
-  }
+  })
+  client.on(ClientEvent.ReceivedToDeviceMessage, ({ message, encryptionInfo }) => {
+    void api
+      .feedToDevice(message as ToDeviceMessage, encryptionInfo !== null)
+      .catch(() => undefined)
+  })
 
   // The LiveKit SDK in Element Call disconnects on `beforeunload`, so the server publishes the
   // student's leave while the page is still waiting for the next document. If that leave reached

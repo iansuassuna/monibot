@@ -68,8 +68,7 @@ export function useEndSession() {
 }
 
 /**
- * Enters the session's call: returns the Matrix login for embedded Element Call and, in a call
- * without a key per participant, the call password.
+ * Enters the session's call: returns the Matrix login for embedded Element Call.
  * A mutation, not a query: every call issues an access token, so it must never be refetched or
  * cached.
  */
@@ -81,7 +80,7 @@ export function useEnterCall(sessionId: string) {
 }
 
 /**
- * Waits for MoniBot in an encrypted call, with a time limit. Entering the call already calls him;
+ * Waits for MoniBot in the call, with a time limit. Entering the call already calls him;
  * `call` calls him again. Needs the session's events (`AgentEventsListener`), which tell of his
  * arrival.
  */
