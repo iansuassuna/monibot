@@ -460,15 +460,17 @@ Onda 5, depois que a chamada no Railway funcionar:
 
 - **Causa:** o speaches passa ao Piper a lista de processadores em ordem aleatória, sorteada a cada início. Quando a GPU vinha primeiro, a memória do Piper dobrava conforme as frases ficavam maiores e nunca era devolvida, até não sobrar para o Whisper. Reiniciar parecia resolver porque sorteava de novo.
 - **Correção:** com `SPEACHES_GPU=1`, o Piper fica sempre na CPU. O contêiner não inicia se uma versão nova do speaches mudar a linha corrigida.
-- **Conferido:** com 3 sínteses ao mesmo tempo e transcrições intercaladas, o erro se repetiu com o Piper na GPU. Com a correção, a mesma carga teve 25 de 25 transcrições, e a memória ficou em 1,1 GB do início ao fim. Uma chamada de voz completa com a correção ainda não foi feita.
+- **Conferido:** com 3 sínteses ao mesmo tempo e transcrições intercaladas, o erro se repetiu com o Piper na GPU. Com a correção, a mesma carga teve 25 de 25 transcrições, e a memória ficou em 1,1 GB do início ao fim.
 - **Para a metodologia:** muda `ttsLatencyMs` e, com ele, o total, só na instalação com GPU. A síntese da primeira frase leva de 47 a 198 ms na CPU (frases de 13 a 105 caracteres), contra 42 a 62 ms na GPU. **Nas medições locais com GPU anteriores a esta data, o processador da síntese foi sorteado a cada início e não ficou registrado:** não compare `ttsLatencyMs` entre elas. Na medição acima, pela memória da placa, as três primeiras chamadas usaram a GPU, e a quarta, a CPU. O Railway não muda: lá tudo roda na CPU.
 
 **Pedido para repetir (corrigido em 2026-12-26):**
 
 - **Causa:** a transcrição e a síntese reaproveitavam as mesmas conexões com o speaches. Depois de um erro 500, ele fecha a conexão sem avisar, e a primeira frase do pedido, enviada logo em seguida, se perdia nela.
 - **Correção:** cada frase sintetizada usa uma conexão própria (`tutor-tts.ts`).
-- **Conferido:** com o speaches real e um erro 500 provocado antes de cada pedido, a primeira frase se perdia em 54 de 60 pedidos; com a correção, em nenhum de 60. Uma chamada de voz completa com a correção ainda não foi feita.
+- **Conferido:** com o speaches real e um erro 500 provocado antes de cada pedido, a primeira frase se perdia em 54 de 60 pedidos; com a correção, em nenhum de 60.
 - **Para a metodologia:** sem efeito medido na latência. A síntese de uma frase curta levou 51 a 57 ms antes e 50 a 51 ms depois (medianas).
+
+**Chamadas completas com as duas correções (2026-12-26, commit 18b562c, instalação local com GPU):** o `test:voice-e2e` passou nas quatro condições (14 de 14 verificações em cada, com fala, Whisper, Piper e LLM reais), e uma pessoa fez uma chamada pela página nova, com 7 turnos válidos. Nenhum turno foi descartado, o speaches não respondeu nenhum erro, e a memória da GPU terminou em 1,1 GB. Como nenhuma transcrição falhou, o pedido para repetir não chegou a ser usado: a correção dele está conferida só pelo teste acima.
 
 **Como desfazer:** reverter o PR da onda 3. As sessões novas voltam a usar a senha, e as já criadas com sala criptografada continuam a funcionar. Desde a limpeza (onda 5), é preciso reverter antes o PR dela.
 
