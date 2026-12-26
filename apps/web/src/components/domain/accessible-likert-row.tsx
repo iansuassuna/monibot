@@ -151,7 +151,7 @@ export function AccessibleLikertRow({
                   <RadioGroupItem
                     id={optionId}
                     value={String(option.point)}
-                    className="size-4 border-muted-foreground/70 focus-visible:border-focus-high-contrast-ink focus-visible:ring-0 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
+                    className="size-4 border-muted-foreground/70 focus-visible:border-foreground focus-visible:ring-0 data-[state=checked]:border-primary data-[state=checked]:bg-primary"
                   />
                   <span
                     className={cn(
