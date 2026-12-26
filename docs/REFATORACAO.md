@@ -431,7 +431,8 @@ Onda 5, depois que a chamada no Railway funcionar:
 - **O que fica:** as colunas `e2ee_key_ciphertext` e `call_room_encrypted`, e as sessões antigas, que continuam a ser listadas, avaliadas, exportadas e encerradas. Encerrar uma delas ainda apaga a senha guardada.
 - **Volta ao `compatibility`:** deixou de ser possível só pela configuração, porque esse modo não funciona em sala criptografada.
 - **Para a metodologia:** nada muda nas sessões novas, no prompt, nos modelos, na busca nem na medição.
-- **Conferido localmente:** a suíte da API (62 de 62; as verificações do caminho antigo saíram com ele), as chaves entre participantes no LiveKit e duas chamadas no navegador, com a página e o Element Call reais e voz, transcrição e LLM simulados: entrar, perguntar, recarregar, matar o worker, fechar a aba, voltar, encerrar e ter a entrada recusada em uma sessão antiga. **Falta** repetir com voz real.
+- **Conferido localmente:** a suíte da API (62 de 62; as verificações do caminho antigo saíram com ele), as chaves entre participantes no LiveKit e duas chamadas no navegador, com a página e o Element Call reais e voz, transcrição e LLM simulados: entrar, perguntar, recarregar, matar o worker, fechar a aba, voltar, encerrar e ter a entrada recusada em uma sessão antiga.
+- **Com voz real, local** (transcrição, busca, síntese e o LLM `meta-llama/llama-3.1-8b-instruct`): `test:voice-e2e` com 14 de 14 nas quatro condições, com a stack iniciada pelo `bun run up` já alterado. **Falta** conferir no Railway.
 
 **Medição que falta:** a latência depois da troca, com as mesmas perguntas e a mesma máquina da 6.1.
 
