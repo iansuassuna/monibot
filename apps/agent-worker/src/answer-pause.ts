@@ -38,8 +38,9 @@ export class AnswerPause {
     this.transcriptPending = phase === 'speaking' || phase === 'transcribing'
     if (this.transcriptPending || !this.held) return
     this.held = false
-    // After a question the answer stays paused: its transcript makes the SDK cancel it.
-    if (phase === 'asked') return
+    // After a question the answer stays paused: its transcript makes the SDK cancel it, and a lost
+    // one makes MoniBot ask for it again.
+    if (phase === 'asked' || phase === 'lost') return
     this.options.output()?.resume()
     this.options.onPlaying()
   }

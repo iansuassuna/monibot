@@ -422,4 +422,66 @@ describe('TurnTracker', () => {
       expect.objectContaining({ turnId: next, sttLatencyMs: 200 }),
     ])
   })
+
+  test('a lost question is recorded without words or invented measurements', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: true })
+    tracker.onSttMetrics({ durationMs: 900 })
+    expect(tracker.onQuestionLost()).toBe(true)
+    expect(valid).toEqual([])
+    expect(discarded).toEqual([
+      {
+        turnId: expect.any(String),
+        sessionId: SESSION_ID,
+        reason: 'transcription_failed',
+        studentTranscript: '',
+        agentResponse: null,
+        sttLatencyMs: null,
+        ragLatencyMs: null,
+        llmTtftMs: null,
+        llmTotalLatencyMs: null,
+        ttsLatencyMs: null,
+      },
+    ])
+    completeTurn(tracker)
+    expect(valid.map((log) => log.sttLatencyMs)).toEqual([312])
+  })
+
+  test('a question lost over an answer leaves that answer’s turn as it was', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    const turnId = speakAnswer(tracker, 'A', 10_000)
+    tracker.onQuestionLost()
+    tracker.onAgentResponse('começo da resposta', { interrupted: true })
+    expect(valid.map((log) => [log.turnId, log.answerEnding])).toEqual([[turnId, 'interrupted']])
+    expect(discarded.map((turn) => turn.reason)).toEqual(['transcription_failed'])
+  })
+
+  test('nobody is asked to repeat after leaving, but the loss counts', () => {
+    const { tracker, discarded } = createTracker({ ragEnabled: false })
+    tracker.onStudentLeft()
+    expect(tracker.onQuestionLost()).toBe(false)
+    expect(discarded.map((turn) => turn.reason)).toEqual(['transcription_failed'])
+  })
+
+  test('an answer to a question that lost a piece is no valid measurement', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    tracker.onSttMetrics({ durationMs: 900 })
+    tracker.onUserTurnCompleted({
+      transcript: 'Por que o while',
+      endedAt: 10_000,
+      incomplete: true,
+    })
+    tracker.onLlmMetrics({ ttftMs: 400, durationMs: 1800, cancelled: false })
+    tracker.onTtsMetrics({ ttfbMs: 150 })
+    tracker.onAgentSpeaking(42_000)
+    tracker.onAgentResponse('O que muda a cada volta?', COMPLETE)
+    expect(valid).toEqual([])
+    expect(discarded).toEqual([
+      expect.objectContaining({
+        reason: 'transcription_failed',
+        studentTranscript: 'Por que o while',
+        agentResponse: 'O que muda a cada volta?',
+        sttLatencyMs: null,
+      }),
+    ])
+  })
 })

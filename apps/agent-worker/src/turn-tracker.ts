@@ -5,6 +5,7 @@ import type {
   RetrievedChunkRef,
   TurnDiscardReason,
 } from '@monibot/types'
+import type { Question } from './question-assembler'
 
 interface TurnTrackerOptions {
   sessionId: string
@@ -23,7 +24,8 @@ interface AnswerLatency {
 interface TurnState {
   id: string
   transcript: string
-  sttMs: number
+  /** Unknown when part of the question was lost: its turn then never counts as valid. */
+  sttMs?: number
   ragMs?: number
   chunks: RetrievedChunkRef[]
   /** Wall-clock ms when the student stopped speaking. */
@@ -66,7 +68,7 @@ export class TurnTracker {
    * Returns the id of the turn that starts, or continues when its question was resumed. It is
    * closed already (see `isOpen`) when the student left before their last words were transcribed.
    */
-  onUserTurnCompleted({ transcript, endedAt }: { transcript: string; endedAt: number }): string {
+  onUserTurnCompleted({ transcript, endedAt, incomplete }: Question): string {
     const resumed = this.turn?.resumed ? this.turn : undefined
     if (!resumed) {
       this.discardInterrupted()
@@ -74,11 +76,22 @@ export class TurnTracker {
       else if (this.turn) this.discard(this.turn, 'superseded', null)
     }
     const id = resumed?.id ?? crypto.randomUUID()
-    const sttMs = (resumed?.sttMs ?? 0) + this.pendingSttMs
+    const sttMs = incomplete ? undefined : (resumed?.sttMs ?? 0) + this.pendingSttMs
     this.turn = { id, transcript, endedAt, sttMs, chunks: [], answer: {} }
     this.pendingSttMs = 0
     if (!this.studentPresent) this.onStudentLeft()
     return id
+  }
+
+  /**
+   * Nothing of a question could be transcribed: it is recorded as a turn of its own. Returns whether
+   * the student is there to be asked to repeat it.
+   */
+  onQuestionLost(): boolean {
+    this.pendingSttMs = 0
+    const lost = { id: crypto.randomUUID(), transcript: '', endedAt: 0, chunks: [], answer: {} }
+    this.discard(lost, 'transcription_failed', null)
+    return this.studentPresent
   }
 
   /**
@@ -219,8 +232,12 @@ export class TurnTracker {
   }
 
   private close(turn: TurnState, agentResponse: string, answerEnding: AnswerEnding): void {
-    const { agentSpeakingAt, endedAt } = turn
+    const { agentSpeakingAt, endedAt, sttMs } = turn
     const { llmTtftMs, llmTotalMs, ttsTtfbMs } = turn.answer
+    if (sttMs === undefined) {
+      this.discard(turn, 'transcription_failed', agentResponse)
+      return
+    }
     if (
       llmTtftMs === undefined ||
       llmTotalMs === undefined ||
@@ -243,7 +260,7 @@ export class TurnTracker {
       agentResponse,
       answerEnding,
       retrievedChunks: this.options.ragEnabled ? turn.chunks : [],
-      sttLatencyMs: Math.round(turn.sttMs),
+      sttLatencyMs: Math.round(sttMs),
       ragLatencyMs: this.options.ragEnabled ? Math.round(turn.ragMs ?? 0) : 0,
       llmTtftMs: Math.round(llmTtftMs),
       llmTotalLatencyMs: Math.round(llmTotalMs),

@@ -85,4 +85,21 @@ describe('QuestionStream', () => {
     expect(heard).toEqual(['O que é uma lista?'])
     expect(measured).toEqual(['O que é uma lista?'])
   })
+
+  test('a transcription that fails is a lost question; one without words is noise', async () => {
+    const lastPhase = async (recognize: () => Promise<unknown>) => {
+      const phases: SpeechPhase[] = []
+      const questions = new QuestionStream({
+        vad: vadHearing(1),
+        stt: { recognize } as unknown as stt.STT,
+        language: 'pt',
+        onResumed: () => {},
+        onPhase: (phase) => phases.push(phase),
+      })
+      for await (const _ of questions.listen(new ReadableStream({ start: (c) => c.close() })));
+      return phases.at(-1)
+    }
+    expect(await lastPhase(() => Promise.reject(new Error('503')))).toBe('lost')
+    expect(await lastPhase(async () => ({ alternatives: [{ text: ' ' }] }))).toBe('silent')
+  })
 })

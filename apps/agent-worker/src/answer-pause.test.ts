@@ -93,4 +93,15 @@ describe('AnswerPause', () => {
     sdkResumes()
     expect(output.playing).toBe(true)
   })
+
+  test('what was said over it was lost: the answer does not go on', () => {
+    const { pause, output, sdkResumes, playedCount } = createPause()
+    pause.onPhase('speaking')
+    pause.onPhase('transcribing')
+    sdkResumes()
+    pause.onPhase('lost')
+    expect(output.playing).toBe(false)
+    expect(pause.isHeld).toBe(false)
+    expect(playedCount()).toBe(0)
+  })
 })

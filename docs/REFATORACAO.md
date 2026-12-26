@@ -411,8 +411,16 @@ Onda 5, depois que a chamada no Railway funcionar:
 - **Uma fala atrasa a seguinte:** o speaches continua a transcrever a fala de que o worker já desistiu, e a próxima espera.
 - **Latência:** não comparada com a das chamadas anteriores. A criptografia e o modelo mudaram juntos, e a transcrição variou demais.
 - **Em aberto:**
-  - [ ] Pergunta perdida na transcrição: hoje só fica no log do worker. Avisar o aluno, para que repita, e gravar a perda, para que o estudo possa contá-la.
+  - [x] Pergunta perdida na transcrição: ficava só no log do worker. Corrigido em 2026-12-26 (abaixo).
   - [ ] Transcrição no Railway: testar menos threads ou outro serviço, se os testes lá continuarem.
+
+**Pergunta perdida na transcrição (corrigido em 2026-12-26):**
+
+- Se nada da pergunta foi transcrito, o MoniBot diz *"Desculpe, não consegui ouvir a sua pergunta. Pode repetir, por favor?"*. O pedido também aparece na página. Se o aluno falava por cima de uma resposta, ela para, como pararia com uma pergunta ouvida.
+- Se só um trecho se perdeu, o MoniBot responde ao que ouviu, como antes.
+- **Para a metodologia:** os dois casos vão para `discarded_turns`, com o motivo novo `transcription_failed`. Sem `agentResponse`, nada foi ouvido; com ela, faltou um trecho. Antes, o primeiro caso não era gravado, e o segundo contava como turno válido, com a pergunta incompleta e sem o tempo do trecho perdido. O pedido para repetir não entra no que o LLM lê nem conta como resposta.
+- O limite continua em 30 s: em uma transcrição travada, o aluno só é avisado depois disso.
+- **Conferido localmente** no navegador, com a página e o Element Call reais, e voz, transcrição e LLM simulados: transcrição travada, falha enquanto o aluno falava por cima de uma resposta, trecho perdido e, depois de cada caso, uma pergunta respondida. **Falta** conferir no Railway, com voz real.
 
 **Medição que falta:** a latência depois da troca, com as mesmas perguntas e a mesma máquina da 6.1.
 

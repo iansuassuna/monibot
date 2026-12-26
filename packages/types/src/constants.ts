@@ -71,6 +71,11 @@ export const TURN_DISCARD_REASONS = [
   'incomplete_measurements',
   /** The student spoke again before the agent answered. */
   'superseded',
+  /**
+   * All or part of the question could not be transcribed. Without `agentResponse`, nothing was
+   * heard of it, and the agent asked the student to repeat.
+   */
+  'transcription_failed',
   /** Retrieval failed, so the agent did not answer (RAG condition). */
   'retrieval_failed',
   /** The LLM or the TTS failed before any audio, so the agent did not answer. */
