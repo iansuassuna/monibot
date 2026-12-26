@@ -172,15 +172,22 @@ export async function adoptCallRoom(
 }
 
 /** Moves a `scheduled` session to `active`; an already active session is left unchanged. */
-export async function markSessionActive(row: TutoringSessionRow): Promise<TutoringSessionRow> {
+export async function markSessionActive(
+  row: TutoringSessionRow,
+  startedAt = new Date()
+): Promise<TutoringSessionRow> {
   if (row.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
   if (row.status === 'active') return row
   const [updated] = await getDb()
     .update(tutoringSessions)
-    .set({ status: 'active', startedAt: new Date() })
-    .where(eq(tutoringSessions.id, row.id))
+    .set({ status: 'active', startedAt })
+    // The row may be stale: another student's arrival, or the end of the session, came first.
+    .where(and(eq(tutoringSessions.id, row.id), eq(tutoringSessions.status, 'scheduled')))
     .returning()
-  return updated ?? row
+  if (updated) return updated
+  const current = await getSessionRow(row.id)
+  if (current.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
+  return current
 }
 
 /** Ends the session. Its call key is erased: it is only needed while the agent is in the call. */

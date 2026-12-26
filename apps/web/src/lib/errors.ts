@@ -9,7 +9,15 @@ const MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: 'Verifique os dados informados.',
 }
 
+/** MoniBot was called and did not come in time. */
+export class AgentArrivalTimeoutError extends Error {
+  override name = 'AgentArrivalTimeoutError'
+}
+
 export function describeError(error: unknown): string {
+  if (error instanceof AgentArrivalTimeoutError) {
+    return 'O MoniBot não entrou na chamada a tempo. Tente de novo.'
+  }
   if (error instanceof ApiError) return MESSAGES[error.code] ?? error.message
   return 'Algo deu errado. Tente novamente.'
 }

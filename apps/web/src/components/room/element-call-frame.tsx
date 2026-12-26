@@ -1,19 +1,21 @@
 'use client'
 
-import type { MatrixCallCredentials } from '@monibot/types'
+import type { StudentCallCredentials } from '@monibot/types'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Alert } from '@/components/ui/alert'
 import { startElementCallHost } from '@/lib/element-call/widget-host'
 
 interface ElementCallFrameProps {
-  credentials: MatrixCallCredentials
+  credentials: StudentCallCredentials
+  onJoin: () => void
   onHangup: () => void
 }
 
 /** Element Call embedded as a widget, hosted with the student's Matrix credentials. */
-export function ElementCallFrame({ credentials, onHangup }: ElementCallFrameProps) {
+export function ElementCallFrame({ credentials, onJoin, onHangup }: ElementCallFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
-  // Latest handler without restarting the call when the parent re-renders.
+  // Latest handlers without restarting the call when the parent re-renders.
+  const join = useEffectEvent(onJoin)
   const hangup = useEffectEvent(onHangup)
   const [failed, setFailed] = useState(false)
 
@@ -23,7 +25,13 @@ export function ElementCallFrame({ credentials, onHangup }: ElementCallFrameProp
     if (!iframe) return
     let stop: (() => void) | undefined
     const controller = new AbortController()
-    startElementCallHost(iframe, credentials, { onHangup: () => hangup() }, controller.signal).then(
+    startElementCallHost(
+      iframe,
+      credentials,
+      { onJoin: () => join(), onHangup: () => hangup() },
+      controller.signal,
+      { encrypted: credentials.encrypted }
+    ).then(
       (stopHost) => {
         if (controller.signal.aborted) stopHost()
         else stop = stopHost

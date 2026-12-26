@@ -6,7 +6,12 @@ import { elementCallWidgetUrl } from './widget-url'
 
 const logger = createLogger('ElementCallHost')
 
+type CallCredentials = Omit<MatrixCallCredentials, 'callPassword'> &
+  Partial<Pick<MatrixCallCredentials, 'callPassword'>>
+
 export interface ElementCallHostHandlers {
+  /** The student is in the call, no longer in its lobby. */
+  onJoin?: () => void
   /** The student hung up or Element Call closed itself. */
   onHangup: () => void
 }
@@ -42,7 +47,7 @@ type ToDeviceMessage = Parameters<ClientWidgetApi['feedToDevice']>[0]
  */
 export async function startElementCallHost(
   iframe: HTMLIFrameElement,
-  credentials: MatrixCallCredentials,
+  credentials: CallCredentials,
   handlers: ElementCallHostHandlers,
   signal: AbortSignal,
   { encrypted = false }: ElementCallHostOptions = {}
@@ -127,6 +132,7 @@ export async function startElementCallHost(
   api.on(`action:${JOIN_ACTION}`, (event: CustomEvent) => {
     event.preventDefault()
     api.transport.reply(event.detail, {})
+    handlers.onJoin?.()
   })
   // Element Call reports its mute state; echoing it back acknowledges it unchanged.
   api.on(`action:${DEVICE_MUTE_ACTION}`, (event: CustomEvent) => {

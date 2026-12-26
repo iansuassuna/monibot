@@ -3,7 +3,7 @@
 import { createLogger } from '@monibot/logger'
 import { type SessionEventType, type StudentSession, sessionEventSchemas } from '@monibot/types'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import type { z } from 'zod'
 import { sessionKeys } from '@/hooks/queries/sessions'
 import { rpc } from '@/lib/rpc'
@@ -30,20 +30,31 @@ function parseEvent<Payload>(
   return undefined
 }
 
+interface AgentEventsListenerProps {
+  sessionId: string
+  /** MoniBot left the call, or was not in it when the stream (re)connected. */
+  onAgentAbsent: () => void
+}
+
 /**
  * Follows the session's live events from the API's SSE stream: a page that embeds Element Call is
- * not in the LiveKit room, so it cannot read the DataChannel. MoniBot's states go to the
+ * not in the LiveKit room, so it cannot read the DataChannel. MoniBot's states and presence go to the
  * agent-state store; the end of the session goes to its cached summary. `EventSource` reconnects by
  * itself (e.g. when the API restarts) and then receives the current state again.
  */
-export function AgentEventsListener({ sessionId }: { sessionId: string }) {
+export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsListenerProps) {
   const applyEvent = useAgentStateStore((state) => state.applyEvent)
+  const applyPresence = useAgentStateStore((state) => state.applyPresence)
   const reset = useAgentStateStore((state) => state.reset)
   const queryClient = useQueryClient()
 
+  const reportPresence = useEffectEvent((present: boolean) => {
+    applyPresence(present)
+    if (!present) onAgentAbsent()
+  })
+
   // Subscribing to a server stream is a sync with an external system.
   useEffect(() => {
-    reset()
     const url = rpc.api.sessions[':id'].events.$url({ param: { id: sessionId } })
     const source = new EventSource(url, { withCredentials: true })
     const finish = () => {
@@ -61,13 +72,22 @@ export function AgentEventsListener({ sessionId }: { sessionId: string }) {
       const snapshot = parseEvent('snapshot', sessionEventSchemas.snapshot, message)
       if (snapshot?.agentState) applyEvent(snapshot.agentState)
       if (snapshot?.status === 'ended') finish()
+      else if (snapshot) reportPresence(snapshot.agentPresent)
+    })
+    source.addEventListener('agent-presence', (message) => {
+      const event = parseEvent('agent-presence', sessionEventSchemas['agent-presence'], message)
+      if (event) reportPresence(event.present)
     })
     source.addEventListener('agent-state', (message) => {
       const event = parseEvent('agent-state', sessionEventSchemas['agent-state'], message)
       if (event) applyEvent(event)
     })
     source.addEventListener('ended', finish)
-    return () => source.close()
+    return () => {
+      source.close()
+      // Now, not at the next start: another session's room would render with this one's state.
+      reset()
+    }
   }, [sessionId, applyEvent, reset, queryClient])
 
   return null

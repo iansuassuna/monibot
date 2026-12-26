@@ -1,5 +1,6 @@
 import type { CreateTutoringSession, TutoringSessionStatus } from '@monibot/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { agentArrival } from '@/lib/agent-call'
 import { rpc, unwrap } from '@/lib/rpc'
 
 export const sessionKeys = {
@@ -67,7 +68,8 @@ export function useEndSession() {
 }
 
 /**
- * Enters the session's call: returns the Matrix login and call password for embedded Element Call.
+ * Enters the session's call: returns the Matrix login for embedded Element Call and, in a call
+ * without a key per participant, the call password.
  * A mutation, not a query: every call issues an access token, so it must never be refetched or
  * cached.
  */
@@ -75,5 +77,26 @@ export function useEnterCall(sessionId: string) {
   return useMutation({
     mutationFn: async () =>
       unwrap(await rpc.api.sessions[':id'].call.$post({ param: { id: sessionId } })),
+  })
+}
+
+/**
+ * Waits for MoniBot in an encrypted call, with a time limit. Entering the call already calls him;
+ * `call` calls him again. Needs the session's events (`AgentEventsListener`), which tell of his
+ * arrival.
+ */
+export function useAwaitAgent(sessionId: string) {
+  return useMutation({
+    mutationFn: async ({ call }: { call: boolean }) => {
+      if (call) {
+        const { outcome } = await unwrap(
+          await rpc.api.sessions[':id'].call.agent.$post({ param: { id: sessionId } })
+        )
+        // No event may come, so the caller takes this answer for one.
+        if (outcome === 'already_in_call') return outcome
+      }
+      await agentArrival()
+      return 'arrived'
+    },
   })
 }

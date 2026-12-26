@@ -19,7 +19,7 @@ import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import { type SessionEvent, type SessionEventType, sessionEventSchemas } from '@monibot/types'
 import { eq } from 'drizzle-orm'
-import { AgentDispatchClient } from 'livekit-server-sdk'
+import { AccessToken, AgentDispatchClient } from 'livekit-server-sdk'
 import {
   agentLeave,
   agentMembershipId,
@@ -1189,9 +1189,9 @@ function asStudent(path: string, body: unknown, method = 'POST') {
 }
 
 /** The SFU address Synapse advertises, which token requests must repeat. */
-async function advertisedLivekitUrl() {
+async function advertisedLivekitUrl(accessToken = issuedAccessToken) {
   const response = await fetch(new URL('/_matrix/client/v1/rtc/transports', homeserverUrl), {
-    headers: { authorization: `Bearer ${issuedAccessToken}` },
+    headers: { authorization: `Bearer ${accessToken}` },
   })
   assert(response.status === 200, `transports status ${response.status}`)
   const { transports } = (await response.json()) as {
@@ -1254,7 +1254,18 @@ const dispatchClient = new AgentDispatchClient(
 const agentName = process.env.LIVEKIT_AGENT_NAME ?? 'monibot'
 let livekitRoom = ''
 
-/** Connects the student to LiveKit under `memberId`. Signalling alone makes them a participant. */
+/** Joins a LiveKit room: signalling alone makes the token's holder a participant. */
+async function connectLivekit(jwt: string) {
+  const query = new URLSearchParams({ access_token: jwt, protocol: '15', sdk: 'js' })
+  const socket = new WebSocket(`${livekitUrl}/rtc?${query}`)
+  await new Promise<void>((resolve, reject) => {
+    socket.onmessage = () => resolve()
+    socket.onclose = () => reject(new Error('LiveKit refused the connection'))
+  })
+  return socket
+}
+
+/** Connects the student to LiveKit under `memberId`. */
 async function enterLivekit(memberId: string) {
   const token = await homeserverCallToken(callRoomId, await advertisedLivekitUrl(), memberId)
   assert(token.status === 200, `LiveKit token: ${token.status}`)
@@ -1263,13 +1274,7 @@ async function enterLivekit(memberId: string) {
     video: { room: string }
   }
   livekitRoom = claims.video.room
-  const query = new URLSearchParams({ access_token: jwt, protocol: '15', sdk: 'js' })
-  const socket = new WebSocket(`${livekitUrl}/rtc?${query}`)
-  await new Promise<void>((resolve, reject) => {
-    socket.onmessage = () => resolve()
-    socket.onclose = () => reject(new Error('LiveKit refused the connection'))
-  })
-  return socket
+  return connectLivekit(jwt)
 }
 
 /** Content of the memberships Element Call sends in `matrix_2_0`. */
@@ -1307,10 +1312,10 @@ async function deliver(...events: object[]) {
   assert(status === 200, `transaction: ${status}`)
 }
 
-async function sessionDispatches() {
-  const dispatches = await dispatchClient.listDispatch(livekitRoom)
+async function sessionDispatches(roomName = livekitRoom, sessionId = callSessionId) {
+  const dispatches = await dispatchClient.listDispatch(roomName)
   return dispatches.filter(
-    ({ agentName: name, metadata }) => name === agentName && metadata.includes(callSessionId)
+    ({ agentName: name, metadata }) => name === agentName && metadata.includes(sessionId)
   )
 }
 
@@ -1331,11 +1336,11 @@ const dispatchedAgent = () =>
     return dispatches[0]?.id
   })
 
-async function callSessionRow() {
-  const { json } = await call(`/api/sessions/${callSessionId}`, {
+async function callSessionRow(sessionId = callSessionId) {
+  const { json } = await call(`/api/sessions/${sessionId}`, {
     headers: { 'x-agent-secret': agentSecret },
   })
-  return dataOf<{ status: string; livekitRoomName: string }>(json)
+  return dataOf<{ status: string; startedAt: string | null; livekitRoomName: string }>(json)
 }
 
 const [firstMember, secondMember] = [crypto.randomUUID(), crypto.randomUUID()]
@@ -1669,6 +1674,241 @@ await check('each session has one working login of the shared call account', asy
   }
 })
 
+const encryptedCall = { id: '', matrixRoomId: '' }
+let encryptedStudent = { userId: '', deviceId: '', accessToken: '' }
+
+const enterCall = async (cookie: string) => {
+  const { status, json, text } = await call(`/api/sessions/${encryptedCall.id}/call`, {
+    cookie,
+    method: 'POST',
+  })
+  assert(status === 200, `entering: ${status} ${text}`)
+  return dataOf<typeof encryptedStudent & { encrypted: boolean }>(json)
+}
+const callAgentAgain = (sessionId: string, cookie?: string) =>
+  call(`/api/sessions/${sessionId}/call/agent`, { cookie, method: 'POST' })
+const reportArrival = (sessionId: string, body: object, secret = agentSecret) =>
+  call(`/api/sessions/${sessionId}/student-arrival`, {
+    headers: { 'x-agent-secret': secret },
+    body,
+  })
+
+await check('MoniBot is called once however many students enter an encrypted call', async () => {
+  const { json } = await call('/api/sessions', {
+    cookie: researcher,
+    body: { title: 'E2E chamada criptografada' },
+  })
+  Object.assign(encryptedCall, dataOf<{ id: string; matrixRoomId: string }>(json))
+  const [created] = await db
+    .select({ encrypted: tutoringSessions.callRoomEncrypted })
+    .from(tutoringSessions)
+    .where(eq(tutoringSessions.id, encryptedCall.id))
+  if (!created?.encrypted) {
+    // Marked here because new sessions are not encrypted yet; the call account must be in the room.
+    await db
+      .update(tutoringSessions)
+      .set({ callRoomEncrypted: true })
+      .where(eq(tutoringSessions.id, encryptedCall.id))
+    const account = callAccountUserId(botUserId)
+    const room = `/_matrix/client/v3/rooms/${encodeURIComponent(encryptedCall.matrixRoomId)}`
+    await asBot(`${room}/invite`, 'POST', { user_id: account })
+    const join = new URL(`${room}/join`, homeserverUrl)
+    join.searchParams.set('user_id', account)
+    const joined = await fetch(join, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${asToken}` },
+      body: '{}',
+    })
+    assert(joined.status === 200, `the call account joining: ${joined.status}`)
+  }
+
+  const entries = await Promise.all([enterCall(student), enterCall(student), enterCall(researcher)])
+  for (const entry of entries) {
+    assert(entry.encrypted, 'the page must start encryption')
+    assert(!('callPassword' in entry), 'an encrypted call has no password')
+    assert((await matrixWhoamiStatus(entry.accessToken)) === 200, 'two starts revoked each other')
+  }
+  assert(new Set(entries.map(({ deviceId }) => deviceId)).size === 3, 'two starts share a device')
+
+  const session = await callSessionRow(encryptedCall.id)
+  assert(session.status === 'scheduled', `nobody is in the call, but it is ${session.status}`)
+  const dispatches = await sessionDispatches(session.livekitRoomName, encryptedCall.id)
+  assert(dispatches.length === 1, `${dispatches.length} dispatches`)
+  assert(
+    isDeepStrictEqual(JSON.parse(dispatches[0]?.metadata ?? ''), {
+      sessionId: encryptedCall.id,
+      callAccountUserId: callAccountUserId(botUserId),
+    }),
+    `metadata ${dispatches[0]?.metadata}`
+  )
+
+  // LiveKit drops a job no worker took; the page is still waiting, with no student in the call.
+  const page = await openSessionEvents(encryptedCall.id)
+  await dispatchClient.deleteDispatch(dispatches[0]?.id ?? '', session.livekitRoomName)
+  await until('another dispatch for whoever waits', async () => {
+    const [dispatch] = await sessionDispatches(session.livekitRoomName, encryptedCall.id)
+    return dispatch?.id
+  })
+  page.disconnect()
+
+  // A reload: the page before it no longer exists, and neither may its device.
+  encryptedStudent = await enterCall(student)
+  assert((await matrixWhoamiStatus(encryptedStudent.accessToken)) === 200, 'the new login works')
+  const [first, second, other] = await Promise.all(
+    entries.map(({ accessToken }) => matrixWhoamiStatus(accessToken))
+  )
+  assert(first === 401 && second === 401, `the earlier logins: ${first}, ${second}`)
+  assert(other === 200, 'a reload revoked the login of someone else')
+  return 200
+})
+
+await check('the room of an encrypted call is the one its students are sent to', async () => {
+  const response = await fetch(new URL('/_matrix/client/v1/rtc/livekit/get_token', homeserverUrl), {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${encryptedStudent.accessToken}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      server_name: botUserId.slice(botUserId.indexOf(':') + 1),
+      url: await advertisedLivekitUrl(encryptedStudent.accessToken),
+      room_id: encryptedCall.matrixRoomId,
+      slot_id: 'm.call#ROOM',
+      member_id: crypto.randomUUID(),
+    }),
+  })
+  const { jwt } = (await response.json()) as { jwt: string }
+  const claims = JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString()) as {
+    video: { room: string }
+  }
+  const { livekitRoomName } = await callSessionRow(encryptedCall.id)
+  assert(claims.video.room === livekitRoomName, 'MoniBot was sent to another room')
+  return response.status
+})
+
+await check(
+  'only a signed-in user calls MoniBot again, and only to an encrypted call',
+  async () => {
+    const anonymous = await callAgentAgain(encryptedCall.id)
+    assert(anonymous.status === 401, `anonymous: ${anonymous.status}`)
+    const sharedPassword = await callAgentAgain(ragSessionId, student)
+    assert(sharedPassword.status === 409, `shared password: ${sharedPassword.status}`)
+    expectEnvelopeError(sharedPassword.json, 'CONFLICT')
+    return sharedPassword.status
+  }
+)
+
+await check(
+  'calling MoniBot again leaves alone one who is there and replaces one who left',
+  async () => {
+    const { livekitRoomName: room } = await callSessionRow(encryptedCall.id)
+    const callAgain = async () => {
+      const { status, json } = await callAgentAgain(encryptedCall.id, student)
+      assert(status === 200, `status ${status}`)
+      return dataOf<{ outcome: string }>(json).outcome
+    }
+    const presence = async (state: string) => {
+      const { json } = await call(`/api/sessions/${encryptedCall.id}/agent-presence`, {
+        headers: { 'x-agent-secret': agentSecret },
+        body: { state },
+      })
+      const { matrixMembership } = dataOf<{ matrixMembership: string }>(json)
+      assert(matrixMembership === 'not_applicable', `the API announced him: ${matrixMembership}`)
+    }
+    const dispatchIds = async () =>
+      (await sessionDispatches(room, encryptedCall.id)).map(({ id }) => id).join()
+
+    const before = await dispatchIds()
+    assert((await callAgain()) === 'called', 'on his way')
+    assert((await dispatchIds()) === before, 'a second agent while the first is on his way')
+
+    const token = new AccessToken(required('LIVEKIT_API_KEY'), required('LIVEKIT_API_SECRET'), {
+      identity: `e2e-agent-${crypto.randomUUID()}`,
+    })
+    token.kind = 'agent'
+    token.addGrant({ roomJoin: true, room, agent: true })
+    const agent = await connectLivekit(await token.toJwt())
+    const page = await openSessionEvents(encryptedCall.id)
+    const nobody = { status: 'scheduled' as const, studentJoinedAt: null, agentState: null }
+    await page.expectNext({ type: 'snapshot', data: { ...nobody, agentPresent: false } })
+    await presence('joined')
+    await page.expectNext({ type: 'agent-presence', data: { present: true } })
+    const answers = await Promise.all([callAgain(), callAgain()])
+    assert(answers.join() === 'already_in_call,already_in_call', `answers ${answers}`)
+    assert((await dispatchIds()) === before, 'a MoniBot in the call was dispatched again')
+
+    // His worker dies: without its dispatch, only another one brings him back.
+    agent.close()
+    await dispatchClient.deleteDispatch(before, room)
+    await until('the page to hear that he is gone', async () =>
+      (await callAgain()) === 'called' ? true : undefined
+    )
+    await page.expectNext({ type: 'agent-presence', data: { present: false } })
+    page.disconnect()
+    const after = await sessionDispatches(room, encryptedCall.id)
+    assert(after.length === 1 && after[0]?.id !== before, `${after.length} dispatches`)
+    return 200
+  }
+)
+
+await check('the worker reports the student of an encrypted call, recorded once', async () => {
+  const joinedAt = new Date(Date.now() - 45_000).toISOString()
+  const arrival = { matrixUserId: encryptedStudent.userId, joinedAt }
+  const wrongSecret = await reportArrival(encryptedCall.id, arrival, 'wrong-secret')
+  assert(wrongSecret.status === 401, `wrong secret: ${wrongSecret.status}`)
+  const sharedPassword = await reportArrival(ragSessionId, arrival)
+  assert(sharedPassword.status === 409, `shared password: ${sharedPassword.status}`)
+  const invalid = await reportArrival(encryptedCall.id, { ...arrival, joinedAt: 'ontem' })
+  assert(invalid.status === 400, `invalid time: ${invalid.status}`)
+
+  const report = async (body: object) => {
+    const { status, json, text } = await reportArrival(encryptedCall.id, body)
+    assert(status === 200, `status ${status}: ${text}`)
+    return dataOf<{ recorded: boolean }>(json).recorded
+  }
+  // A leftover readable membership, in either format.
+  await deliver(
+    { ...memberEvent(encryptedCall.matrixRoomId), sender: encryptedStudent.userId },
+    {
+      type: 'm.rtc.member',
+      room_id: encryptedCall.matrixRoomId,
+      sender: encryptedStudent.userId,
+      origin_server_ts: Date.now(),
+      content: stickyMembership(crypto.randomUUID(), 'join'),
+    }
+  )
+  const own = await report({ ...arrival, matrixUserId: callAccountUserId(botUserId) })
+  assert(!own, 'MoniBot counted as a student')
+  assert((await callSessionRow(encryptedCall.id)).status === 'scheduled', 'nobody arrived yet')
+
+  assert(await report(arrival), 'recorded')
+  // His presence sent again to a new MoniBot has another time.
+  assert(await report({ ...arrival, joinedAt: new Date().toISOString() }), 'a repeat is fine')
+  const session = await callSessionRow(encryptedCall.id)
+  assert(session.status === 'active', `session ${session.status}`)
+  assert(session.startedAt === joinedAt, `started at ${session.startedAt}`)
+  const { json } = await call('/api/sessions/participants', { cookie: researcher })
+  const joined = dataOf<Participant[]>(json).filter((row) => row.sessionId === encryptedCall.id)
+  assert(joined.length === 1 && joined[0]?.joinedAt === joinedAt, JSON.stringify(joined))
+  return 200
+})
+
+await check('an encrypted call that ended takes back every login and refuses calls', async () => {
+  const other = await enterCall(researcher)
+  await call(`/api/sessions/${encryptedCall.id}/end`, { cookie: researcher, method: 'POST' })
+  for (const { accessToken } of [encryptedStudent, other]) {
+    assert((await matrixWhoamiStatus(accessToken)) === 401, 'a login outlived its session')
+  }
+  const again = await callAgentAgain(encryptedCall.id, student)
+  assert(again.status === 409, `calling again: ${again.status}`)
+  const late = await reportArrival(encryptedCall.id, {
+    matrixUserId: encryptedStudent.userId,
+    joinedAt: new Date().toISOString(),
+  })
+  assert(late.status === 409, `late arrival: ${late.status}`)
+  return late.status
+})
+
 await check('researcher ends a session', async () => {
   const { status, json } = await call(`/api/sessions/${audioOnlySessionId}/end`, {
     cookie: researcher,
@@ -1680,9 +1920,13 @@ await check('researcher ends a session', async () => {
 })
 
 // Left open, the web app would list the fixtures as joinable. Ended even when checks above failed.
-for (const id of [ragSessionId, audioOnlySessionId, callSessionId, legacySessionId].filter(
-  Boolean
-)) {
+for (const id of [
+  ragSessionId,
+  audioOnlySessionId,
+  callSessionId,
+  legacySessionId,
+  encryptedCall.id,
+].filter(Boolean)) {
   const { status } = await call(`/api/sessions/${id}/end`, { cookie: researcher, method: 'POST' })
   if (status !== 200) logger.warn('Could not end an e2e fixture session', { sessionId: id, status })
 }
