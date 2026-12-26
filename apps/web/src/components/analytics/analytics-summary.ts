@@ -40,7 +40,7 @@ export function scalePercent(value: number, [min, max]: readonly [number, number
   return Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100))
 }
 
-/** `null` with a single turn: the API sends 0, which would read as "no variation". */
-export function latencyStdDev(summary: MetricSummary, turnCount: number) {
-  return turnCount > 1 ? summary.stdDev : null
+/** `null` with a single value: the API sends 0, which would read as "no variation". */
+export function sampleStdDev(summary: MetricSummary, count: number) {
+  return count > 1 ? summary.stdDev : null
 }

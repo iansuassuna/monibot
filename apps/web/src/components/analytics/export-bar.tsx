@@ -2,29 +2,7 @@ import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { evaluationExportHref } from '@/hooks/queries/evaluations'
-
-const EXPORTS = [
-  {
-    label: 'Avaliações (CSV)',
-    href: evaluationExportHref({ dataset: 'evaluations', format: 'csv' }),
-  },
-  {
-    label: 'Interações (CSV)',
-    href: evaluationExportHref({ dataset: 'interactions', format: 'csv' }),
-  },
-  {
-    label: 'Interações (JSON)',
-    href: evaluationExportHref({ dataset: 'interactions', format: 'json' }),
-  },
-  {
-    label: 'Descartados (CSV)',
-    href: evaluationExportHref({ dataset: 'discarded-turns', format: 'csv' }),
-  },
-  {
-    label: 'Participantes (CSV)',
-    href: evaluationExportHref({ dataset: 'participants', format: 'csv' }),
-  },
-] as const
+import { EXPORT_FILES } from '@/lib/export-files'
 
 interface ExportBarProps {
   /** What is known so far; a count that did not load is left out. */
@@ -48,10 +26,10 @@ export function ExportBar({ counts }: ExportBarProps) {
         aria-label="Downloads"
         className="max-xl:flex-wrap max-xl:gap-2 max-xl:*:rounded-lg! max-xl:*:border!"
       >
-        {EXPORTS.map((item) => (
-          <Button key={item.href} asChild variant="outline" size="sm" className="text-xs">
-            <a href={item.href} download>
-              {item.label}
+        {EXPORT_FILES.map(({ label, dataset, format }) => (
+          <Button key={label} asChild variant="outline" size="sm" className="text-xs">
+            <a href={evaluationExportHref({ dataset, format })} download>
+              {label}
             </a>
           </Button>
         ))}

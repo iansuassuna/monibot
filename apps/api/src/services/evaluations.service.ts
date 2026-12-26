@@ -81,8 +81,12 @@ const UNKNOWN_INFERENCE: Record<keyof InferenceConfig, null> = {
   embeddingModel: null,
 }
 
+/** Every session without an id: Drizzle leaves out an undefined condition. */
+const inSession = (sessionId: string | undefined) =>
+  sessionId === undefined ? undefined : eq(tutoringSessions.id, sessionId)
+
 /** One row per evaluation, with the session's experimental condition and each SUS and TAM item. */
-export async function exportEvaluationRows() {
+export async function exportEvaluationRows(sessionId?: string) {
   const rows = await getDb()
     .select({
       evaluationId: userEvaluations.id,
@@ -107,6 +111,7 @@ export async function exportEvaluationRows() {
     })
     .from(userEvaluations)
     .innerJoin(tutoringSessions, eq(userEvaluations.sessionId, tutoringSessions.id))
+    .where(inSession(sessionId))
     .orderBy(asc(userEvaluations.createdAt))
 
   return rows.map(
@@ -181,7 +186,7 @@ export const EVALUATION_EXPORT_COLUMNS = [
 ] as const
 
 /** One row per voice turn, with the session's experimental condition and all latencies. */
-export async function exportInteractionRows() {
+export async function exportInteractionRows(sessionId?: string) {
   const rows = await getDb()
     .select({
       interactionId: interactionLogs.id,
@@ -207,6 +212,7 @@ export async function exportInteractionRows() {
     })
     .from(interactionLogs)
     .innerJoin(tutoringSessions, eq(interactionLogs.sessionId, tutoringSessions.id))
+    .where(inSession(sessionId))
     .orderBy(asc(interactionLogs.createdAt))
 
   return rows.map(({ retrievedChunks, inferenceConfig, createdAt, ...row }) => ({
@@ -243,7 +249,7 @@ export const INTERACTION_EXPORT_COLUMNS = [
 ] as const
 
 /** One row per turn that could not be measured, with the reason. Empty latency: not measured. */
-export async function exportDiscardedTurnRows() {
+export async function exportDiscardedTurnRows(sessionId?: string) {
   const rows = await getDb()
     .select({
       discardedTurnId: discardedTurns.id,
@@ -267,6 +273,7 @@ export async function exportDiscardedTurnRows() {
     })
     .from(discardedTurns)
     .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
+    .where(inSession(sessionId))
     .orderBy(asc(discardedTurns.createdAt))
 
   return rows.map(({ inferenceConfig, createdAt, ...row }) => ({
@@ -301,7 +308,7 @@ export const DISCARDED_TURN_EXPORT_COLUMNS = [
  * One row per person who joined a session's call. The account id is the same as in the evaluations
  * export; the name stays out. The role tells a researcher's test from a student.
  */
-export async function exportParticipantRows() {
+export async function exportParticipantRows(sessionId?: string) {
   const rows = await getDb()
     .select({
       participantId: sessionParticipants.id,
@@ -320,6 +327,7 @@ export async function exportParticipantRows() {
     .from(sessionParticipants)
     .innerJoin(tutoringSessions, eq(sessionParticipants.sessionId, tutoringSessions.id))
     .leftJoin(users, eq(sessionParticipants.userId, users.id))
+    .where(inSession(sessionId))
     .orderBy(asc(sessionParticipants.joinedAt))
 
   return rows.map(({ inferenceConfig, joinedAt, ...row }) => ({

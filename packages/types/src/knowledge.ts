@@ -54,6 +54,7 @@ export const retrievedChunkSchema = z.object({
   chunkId: uuidSchema,
   documentId: uuidSchema,
   documentTitle: z.string(),
+  documentCategory: knowledgeCategorySchema,
   content: z.string(),
   metadata: chunkMetadataSchema,
   score: z.number(),

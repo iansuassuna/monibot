@@ -20,6 +20,7 @@ import {
   INTERACTION_EXPORT_COLUMNS,
   PARTICIPANT_EXPORT_COLUMNS,
 } from '../services/evaluations.service'
+import { getSessionRow } from '../services/sessions.service'
 
 export const evaluationsRoutes = new Hono()
   .post('/', requireSession, validate('json', createUserEvaluationSchema), async (c) =>
@@ -29,11 +30,14 @@ export const evaluationsRoutes = new Hono()
     c.json(success(await getQuestionnaire(c.req.valid('param').id)), 200)
   )
   .get('/export', requireResearcher, validate('query', evaluationExportQuerySchema), async (c) => {
-    const { dataset, format } = c.req.valid('query')
-    const filename = `monibot-${dataset}-${new Date().toISOString().slice(0, 10)}`
+    const { dataset, format, sessionId } = c.req.valid('query')
+    // An unknown session is an error, not a session without data.
+    if (sessionId) await getSessionRow(sessionId)
+    const scope = sessionId ? `${dataset}-${sessionId}` : dataset
+    const filename = `monibot-${scope}-${new Date().toISOString().slice(0, 10)}`
 
     if (dataset === 'interactions') {
-      const rows = await exportInteractionRows()
+      const rows = await exportInteractionRows(sessionId)
       if (format === 'json') return c.json(success(rows), 200)
       return c.body(toCsv(rows, INTERACTION_EXPORT_COLUMNS), 200, {
         'content-type': 'text/csv; charset=utf-8',
@@ -42,7 +46,7 @@ export const evaluationsRoutes = new Hono()
     }
 
     if (dataset === 'discarded-turns') {
-      const rows = await exportDiscardedTurnRows()
+      const rows = await exportDiscardedTurnRows(sessionId)
       if (format === 'json') return c.json(success(rows), 200)
       return c.body(toCsv(rows, DISCARDED_TURN_EXPORT_COLUMNS), 200, {
         'content-type': 'text/csv; charset=utf-8',
@@ -51,7 +55,7 @@ export const evaluationsRoutes = new Hono()
     }
 
     if (dataset === 'participants') {
-      const rows = await exportParticipantRows()
+      const rows = await exportParticipantRows(sessionId)
       if (format === 'json') return c.json(success(rows), 200)
       return c.body(toCsv(rows, PARTICIPANT_EXPORT_COLUMNS), 200, {
         'content-type': 'text/csv; charset=utf-8',
@@ -59,7 +63,7 @@ export const evaluationsRoutes = new Hono()
       })
     }
 
-    const rows = await exportEvaluationRows()
+    const rows = await exportEvaluationRows(sessionId)
     if (format === 'json') return c.json(success(rows), 200)
     return c.body(toCsv(rows, EVALUATION_EXPORT_COLUMNS), 200, {
       'content-type': 'text/csv; charset=utf-8',

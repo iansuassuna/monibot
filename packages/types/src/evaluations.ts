@@ -67,5 +67,7 @@ export const EXPORT_DATASETS = [
 export const evaluationExportQuerySchema = z.object({
   dataset: z.enum(EXPORT_DATASETS).default('evaluations'),
   format: z.enum(['csv', 'json']).default('csv'),
+  /** Only this session's rows; every session when absent. */
+  sessionId: uuidSchema.optional(),
 })
 export type EvaluationExportQuery = z.infer<typeof evaluationExportQuerySchema>

@@ -21,7 +21,12 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useEndSession, useSessionParticipants, useSessions } from '@/hooks/queries/sessions'
+import {
+  useEndSession,
+  useSessionParticipants,
+  useSessions,
+  useSessionTurnCounts,
+} from '@/hooks/queries/sessions'
 import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
 import { describeRange, paginate } from '@/lib/pagination'
@@ -64,9 +69,20 @@ function groupBySession(participants: SessionParticipant[]) {
   return groups
 }
 
+/** Unknown is not 0. */
+function MissingCount({ loading }: { loading: boolean }) {
+  return (
+    <span className="text-muted-foreground">
+      <span aria-hidden="true">{loading ? '…' : '—'}</span>
+      <span className="sr-only">{loading ? 'Carregando' : 'Indisponível'}</span>
+    </span>
+  )
+}
+
 export function SessionsTable() {
   const sessions = useSessions()
   const participants = useSessionParticipants()
+  const turnCounts = useSessionTurnCounts()
   const endSession = useEndSession()
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [conditionFilter, setConditionFilter] = useState<ConditionFilter>('all')
@@ -97,6 +113,11 @@ export function SessionsTable() {
   })
   const page = paginate(filteredSessions, requestedPage, PAGE_SIZE)
   const participantsBySession = participants.data && groupBySession(participants.data)
+  const turnsBySession =
+    turnCounts.data && new Map(turnCounts.data.map((row) => [row.sessionId, row.turnCount]))
+  const filteredTurns =
+    turnsBySession &&
+    filteredSessions.reduce((sum, session) => sum + (turnsBySession.get(session.id) ?? 0), 0)
 
   return (
     <div className="flex flex-col gap-3">
@@ -185,6 +206,11 @@ export function SessionsTable() {
           Não foi possível carregar quem entrou nas sessões. {describeError(participants.error)}
         </Alert>
       )}
+      {turnCounts.error && (
+        <Alert variant="destructive">
+          Não foi possível carregar os turnos das sessões. {describeError(turnCounts.error)}
+        </Alert>
+      )}
       {endSession.error && <Alert variant="destructive">{describeError(endSession.error)}</Alert>}
 
       {sessions.isPending ? (
@@ -219,6 +245,7 @@ export function SessionsTable() {
                   <TableHead className="h-9 text-xs">Condição 2×2</TableHead>
                   <TableHead className="h-9 text-xs">Status</TableHead>
                   <TableHead className="h-9 text-right text-xs">Participantes</TableHead>
+                  <TableHead className="h-9 text-right text-xs">Turnos</TableHead>
                   <TableHead className="h-9 text-right text-xs">Criada em</TableHead>
                   <TableHead className="h-9 pr-4 text-right text-xs">Ações</TableHead>
                 </TableRow>
@@ -248,12 +275,14 @@ export function SessionsTable() {
                           participants={participantsBySession.get(session.id) ?? []}
                         />
                       ) : (
-                        <span className="text-muted-foreground">
-                          <span aria-hidden="true">{participants.isPending ? '…' : '—'}</span>
-                          <span className="sr-only">
-                            {participants.isPending ? 'Carregando' : 'Indisponível'}
-                          </span>
-                        </span>
+                        <MissingCount loading={participants.isPending} />
+                      )}
+                    </TableCell>
+                    <TableCell className="py-0 text-right font-mono text-xs tabular-nums">
+                      {turnsBySession ? (
+                        (turnsBySession.get(session.id) ?? 0)
+                      ) : (
+                        <MissingCount loading={turnCounts.isPending} />
                       )}
                     </TableCell>
                     <TableCell className="py-0 text-right font-mono text-muted-foreground text-xs tabular-nums">
@@ -275,6 +304,8 @@ export function SessionsTable() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-border border-t px-4 py-2">
             <p role="status" className="text-muted-foreground text-xs tabular-nums">
               {describeRange(page, filteredSessions.length, ['sessão', 'sessões'])}
+              {filteredTurns !== undefined &&
+                ` · ${filteredTurns} ${filteredTurns === 1 ? 'turno válido' : 'turnos válidos'}`}
             </p>
             <div className="flex gap-1.5">
               <Button

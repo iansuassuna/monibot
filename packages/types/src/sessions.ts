@@ -65,6 +65,13 @@ export const sessionParticipantSchema = z.object({
 })
 export type SessionParticipant = z.infer<typeof sessionParticipantSchema>
 
+/** Researchers only: the valid turns of a session. Sessions without any are left out. */
+export const sessionTurnCountSchema = z.object({
+  sessionId: uuidSchema,
+  turnCount: z.number().int().positive(),
+})
+export type SessionTurnCount = z.infer<typeof sessionTurnCountSchema>
+
 export const listTutoringSessionsQuerySchema = z.object({
   status: tutoringSessionStatusSchema.optional(),
 })

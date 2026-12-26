@@ -1,14 +1,15 @@
 import { isDeepStrictEqual } from 'node:util'
-import { getDb, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
+import { getDb, interactionLogs, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
 import type {
   CreateTutoringSession,
   InferenceConfig,
   ListTutoringSessionsQuery,
+  SessionTurnCount,
   StudentSession,
   TutoringSession,
   WorkerInferenceConfig,
 } from '@monibot/types'
-import { and, desc, eq, isNull, ne } from 'drizzle-orm'
+import { and, count, desc, eq, isNull, ne } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 
@@ -87,6 +88,14 @@ export async function listOpenSessions(): Promise<StudentSession[]> {
 
 export async function getStudentSession(id: string): Promise<StudentSession> {
   return toStudentSession(await getSessionRow(id))
+}
+
+/** Discarded turns are not counted: these are the ones the statistics use. */
+export async function listTurnCounts(): Promise<SessionTurnCount[]> {
+  return getDb()
+    .select({ sessionId: interactionLogs.sessionId, turnCount: count() })
+    .from(interactionLogs)
+    .groupBy(interactionLogs.sessionId)
 }
 
 export async function getSessionRow(id: string): Promise<TutoringSessionRow> {

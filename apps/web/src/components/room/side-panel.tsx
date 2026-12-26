@@ -7,6 +7,7 @@ import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Badge } from '@/components/ui/badge'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { sourceDetail } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useAgentStateStore } from '@/stores/agent-state-store'
 
@@ -206,6 +207,7 @@ export function SidePanel() {
                     key={`${source.documentTitle}:${source.score}:${source.excerpt.slice(0, 64)}`}
                     index={idx + 1}
                     documentTitle={source.documentTitle}
+                    detail={sourceDetail(source)}
                     score={source.score}
                     excerpt={source.excerpt}
                     isCode={source.isCode}

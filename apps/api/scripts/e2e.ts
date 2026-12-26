@@ -540,6 +540,23 @@ await check('analytics returns all four design cells with aggregates', async () 
   return status
 })
 
+await check('analytics counts the evaluations behind the scores of each cell', async () => {
+  const { status, json } = await call('/api/telemetry/analytics', { cookie: researcher })
+  const { conditions } = dataOf<{
+    conditions: { ragEnabled: boolean; avatarEnabled: boolean; evaluationCount: number }[]
+  }>(json)
+  const exported = await call('/api/evaluations/export?format=json', { cookie: researcher })
+  const rows = dataOf<{ ragEnabled: boolean; avatarEnabled: boolean }[]>(exported.json)
+  for (const { ragEnabled, avatarEnabled, evaluationCount } of conditions) {
+    const expected = rows.filter(
+      (row) => row.ragEnabled === ragEnabled && row.avatarEnabled === avatarEnabled
+    ).length
+    assert(evaluationCount === expected, `${evaluationCount} counted, ${expected} exported`)
+  }
+  assert(rows.length > 0, 'no evaluation to count')
+  return status
+})
+
 await check('student cannot read analytics (403)', async () => {
   const { status, json } = await call('/api/telemetry/analytics', { cookie: student })
   assert(status === 403, `status ${status}`)
@@ -626,6 +643,66 @@ await check('export returns CSV evaluations and JSON interactions', async () => 
   assert(json.status === 200, `status ${json.status}`)
   assert(dataOf<unknown[]>(json.json).length >= 3, 'interaction rows')
   return json.status
+})
+
+await check('the export of one session has all its rows and no others', async () => {
+  const read = async (query: string) => {
+    const { status, json } = await call(`/api/evaluations/export?format=json&${query}`, {
+      cookie: researcher,
+    })
+    assert(status === 200, `${query}: ${status}`)
+    return dataOf<{ sessionId: string }[]>(json)
+  }
+  for (const [dataset, expected] of [
+    ['evaluations', 1],
+    ['interactions', 3],
+    ['discarded-turns', 2],
+    ['participants', 0],
+  ] as const) {
+    const rows = await read(`dataset=${dataset}&sessionId=${ragSessionId}`)
+    assert(rows.length === expected, `${dataset}: ${rows.length} rows`)
+    assert(
+      rows.every((row) => row.sessionId === ragSessionId),
+      `${dataset}: rows of another session`
+    )
+  }
+  const csv = await call(`/api/evaluations/export?sessionId=${ragSessionId}`, {
+    cookie: researcher,
+  })
+  const file = csv.response.headers.get('content-disposition')
+  assert(file?.includes(`monibot-evaluations-${ragSessionId}-`), `file name: ${file}`)
+
+  const unknown = await call(`/api/evaluations/export?sessionId=${crypto.randomUUID()}`, {
+    cookie: researcher,
+  })
+  assert(unknown.status === 404, `unknown session: ${unknown.status}`)
+  const invalid = await call('/api/evaluations/export?sessionId=1', { cookie: researcher })
+  assert(invalid.status === 400, `invalid id: ${invalid.status}`)
+  const byStudent = await call(`/api/evaluations/export?sessionId=${audioOnlySessionId}`, {
+    cookie: student,
+  })
+  assert(byStudent.status === 403, `student: ${byStudent.status}`)
+  return csv.status
+})
+
+await check('valid turns are counted per session, for researchers only', async () => {
+  const { status, json } = await call('/api/sessions/turn-counts', { cookie: researcher })
+  assert(status === 200, `status ${status}`)
+  const counts = new Map(
+    dataOf<{ sessionId: string; turnCount: number }[]>(json).map((row) => [
+      row.sessionId,
+      row.turnCount,
+    ])
+  )
+  assert(counts.get(ragSessionId) === 3, `RAG session: ${counts.get(ragSessionId)}`)
+  assert(counts.get(audioOnlySessionId) === 1, `audio only: ${counts.get(audioOnlySessionId)}`)
+
+  const byStudent = await call('/api/sessions/turn-counts', { cookie: student })
+  assert(byStudent.status === 403, `student: ${byStudent.status}`)
+  expectEnvelopeError(byStudent.json, 'FORBIDDEN')
+  const signedOut = await call('/api/sessions/turn-counts')
+  assert(signedOut.status === 401, `signed out: ${signedOut.status}`)
+  return status
 })
 
 const enterCall = async (sessionId: string, cookie: string) => {

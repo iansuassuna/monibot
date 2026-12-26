@@ -8,6 +8,7 @@ export const sessionKeys = {
   list: (status?: TutoringSessionStatus) => [...sessionKeys.all, 'list', status ?? 'all'] as const,
   open: () => [...sessionKeys.all, 'open'] as const,
   participants: () => [...sessionKeys.all, 'participants'] as const,
+  turnCounts: () => [...sessionKeys.all, 'turn-counts'] as const,
   summary: (id: string) => [...sessionKeys.all, 'summary', id] as const,
 }
 
@@ -28,6 +29,15 @@ export function useSessionParticipants() {
     queryKey: sessionKeys.participants(),
     queryFn: async ({ signal }) =>
       unwrap(await rpc.api.sessions.participants.$get({}, { init: { signal } })),
+  })
+}
+
+/** How many valid turns each session has. Researchers only. */
+export function useSessionTurnCounts() {
+  return useQuery({
+    queryKey: sessionKeys.turnCounts(),
+    queryFn: async ({ signal }) =>
+      unwrap(await rpc.api.sessions['turn-counts'].$get({}, { init: { signal } })),
   })
 }
 

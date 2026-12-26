@@ -1,4 +1,5 @@
 import type {
+  AgentSource,
   AgentState,
   KnowledgeCategory,
   KnowledgeDocumentStatus,
@@ -41,6 +42,12 @@ export const METRIC_LABELS: Record<LatencyMetric, string> = {
   llmTotalLatencyMs: 'LLM (total)',
   ttsLatencyMs: 'TTS',
   totalE2eLatencyMs: 'Total E2E',
+}
+
+/** Second line of a source, like "Notas de aula · p. 12", with only what is known. */
+export function sourceDetail({ category, page }: Pick<AgentSource, 'category' | 'page'>) {
+  const parts = [category && CATEGORY_LABELS[category], page && `p. ${page}`].filter(Boolean)
+  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 export function conditionLabel(condition: { ragEnabled: boolean; avatarEnabled: boolean }) {
