@@ -10,7 +10,7 @@ export default function KnowledgePage() {
     <>
       <div>
         <h1 className="font-semibold text-2xl">Base de conhecimento</h1>
-        <p className="text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           Material de Fundamentos de Programação e comparação das respostas com e sem RAG.
         </p>
       </div>
