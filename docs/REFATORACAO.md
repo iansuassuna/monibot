@@ -147,7 +147,7 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
 | 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
 | 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Latência medida no mesmo dia, sem sinal de piora |
-| 7 | Frontend da chamada | Aguarda a 6.2 |
+| 7 | Frontend da chamada | Em andamento. Telas refeitas em 2026-12-26 (PRs 79 a 91), com chamadas reais no mesmo dia, local e no Railway |
 | 8 | Ports & Adapters | Aguarda |
 
 ### Etapa 1 — Backup e testes
