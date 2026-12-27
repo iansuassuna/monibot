@@ -150,25 +150,20 @@ export function DocumentForm() {
                     Colar texto
                   </Button>
                 </CollapsibleTrigger>
-                {/* The panel clips its content: the padding leaves room for the field's focus ring. */}
-                <CollapsibleContent className="-mx-1 -mb-1 data-[state=closed]:mb-0">
-                  <div className="p-1">
-                    <Textarea
-                      rows={9}
-                      aria-label="Conteúdo do material"
-                      className="font-mono text-xs"
-                      aria-invalid={Boolean(errors.rawText)}
-                      aria-describedby={errors.rawText && 'doc-text-error'}
-                      {...form.register('rawText', {
-                        onChange: (event: { target: { value: string } }) => {
-                          const empty = event.target.value === ''
-                          setLoadedFile((file) =>
-                            file && !empty ? { ...file, edited: true } : null
-                          )
-                        },
-                      })}
-                    />
-                  </div>
+                <CollapsibleContent className="pt-1">
+                  <Textarea
+                    rows={9}
+                    aria-label="Conteúdo do material"
+                    className="font-mono text-xs"
+                    aria-invalid={Boolean(errors.rawText)}
+                    aria-describedby={errors.rawText && 'doc-text-error'}
+                    {...form.register('rawText', {
+                      onChange: (event: { target: { value: string } }) => {
+                        const empty = event.target.value === ''
+                        setLoadedFile((file) => (file && !empty ? { ...file, edited: true } : null))
+                      },
+                    })}
+                  />
                 </CollapsibleContent>
               </Collapsible>
               {errors.rawText && (

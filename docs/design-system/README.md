@@ -17,5 +17,4 @@ O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em
 - **Estados do MoniBot:** o material tem cinco; o app tem seis.
 - **Tela da chamada:** as citações numeradas nas respostas, o selo "Element Call · Conectado", os botões de chamada próprios e a moldura brilhante são só da maquete. O Element Call desenha os próprios controles.
 - **Questionário:** as três perguntas da maquete são ilustrativas. Valem os 10 itens do SUS que estão no app.
-- **Animate UI:** o material pede a versão 2.5 ou mais nova da `@animate-ui/cli`, mas a última publicada é a 2.4.0. O `Select` fica sem animação, porque ela fazia a página ignorar cliques por mais de meio segundo depois da escolha do microfone. `tabs` e `dialog` não estão instalados, e a barra lateral fica como está: a CLI não tem nada a trocar nela.
 - **Barra de proporção da latência:** as etapas não somam a latência total, então ela não deve ser implementada.

@@ -1,8 +1,8 @@
 'use client'
 
-import type { AgentSource, AgentState } from '@monibot/types'
+import type { AgentState } from '@monibot/types'
 import { BookOpen, MessagesSquare } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Badge } from '@/components/ui/badge'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -26,20 +26,6 @@ const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
 function formatTurnTimestamp(epochMs: number): string {
   if (!Number.isFinite(epochMs) || epochMs <= 0) return '--:--'
   return timeFormatter.format(new Date(epochMs))
-}
-
-/**
- * Keys without the score, which changes with each question: the same excerpt stays the same card.
- * Excerpts are cut, so two chunks of one answer can look alike; the count tells them apart.
- */
-function sourceKeys(sources: AgentSource[]): string[] {
-  const seen = new Map<string, number>()
-  return sources.map(({ documentTitle, page, excerpt }) => {
-    const key = `${documentTitle}:${page ?? ''}:${excerpt}`
-    const count = seen.get(key) ?? 0
-    seen.set(key, count + 1)
-    return `${key}:${count}`
-  })
 }
 
 function CalmThreeDots() {
@@ -90,15 +76,6 @@ export function SidePanel() {
   const endRef = useRef<HTMLDivElement>(null)
   const inlineActivity = INLINE_ACTIVITY_LABELS[agentState]
 
-  // `@starting-style` runs on every mount, and opening the panel mounts it again: what it opens with
-  // must not arrive a second time.
-  const [turnsAtOpening] = useState(transcript.length)
-  const [answer, setAnswer] = useState({ sources, previous: sources })
-  if (answer.sources !== sources) setAnswer({ sources, previous: answer.sources })
-  // A source that stays gets no arrival class: a new position moves its node, which would replay it.
-  const keysBefore = new Set(sourceKeys(answer.previous))
-  const keys = sourceKeys(sources)
-
   // Scrolling the DOM is a sync with an external system, respecting prefers-reduced-motion.
   useEffect(() => {
     if (transcript.length === 0 && !inlineActivity) return
@@ -148,17 +125,13 @@ export function SidePanel() {
                 </EmptyHeader>
               </Empty>
             ) : (
-              transcript.map((entry, position) => {
+              transcript.map((entry) => {
                 const isStudent = entry.role === 'student'
                 const speakerLabel = isStudent ? 'Você' : 'MoniBot'
                 return (
                   <div
                     key={entry.id}
-                    className={cn(
-                      'flex flex-col gap-1',
-                      isStudent ? 'items-end' : 'items-start',
-                      position >= turnsAtOpening && 'stream-turn-enter'
-                    )}
+                    className={cn('flex flex-col gap-1', isStudent ? 'items-end' : 'items-start')}
                   >
                     <div
                       className={cn(
@@ -229,23 +202,19 @@ export function SidePanel() {
                   </EmptyHeader>
                 </Empty>
               ) : (
-                sources.map((source, idx) => {
-                  const key = keys[idx] ?? ''
-                  return (
-                    <div key={key} className={cn(!keysBefore.has(key) && 'rag-card-enter')}>
-                      <RagSourceCard
-                        index={idx + 1}
-                        documentTitle={source.documentTitle}
-                        detail={sourceDetail(source)}
-                        score={source.score}
-                        excerpt={source.excerpt}
-                        isCode={source.isCode}
-                        density="compact"
-                        copyable
-                      />
-                    </div>
-                  )
-                })
+                sources.map((source, idx) => (
+                  <RagSourceCard
+                    key={`${source.documentTitle}:${source.score}:${source.excerpt.slice(0, 64)}`}
+                    index={idx + 1}
+                    documentTitle={source.documentTitle}
+                    detail={sourceDetail(source)}
+                    score={source.score}
+                    excerpt={source.excerpt}
+                    isCode={source.isCode}
+                    density="compact"
+                    copyable
+                  />
+                ))
               )}
             </div>
           </ScrollArea>
