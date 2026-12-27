@@ -147,7 +147,7 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
 | 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
 | 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Latência medida no mesmo dia, sem sinal de piora |
-| 7 | Frontend da chamada | Aguarda a 6.2 |
+| 7 | Frontend da chamada | Feita em 2026-12-26. Telas refeitas no mesmo dia (PRs 79 a 91), com chamadas reais, local e no Railway |
 | 8 | Ports & Adapters | Aguarda |
 
 ### Etapa 1 — Backup e testes
@@ -536,6 +536,7 @@ Onda 5, depois que a chamada no Railway funcionar:
   - **Exportação por sessão:** "Exportar", em cada linha, baixa os mesmos cinco arquivos de *Métricas*, só com os dados daquela sessão. As colunas não mudaram.
   - **Quantidade de avaliações:** o SUS e o TAM mostram de quantas avaliações vem cada média (n). Com uma só, o desvio padrão aparece como "—"; antes, aparecia como 0,0.
   - **Para a metodologia (2026-12-26):** nas sessões com RAG, cada fonte do painel da chamada mostra, abaixo do título, o tipo do material (como "Notas de aula") e a página, quando o trecho tem uma. Hoje nenhum trecho tem, porque só arquivos de texto são indexados. É mais informação na tela do aluno só com RAG: como nas outras notas da Etapa 7, sessões anteriores e posteriores devem ser separadas na análise. O texto enviado ao modelo é o mesmo, sem o tipo nem a página. Prompt, modelos, busca, voz e definição das latências não mudaram.
+- [x] **Chamada no Railway com as telas novas (2026-12-26), no commit `a609563`:** repetição do teste em duas redes, com dados de teste, depois dos PRs 79 a 91. Segundo o pesquisador, tudo funcionou. Os registros do servidor mostram o MoniBot cerca de 4 minutos na chamada, sem erros do worker. As latências dessa chamada não foram medidas nem comparadas. Os serviços foram desligados depois.
 
 ### Etapa 8 — Ports & Adapters
 
@@ -715,7 +716,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; latência medida) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; latência medida) e etapa 7, com a avaliação do *Embedded Package* (feita em 2026-12-26). Teste externo repetido no Railway no mesmo dia | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
