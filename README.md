@@ -121,7 +121,7 @@ docker compose -f docker/docker-compose.yml --env-file .env --profile apps up -d
 ## Running a session
 
 1. **Researcher** → *Base de conhecimento*: add lecture notes, exercise lists, past exams or code (fenced code blocks are never split). Try the *Playground RAG comparativo* to compare LLM vs LLM + RAG answers.
-2. **Researcher** → *Sessões*: create a session and choose the condition (RAG on/off, avatar on/off). The API creates the session's own Matrix call room (invite-only and encrypted). The table shows the valid turns of each session, and *Exportar* downloads the files of that session only.
+2. **Researcher** → *Sessões*: *Nova sessão* (or `N`): give it a title, choose one of the four conditions and a pipeline. None of them can change afterwards. The API creates the session's own Matrix call room (invite-only and encrypted). The table shows the valid turns of each session, and *Exportar* downloads the files of that session only.
 3. **Student**: open the session from the home page, click *Entrar na monitoria*, join the call and talk. The page embeds **Element Call** as a widget: the student gets their own Matrix account and the call starts audio-only; MoniBot appears as a call member (its avatar, in the avatar condition, is its video tile). The agent greets, listens, searches the material (RAG condition), thinks, and answers; the side panel shows the transcript and the sources.
 4. **Student** → after leaving the room: the SUS/TAM questionnaire.
 5. **Researcher** → *Métricas*: latency per pipeline stage and condition, as the median (p50) by default, the mean or p95; mean SUS and TAM per condition, with the number of evaluations (n); and the number of accounts that joined calls (researchers included), sessions, valid turns and discarded turns. *Estatísticas completas* lists n, the mean, p50, p95 and standard deviation of every metric. Export evaluations, interactions, discarded turns and participants as CSV (interactions also as JSON). In the CSVs, text that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so that a spreadsheet does not run what a student wrote as a formula; the JSON has it unchanged.
@@ -210,6 +210,16 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 - **During the call, it shows, by decision (2026-12-23).** With RAG, the status says *Consultando o material*, the avatar changes color while it searches, and the panel lists the sources, each with its title, type of material and page when known: *Fontes do material* appears with the first source and stays until the student leaves the page, even if a later answer has none. Until then, and in every session without RAG, the panel shows only the transcript. This helps the student study, shows that MoniBot is not stuck, and helps debugging.
 - **For the methodology:** the comparison is between *LLM + RAG with visible sources* and *LLM alone*. A better score may come from the answers, from the panel, or from both, and the data cannot tell them apart. Any change to this belongs before the data collection.
 
+### Pipeline of each session
+
+A pipeline is the set of models that a session answers with: LLM, embeddings, retrieval settings, speech recognition and voice. The API offers what this installation can run: the local one (Ollama) and, with the `LLM_*` variables, the hosted one, which is then the default.
+
+- **Versions.** The API derives them from the environment. When a setting changes, the pipeline gets a new version in `pipeline_versions`, and the earlier ones stay as they were.
+- **Snapshot.** The session keeps a copy in `tutoring_sessions.pipeline`, taken at creation. Exports carry `pipelineName`, `pipelineVersion` and `pipelineVersionId`, empty in sessions from before 2026-12-27.
+- **No substitution.** The API refuses a pipeline that cannot run now, before it creates the call room. A worker whose settings differ from the session's snapshot does not join, and logs which ones: restore them or create another session.
+- **`WHISPER_MODEL`, `STT_LANGUAGE` and `TTS_MODEL` must be the same in the API and the worker.** `docker-compose` and Railway's configuration pass them to both.
+- **Managing pipelines** is a prototype (`/dashboard/pipelines`, only under `next dev`). It saves nothing.
+
 ### Configuration recorded with each session
 
 When MoniBot joins, the worker records what it answers with in `tutoring_sessions.inference_config`: code version, LiveKit Agents version, a hash of the prompts, where the LLM runs, temperature, reasoning effort, preemptive generation, Whisper model and language, voice, embedding model, `topK` and `minScore`. The LLM itself stays in `llmModel`. No key is recorded.
@@ -251,7 +261,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
 | `LLM_REASONING_EFFORT` | — | `none` turns off the reasoning step of hosted models that have one |
-| `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models |
+| `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models; the API and the worker must have the same |
 | `SPEACHES_GPU` | — | `1` runs speech recognition on an NVIDIA GPU: see *Speech on the GPU* below |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
 | `LOG_LEVEL` | `info` | `bun run up` always uses `info` |

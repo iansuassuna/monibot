@@ -17,6 +17,7 @@ apps/web/src/
 │   ├── dashboard/                  # researcher shell: sidebar, no site header
 │   ├── dashboard/knowledge/        # knowledge studio + RAG playground
 │   ├── dashboard/sessions/         # session management
+│   ├── dashboard/pipelines/        # prototype, only under `next dev` (404 in a production build)
 │   ├── dashboard/analytics/        # scientific telemetry dashboard
 │   ├── room/[sessionId]/           # live tutoring room (Element Call widget); passes the site header to the client room as a slot
 │   └── not-found.tsx               # 404, with the site header
@@ -75,6 +76,8 @@ export function useSessions() {
   - `room-store.ts`: layout of the room page (side panel).
   - `agent-state-store.ts`: `AgentState` (`idle | listening | understanding | searching_rag | thinking | speaking`), live transcript, last retrieved sources — from the session's event stream (`AgentEventsListener`, see *Element Call room*).
 - Select narrowly: `useRoomStore((s) => s.sidePanelOpen)`. Never subscribe to the whole store.
+  - `session-draft-store.ts`: what the *Nova sessão* dialog holds until the session exists. A retry of the same content reuses its `requestId`, so the API never creates a second room.
+  - `session-filters-store.ts`: filters and page of the sessions table.
 - Stores hold no server data (that is Query's job).
 - Use `devtools`; `persist` only with an explicit `partialize` whitelist.
 
@@ -121,11 +124,14 @@ export function useSessions() {
 - When the sources disagree: research invariants (`CLAUDE.md`) and the validated questionnaire items first, then the exceptions listed in the design system's `README.md`, then `DESIGN.md`, then the Stitch screens. The screens are mockups: never copy their data, thresholds, questions or claims about the study.
 - If a change must depart from `DESIGN.md`, say so in the pull request. A lasting exception goes in that `README.md`.
 - `src/components/ui/` comes from the shadcn CLI (`bunx shadcn@latest add <component> -c apps/web`; check with `--diff` before overwriting). The style is the one in `apps/web/components.json` (`radix-nova`), not the `base-nova` that `DESIGN.md` names. Domain components compose these primitives.
+- **Pipelines prototype**: `components/pipelines/prototype/` never calls a mutation, and its `demo-` entries never reach *Nova sessão*. Its page reads `process.env.NODE_ENV` directly, the one exception to the env rule, so that the bundler drops the prototype from production.
+- **Lists**: choose between `Select`, `RadioGroup`, an open list with details and `Table` by the *Listas e escolhas* section of `DESIGN.md`. Filtering, hovering and refetching never change what is selected.
 - Never use a native `<select>`: the browser draws its list outside the design system. Use `Select` with `position="popper"`.
 - **Motion**: follow the motion section of `docs/design-system/DESIGN.md`. The Stitch screens define every resting state; motion only travels between them. Never bring back the layer reverted in PR #100.
   - Shared timings and the primitives' motion live in `src/app/motion.css`, keyed by `data-slot`, so the shadcn files stay as generated. Use its `--motion-*` and `--ease-out-ui` tokens.
   - CSS first (`transition` + `@starting-style`); the Web Animations API only when a distance must be measured, as in the analytics highlight. Animate UI and Motion are references, not dependencies.
   - New content uses the `arrival` class, and only when it is really new: keep the ids or the state present at mount and leave those still (`DocumentRows`).
+  - One value among others that stay uses `ChangingValue`, which animates only a value that changed.
   - A control never moves because the text beside it changed: reserve the width of the longest label.
   - Give Recharts' `Tooltip` an element as `content`, never an inline function, which remounts the tooltip on every render.
   - Use `CollapsibleReveal` for expanding content: Radix zeroes the duration of its own node while measuring, so the transition sits on an inner element.

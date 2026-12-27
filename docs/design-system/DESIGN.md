@@ -230,9 +230,7 @@ Os tempos e as regras ficam em `apps/web/src/app/motion.css`, por `data-slot`.
 | Passar o mouse na barra lateral | Fundo a 50%, para não esconder a chegada do destaque. | imediato | 100 ms |
 | Recolher a barra lateral | Trilho, página e destaque mudam de largura juntos. Os ícones ficam no lugar e os rótulos somem antes de serem cortados. | 200 ms | 200 ms |
 | Barra lateral no celular | Painel opaco, que desliza a largura toda. O destaque não desliza dentro dele. | 200 ms | 140 ms |
-| Formulário "Nova sessão" | A altura abre, o conteúdo aparece e a seta gira (`CollapsibleReveal`). O título recebe o foco no primeiro quadro. | 200 ms | 140 ms |
 | Chave (`Switch`) | O botão desliza em 140 ms e a cor muda em 100 ms. | 140 ms | 140 ms |
-| Selo "Célula 2×2" do formulário | A caixa tem a largura do rótulo mais longo, para as chaves não saírem do lugar. Dentro dela, o rótulo novo sobe 4 px, de 65% a 100% de opacidade, e o ponto muda de cor com a chave. | 140 ms | imediato |
 | Menu, popover, seleção e dica | Escala de 98% a 100% a partir do botão de origem, com opacidade. | 110 ms | 100 ms |
 | Diálogo de confirmação | Fundo e caixa juntos. A caixa cresce do próprio centro. | 140 ms | 100 ms |
 
@@ -256,6 +254,16 @@ O gesto de chegada é um só, a classe `arrival`: o conteúdo novo sobe 4 px e v
 
 **Ficam parados:** barras, eixos e números, também quando a estatística muda ou os dados se atualizam; os cartões de fonte, que chegam com o bloco, porque um movimento próprio daria mais destaque à condição com RAG; e a espera pela indexação, sem barra de progresso, porque a API não informa o progresso.
 
+#### Nova sessão · 27/12/2026
+
+| Superfície | Gesto | Entrada | Saída |
+| --- | --- | --- | --- |
+| Diálogo "Nova sessão" | O mesmo do diálogo de confirmação: fundo e caixa juntos, a partir do centro. Nada dentro dele entra depois. | 140 ms | 100 ms |
+| Condição experimental | Um só fundo desliza até a condição escolhida (Deslizar), também na diagonal. A primeira escolha aparece no lugar, porque não há de onde vir. | 180 ms | — |
+| Detalhes da pipeline | Só o valor que mudou sobe 2 px e vai de 40% a 100% de opacidade (`ChangingValue`, classe `value-change`). Rótulos, linhas e valores iguais ficam parados. | 180 ms | imediato |
+
+**Ficam parados:** a linha escolhida na lista de pipelines, porque a lista rola e um fundo que viaja atravessaria nomes; a abertura do diálogo, sem animar valores; e a atualização do catálogo, quando os valores são os mesmos.
+
 #### Qual tecnologia usar
 
 1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.
@@ -274,27 +282,68 @@ O gesto de chegada é um só, a classe `arrival`: o conteúdo novo sobe 4 px e v
 | Controle que fica no lugar quando o texto ao lado muda | Controle que foge do cursor ao ser clicado |
 | Resultado anterior esmaecido enquanto o novo é gerado | Página que encolhe e volta a crescer |
 | Painel lateral opaco, que desliza inteiro | Painel translúcido, com o texto dele sobre o da página |
+| Só o valor que mudou, animado no lugar | O painel de detalhes inteiro, que some e volta |
 | Menu que cresce a partir do botão | Menu que cresce do centro e ainda desliza |
 | `Select` do sistema, com a opção atual em Indigo Wash | `<select>` nativo, cuja lista o navegador desenha |
 | Página que troca sem transição | Página inteira, cartões ou linhas que entram em sequência |
 
+### Listas e escolhas · 27/12/2026
+
+Quem escolhe precisa comparar? Essa pergunta decide o componente.
+
+| Situação | Componente |
+| --- | --- |
+| 2 a 4 opções curtas, que valem a pena ver juntas | `RadioGroup` em cartões ou `ToggleGroup` |
+| Lista curta de valores conhecidos, em que o nome basta (categoria, voz, versão) | `Select` com `position="popper"` |
+| Itens que se comparam pelos detalhes, ou lista que pode crescer | Lista aberta com busca e detalhes ao lado (`PipelineListbox`) |
+| Registros com várias colunas e ações | `Table` |
+
+**Lista aberta com detalhes:**
+
+- **Estrutura.** Uma só região com borda: à esquerda a busca e a lista, à direita os detalhes, cerca de 40/60. No celular, a lista fica em cima. A altura não muda com a busca, a escolha nem o estado, e cada lado rola sozinho.
+- **Linha de 48 px.** Nome em 14 px, versão ao lado em `text-xs`, e abaixo o que mais diferencia os itens. Nome longo termina em reticências na lista e aparece inteiro nos detalhes. A escolhida usa Indigo Wash e um ✓, para não depender só da cor.
+- **Grupos.** Rótulo em `text-xs`, só quando a origem dos itens muda o que se pode fazer com eles.
+- **Teclado.** Um só ponto de parada para o Tab. Setas, Home e End escolhem ao mover. Na busca, a seta para baixo leva à lista e o Enter não envia nada.
+- **Busca sempre visível**, sem diferenciar maiúsculas nem acentos, com a contagem "3 de 12". Buscar, passar o mouse ou atualizar os dados nunca muda a escolha.
+- **Escolha fora da busca.** Os detalhes continuam à vista, com um aviso, e o envio espera.
+- **Estados.** Carregando, erro com "Tentar novamente", vazia, sem resultado com "Limpar busca", item indisponível com o motivo e item que saiu do catálogo. O sistema nunca troca a escolha sozinho.
+- **Valor desconhecido** é escrito como não informado. Nunca supor onde um serviço roda.
+
+### Nova sessão · 27/12/2026
+
+Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botão ou pela tecla `N`. Título e rodapé ficam sempre à vista; o miolo rola. A ordem é título, condição experimental, pipeline e ações.
+
+- **Condição.** Um `RadioGroup` 2×2: RAG na linha, avatar na coluna, com a cor fixa de cada condição. Começa sem escolha, para ninguém criar uma sessão na condição padrão por descuido.
+- **Pipeline.** Lista aberta com detalhes. Em sessões sem RAG, a linha de embeddings diz que não será usada. Com LLM externo, os detalhes dizem o que sai da instalação.
+- **Rascunho.** Esc, × e clique fora fecham e guardam o que foi preenchido; "Cancelar" descarta. Durante a criação, o diálogo não fecha e o botão mantém a largura com "Criando…".
+- **Erros** aparecem junto do campo, e o foco vai para o primeiro. Uma falha de rede não apaga nada.
+
+### Página Pipelines · proposta de 27/12/2026
+
+**Protótipo, sem gravação.** Só existe em `next dev`; no build de produção a rota responde 404. O editor de verdade depende da etapa 8 (`docs/REFATORACAO.md`, seção 5.3).
+
+- **Lista à esquerda, com dois grupos:** "Desta instalação", só para leitura, e "De demonstração".
+- **O caminho de uma fala, à direita:** detecção de fala, transcrição, busca no material, modelo LLM e síntese, na ordem em que acontecem. A linha é tracejada na busca, porque ela só acontece em sessões com RAG.
+- **Edição no próprio lugar:** os campos ocupam a posição dos valores, sem diálogo. Cada campo alterado mostra o valor anterior.
+- **Salvar cria a próxima versão.** As anteriores ficam para consulta, porque sessões já criadas apontam para elas.
+- **Excluir** pede confirmação e oferece "Desfazer". Sair com alterações também pede confirmação.
 
 ### Radius Scale (`--radius: 0.625rem` / `10px` base, `base-nova` derived)
 - `rounded-sm` (`6px`): `Kbd`, compact badges, checkboxes
 - `rounded-md` (`8px`): sidebar items, dense table controls
 - `rounded-lg` (`10px`): `Button`, `Input`, `Textarea`, `Select`
-- `rounded-xl` (`14px`): `Card`, `AlertDialog`, `Popover`, code wells
-- `rounded-full` (`9999px`): `AgentStatePill`, `ConditionBadge` swatch dot
+- `rounded-xl` (`14px`): `Card`, `Dialog`, `AlertDialog`, `Popover`, code wells
+- `rounded-full` (`9999px`): `AgentStatePill`, condition swatch dot
 
 ### Core v4 Primitives (Installed via `shadcn` CLI)
 - **Buttons & Groups (`button`, `button-group`, `toggle-group`)**: `base-nova` `h-8` (`32px`, `default`) to `h-10` (`40px`, `lg` / student CTAs), `rounded-lg`, `focus-visible:ring-3 focus-visible:ring-ring/50`. `ToggleGroup` replaces raw `<fieldset>` stat toggles in `/dashboard/analytics`.
 - **Forms & Feedback (`field`, `radio-group`, `input-group`, `alert-dialog`, `sonner`, `empty`, `spinner`, `kbd`)**: `AlertDialog` replaces `window.confirm`; `Field` + `RadioGroup` powers accessible Likert items; `Sonner` handles non-blocking toasts; `Empty` + `Spinner` standardize zero/loading states; `Kbd` displays shortcuts (`Ctrl K`, `B`).
-- **Cards, Data & Shell (`card`, `table`, `chart`, `sidebar`, `breadcrumb`, `collapsible`, `scroll-area`, `item`)**: `Card` uses `ring-1 ring-foreground/10` hairline framing with `@container/card-header`; `Chart` wraps Recharts injecting `--chart-1..5`; `Sidebar` uses `16rem` desktop / `18rem` mobile sheet / `3rem` icon rail (`Cmd/Ctrl + B`); `Collapsible` keeps `CreateSessionForm` compact above `SessionsTable`.
+- **Cards, Data & Shell (`card`, `table`, `chart`, `sidebar`, `breadcrumb`, `collapsible`, `scroll-area`, `item`)**: `Card` uses `ring-1 ring-foreground/10` hairline framing with `@container/card-header`; `Chart` wraps Recharts injecting `--chart-1..5`; `Sidebar` uses `16rem` desktop / `18rem` mobile sheet / `3rem` icon rail (`Cmd/Ctrl + B`); `Collapsible` opens secondary content in place (`CollapsibleReveal`); `Dialog` holds `CreateSession`.
 
 ### 4 Domain Composite Components (`src/components/domain/*` — Composed over CLI Primitives)
 - **`AgentStatePill`**: Composes `Badge` (`rounded-full`) + Lucide icon + `Spinner`/waveform for `Aguardando`, `Ouvindo`, `Consultando o material`, `Pensando`, `Falando`. `role="status"` + `aria-live="polite"`; animations stop under `prefers-reduced-motion`.
 - **`RagSourceCard`**: Composes `Card`/`Item` + `Badge` + `ScrollArea` + `Button` (copy) for both `SidePanel` (`compact`, 2 decimals) and `RagPlayground` (`detailed`, 3 decimals + section metadata). Features `[1]` index chip, cosine similarity tier (`● Alta` / `◐ Média` / `▲ Baixa`), and Geist Mono code well.
-- **`ConditionBadge`**: Researcher-only composite over `Badge` mapping `(ragEnabled, avatarEnabled)` to the four CVD-validated `--chart-1..4` (`--series-1..4`) `8px` swatch dots with high-contrast `--foreground` labels (`RAG + Avatar`, `RAG + Só áudio`, `Sem RAG + Avatar`, `Sem RAG + Só áudio`). Never shown to students.
+- **Condition label (`getConditionMeta`)**: Researcher-only mapping of `(ragEnabled, avatarEnabled)` to the four CVD-validated `--chart-1..4` (`--series-1..4`) `8px` swatch dots with high-contrast `--foreground` labels (`RAG + Avatar`, `RAG + Só áudio`, `Sem RAG + Avatar`, `Sem RAG + Só áudio`). Never shown to students.
 - **`AccessibleLikertRow`**: Composes `Field` (`data-slot="field-set"`) + `RadioGroup` (`>=44×44px` hit targets, `tabular-nums`, explicit `Discordo totalmente` → `Concordo totalmente` anchors). Horizontal 5-col layout on `>=640px`, stacked `48px` full-label rows below `640px`. Invalid state applies `5px` left `--destructive` border; focus uses `#ffdd00`/`#0b0c0c` dual ring. Never auto-advances.
 
 ```yaml
