@@ -1,6 +1,6 @@
 # Design system do MoniBot
 
-O PR #100 reverteu a implementação de movimento da versão 2.1. O movimento atual tem duas partes, as duas de 27/12/2026: o piloto, no seletor de estatística e na transcrição, e a fase 1, no painel do pesquisador. O plano anterior fica como referência histórica.
+O PR #100 reverteu a implementação de movimento da versão 2.1. O movimento atual tem duas partes, as duas de 27/12/2026: o piloto, no seletor de estatística e na transcrição, e as fases 1 e 2, no painel do pesquisador. O plano anterior fica como referência histórica.
 
 - `DESIGN.md` reúne cores, tipografia, componentes e critérios de movimento.
 - `PLAN-DESIGN-SYSTEM-MONIBOT.md` registra a proposta original da versão 2.1.

@@ -124,6 +124,9 @@ export function useSessions() {
 - **Motion**: follow the motion section of `docs/design-system/DESIGN.md`. The Stitch screens define every resting state; motion only travels between them. Never bring back the layer reverted in PR #100.
   - Shared timings and the primitives' motion live in `src/app/motion.css`, keyed by `data-slot`, so the shadcn files stay as generated. Use its `--motion-*` and `--ease-out-ui` tokens.
   - CSS first (`transition` + `@starting-style`); the Web Animations API only when a distance must be measured, as in the analytics highlight. Animate UI and Motion are references, not dependencies.
+  - New content uses the `arrival` class, and only when it is really new: keep the ids or the state present at mount and leave those still (`DocumentRows`).
+  - A control never moves because the text beside it changed: reserve the width of the longest label.
+  - Give Recharts' `Tooltip` an element as `content`, never an inline function, which remounts the tooltip on every render.
   - Use `CollapsibleReveal` for expanding content: Radix zeroes the duration of its own node while measuring, so the transition sits on an inner element.
 - Respect `prefers-reduced-motion` per interaction: the global rule zeroes CSS durations, but not delays, JavaScript scrolling or the Web Animations API. Keep keyboard focus, data updates and screen-reader announcements immediate.
 - **Before declaring it done**, compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.

@@ -199,7 +199,7 @@ typography:
 
 ### Movimento em avaliação · 27/12/2026
 
-O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. A fase 1, abaixo, leva a mesma direção ao painel do pesquisador. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
+O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. As fases 1 e 2, abaixo, levam a mesma direção ao painel do pesquisador. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
 
 | Superfície | Gesto | Limite |
 | --- | --- | --- |
@@ -238,6 +238,23 @@ Os tempos e as regras ficam em `apps/web/src/app/motion.css`, por `data-slot`.
 
 **Ficam parados:** linhas, filtros, busca e paginação da tabela; o conteúdo da página ao navegar; o primeiro carregamento; tema, trilha, selos e erros de formulário. São de uso constante, ou uma animação atrasaria a leitura ou sugeriria que um dado mudou.
 
+#### Fase 2: base de conhecimento e métricas · 27/12/2026
+
+O gesto de chegada é um só, a classe `arrival`: o conteúdo novo sobe 4 px e vai de 65% a 100% de opacidade em 140 ms. Ele vale para o que acabou de chegar, nunca para o que já estava na tela.
+
+| Superfície | Gesto | Entrada | Saída |
+| --- | --- | --- | --- |
+| Área de arquivo, ao arrastar | Fundo e borda respondem no primeiro quadro e se apagam ao soltar. A área não muda de tamanho. | imediato | 100 ms |
+| Arquivo aceito e material indexado | O nome do arquivo e a linha nova da tabela usam `arrival`. A recusa e os erros aparecem na hora. | 140 ms | imediato |
+| Status do material | O selo muda de cor e o rótulo usa `arrival`. A coluna reserva a largura de "Processando". | 100 a 140 ms | — |
+| "Colar texto" e "Estatísticas completas" | `CollapsibleReveal`, com a seta no mesmo tempo. | 200 ms | 140 ms |
+| Comparação com e sem RAG | As duas condições chegam em um só bloco. Ao comparar de novo, o resultado anterior fica no lugar, a 50%, até o novo chegar. | 140 ms | 100 ms |
+| *Diff* | O realce aparece sobre o mesmo texto. Nada muda de linha, e a seleção de texto continua. | 140 ms | 140 ms |
+| Dica do gráfico | Surge onde o mouse está, por opacidade. Entre etapas, desliza em 140 ms. | 110 ms | imediato |
+| Botões de exportação | Fundo imediato ao passar o mouse e mais forte ao pressionar. | imediato | 100 ms |
+
+**Ficam parados:** barras, eixos e números, também quando a estatística muda ou os dados se atualizam; os cartões de fonte, que chegam com o bloco, porque um movimento próprio daria mais destaque à condição com RAG; e a espera pela indexação, sem barra de progresso, porque a API não informa o progresso.
+
 #### Qual tecnologia usar
 
 1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.
@@ -254,6 +271,7 @@ Os tempos e as regras ficam em `apps/web/src/app/motion.css`, por `data-slot`.
 | --- | --- |
 | Um fundo que desliza entre opções vizinhas | Um fundo que some de um item e aparece no outro |
 | Controle que fica no lugar quando o texto ao lado muda | Controle que foge do cursor ao ser clicado |
+| Resultado anterior esmaecido enquanto o novo é gerado | Página que encolhe e volta a crescer |
 | Painel lateral opaco, que desliza inteiro | Painel translúcido, com o texto dele sobre o da página |
 | Menu que cresce a partir do botão | Menu que cresce do centro e ainda desliza |
 | Página que troca sem transição | Página inteira, cartões ou linhas que entram em sequência |
