@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, uuidSchema } from './common'
 import { AGENT_PRESENCE_STATES, CALL_CLIENTS, TUTORING_SESSION_STATUSES } from './constants'
+import { sessionPipelineSchema } from './pipelines'
 
 export const tutoringSessionStatusSchema = z.enum(TUTORING_SESSION_STATUSES)
 
@@ -15,11 +16,23 @@ export const experimentalConditionSchema = z.object({
 })
 export type ExperimentalCondition = z.infer<typeof experimentalConditionSchema>
 
-export const createTutoringSessionSchema = experimentalConditionSchema.extend({
-  title: z.string().trim().min(1).max(200),
-  /** Omitted → the API uses its configured default (`LLM_MODEL`, else `OLLAMA_LLM_MODEL`), so the default follows the hardware. */
-  llmModel: z.string().trim().min(1).optional(),
-})
+export const createTutoringSessionSchema = experimentalConditionSchema
+  .extend({
+    title: z.string().trim().min(1).max(200),
+    /** A version from `GET /pipelines`. Without one, the session records no pipeline. */
+    pipelineVersionId: uuidSchema.optional(),
+    /**
+     * Chosen by the client for one attempt to create a session. Sending the attempt again returns the
+     * session it created, instead of a second one with another call room.
+     */
+    requestId: uuidSchema.optional(),
+    /** Omitted → the API uses its configured default (`LLM_MODEL`, else `OLLAMA_LLM_MODEL`), so the default follows the hardware. */
+    llmModel: z.string().trim().min(1).optional(),
+  })
+  .refine((input) => !(input.pipelineVersionId && input.llmModel), {
+    path: ['llmModel'],
+    message: 'A pipeline version already sets the model: send one or the other',
+  })
 export type CreateTutoringSession = z.infer<typeof createTutoringSessionSchema>
 
 export const tutoringSessionSchema = z.object({
@@ -31,6 +44,8 @@ export const tutoringSessionSchema = z.object({
   ragEnabled: z.boolean(),
   avatarEnabled: z.boolean(),
   llmModel: z.string(),
+  /** Null in sessions created without choosing a version, such as all from before 2026-12-27. */
+  pipeline: sessionPipelineSchema.nullable().default(null),
   status: tutoringSessionStatusSchema,
   startedAt: isoDateTimeSchema.nullable(),
   endedAt: isoDateTimeSchema.nullable(),
