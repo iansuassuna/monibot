@@ -1,14 +1,14 @@
-# Plano de Implementação do Design System — MoniBot (v2.0 · `shadcn/ui v4 base-nova`)
+# Plano de Implementação do Design System — MoniBot (v2.1 · `shadcn/ui v4 base-nova` + Motion Híbrido)
 
-**Versão:** 2.0 · **Escopo:** `@monibot/web` (`apps/web/src/**`) · **Fundação:** **`shadcn/ui v4` (`shadcn@4.24.1`, style `base-nova`, `baseColor: "neutral"`, React 19 + Base UI)** · **Stack:** Next.js 16.4.5, React 19.3.1, Tailwind CSS v4.3.3 (`@theme inline`), `lucide-react`, Recharts, Zustand, `shadcn/typeset`.
+**Versão:** 2.1 · **Escopo:** `@monibot/web` (`apps/web/src/**`) · **Fundação:** **`shadcn/ui v4` (`shadcn@4.24.1`, style `base-nova`, `baseColor: "neutral"`, React 19 + Base UI)** + **Motion Híbrido (`@animate-ui/cli` v2.5+ seletivo + CSS Nativo)** · **Stack:** Next.js 16.4.5, React 19.3.1, Tailwind CSS v4.3.3 (`@theme inline`), `@animate-ui/react` + `motion`, `lucide-react`, Recharts, Zustand, `shadcn/typeset`.
 
-Esta versão **2.0** reorganiza o design system em torno do **`shadcn/ui v4` (`base-nova`)** como fundação única de **tokens (Camada 1)** e **primitivos instalados exclusivamente via CLI oficial (Camada 2)**, mantendo **Geist × Linear**, **Element Compound / Element Call**, **Langfuse / NotebookLM / ElevenLabs** e **GOV.UK / Typeform** como especificações de ergonomia, telemetria, domínio e densidade (Camada 3). A identidade visual do MoniBot permanece integralmente preservada: neutros frios OKLCH matiz `250–260`, primária índigo (`#325ac2` L / `#6a94f4` D) e as 4 cores categóricas CVD-validadas do experimento fatorial `2×2` (`RAG × Avatar`).
+Esta versão **2.1** evolui a fundação **`shadcn/ui v4` (`base-nova`)** introduzindo uma **arquitetura de Motion Híbrido**: um pipeline CLI em **2 etapas** (`shadcn` CLI oficial seguido de `@animate-ui/cli` v2.5+ seletivo para controles interativos e overlays) combinado com **CSS nativo de custo zero** (`@starting-style`, `--audio-level` 60fps via DOM `ref` em `requestAnimationFrame` e `document.startViewTransition` com roteamento programático de foco) para streaming SSE, telepresença WebRTC e avaliação científica sem viés. **Geist × Linear**, **Element Compound / Element Call**, **Langfuse / NotebookLM / ElevenLabs**, **Animate UI** e **GOV.UK / Typeform** compõem as especificações de ergonomia, telemetria, motion e densidade. A identidade visual do MoniBot permanece integralmente preservada: neutros frios OKLCH matiz `250–260`, primária índigo (`#325ac2` L / `#6a94f4` D) e as 4 cores categóricas CVD-validadas do experimento fatorial `2×2` (`RAG × Avatar`).
 
 ---
 
-## 0. Regra Obrigatória — Instalação de Componentes via shadcn CLI
+## 0. Regra Obrigatória — Pipeline CLI em 2 Etapas (`shadcn` CLI + `@animate-ui/cli` Seletivo)
 
-Alinhada literalmente a `.claude/rules/04-frontend-nextjs.md` e à página durável `_rules/shadcn-cli-components.md`:
+Alinhada literalmente a `/home/iansuassuna/Projects/monibot/.claude/rules/04-frontend-nextjs.md` e à página durável `_rules/shadcn-cli-components.md`:
 
 - **Instalação exclusiva via CLI (`shadcn@latest` v4):** É **proibido** criar, copiar ou escrever manualmente primitivos em `apps/web/src/components/ui/`. Todo primitivo de UI DEVE ser instalado ou atualizado via CLI oficial apontando para o workspace web (`-c apps/web`):
   - **Inicialização (uma vez):**
@@ -84,13 +84,24 @@ bunx shadcn@latest add field radio-group progress separator -c apps/web
 
 # Camada de tipografia editorial & streaming (shadcn/typeset)
 bunx shadcn@latest add typeset -c apps/web
+
+# Etapa 2 — Motion seletivo via @animate-ui/cli v2.5+ (NUNCA usar `animate all`)
+# 1) Sempre inspecionar antes com --dry-run:
+bunx --cwd apps/web @animate-ui/cli@latest animate toggle-group tabs collapsible alert-dialog dialog sheet popover dropdown-menu tooltip select switch progress --dry-run
+
+# 2) Aplicar motion seletivo (@animate-ui/react + motion, nativo para @base-ui/react em base-nova):
+bunx --cwd apps/web @animate-ui/cli@latest animate toggle-group tabs collapsible alert-dialog dialog sheet popover dropdown-menu tooltip select switch progress
 ```
 
-> **Nota sobre `AlertDialog`, `ToggleGroup`, `Field`, `Chart`, `Sonner`:** substituem integralmente `window.confirm` (`documents-table.tsx`), `<fieldset>` manual de estatísticas (`analytics-dashboard.tsx`), marcação Likert ad-hoc (`likert-scale.tsx`), wrapper manual de Recharts e alertas transientes legados (`Toast`).
+> **Regras críticas do Pipeline em 2 Etapas (`shadcn` → `@animate-ui/cli`):**
+> - **Proibido `animate all`:** nunca animar `table`, `card`, `badge`, `field`, `radio-group` ou containers de streaming SSE.
+> - **Reexecução pós-overwrite:** sempre reexecutar `bunx --cwd apps/web @animate-ui/cli@latest animate <component>` após qualquer `bunx shadcn@latest add <component> --overwrite -c apps/web`.
+> - **Sidebar deslizante opcional:** no shell `/dashboard/*`, pode-se adotar o swap opcional do provider para `@animate-ui/react/primitives/sidebar` para obter highlight ativo deslizante e colapso do rail (`16rem` ↔ `3rem`) em curva única.
+> - **Nota sobre `AlertDialog`, `ToggleGroup`, `Field`, `Chart`, `Sonner`:** substituem integralmente `window.confirm` (`documents-table.tsx`), `<fieldset>` manual de estatísticas (`analytics-dashboard.tsx`), marcação Likert ad-hoc (`likert-scale.tsx`), wrapper manual de Recharts e alertas transientes legados (`Toast`).
 
 ---
 
-## 1. Matriz de Síntese de Referências (v2.0)
+## 1. Matriz de Síntese de Referências (v2.1)
 
 | Camada / Papel | Referência | Projeto Stitch (ID & URL) | Arquivo Local | O que Adotar | O que **NÃO** Adotar |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -99,6 +110,7 @@ bunx shadcn@latest add typeset -c apps/web
 | **Shell de Chamada (`/room`)** | **Element Compound / Element Call** | `4368976363662586217` · [Abrir no Stitch](https://stitch.google.com/projects/4368976363662586217) | `refs/element-compound/DESIGN.md` | Tokens `--call-*` (`#101317` dark / `#ffffff` light), tiles `16px`, anel de fala azul→teal, `CallFooter` flutuante pill e container queries (`750/500/370/320px`) | Não trocar `Geist` por `Inter`/`Inconsolata` fora do iframe nem adotar verde Compound como primária global |
 | **Observabilidade, RAG & Voz** | **Langfuse, Perplexity/NotebookLM & ElevenLabs/ChatGPT Voice** | `5349307265875772903` · [Abrir no Stitch](https://stitch.google.com/projects/5349307265875772903) | `refs/langfuse-rag-voice/DESIGN.md` | Waterfall `STT → RAG → LLM → TTS → E2E`, cards comparativos no Playground com toggle `Diff` (`#FBFF7A`), tiers de similaridade cosseno (`≥0.85`/`0.65–0.84`/`<0.65`), código monoespaçado copiável e 5 estados calmos do agente (`role="status"` + `aria-live="polite"`) | Não substituir `--chart-1..4` pelas cores de span do Langfuse nos gráficos 2×2 nem colocar orbes grandes sobre o vídeo do avatar |
 | **Formulários Acessíveis (`/evaluation`)** | **GOV.UK v6.6.0 & Typeform** | `12530498381943195213` · [Abrir no Stitch](https://stitch.google.com/projects/12530498381943195213) | `refs/govuk-forms/DESIGN.md` | Coluna única `max-w-2xl`, alvos `≥44×44px`, duplo anel de foco (`#ffdd00`/`#0b0c0c`), borda esquerda `5px` + resumo de erros no topo, âncoras explícitas em pt-BR (`Discordo totalmente` → `Concordo totalmente`) e **zero avanço automático** | Não substituir `Geist` por Public Sans/GDS Transport nem aplicar foco amarelo/preto nas telas de laboratório |
+| **Motion Híbrido & Micro-interações (Camada 2b)** | **Animate UI v2.5+ (`@animate-ui/cli`) + CSS Nativo** | [animate-ui.com](https://animate-ui.com/) · `@animate-ui/react` (`base-nova` / `@base-ui/react`) | Especificação v2.1 neste plano & `DESIGN.md` | Pipeline CLI em 2 etapas (`shadcn add` → `@animate-ui/cli animate` seletivo com `--dry-run`), `<AnimateUIProvider tempo={0.8}>` em `/dashboard/*` (`tempo={1.0}` nas demais rotas), highlights deslizantes (`ToggleGroup`, `Tabs`, opcional `primitives/sidebar`), overlays/controles (`AlertDialog`, `Dialog`, `Sheet`, `Popover`, `DropdownMenu`, `Tooltip`, `Collapsible`, `Select`, `Switch`, `Progress`), combinado com CSS `@starting-style` (SSE), `--audio-level` 60fps via `ref`+`rAF` (`/room`) e `startViewTransition` + `focus()` (`/evaluation`) | **Nunca** rodar `animate all`; não envolver turnos `.typeset-chat` SSE ou `RagSourceCard` em `motion`; não usar state React para áudio 60fps; não usar carrossel `Questionnaire`, bounce ou auto-avanço em `AccessibleLikertRow`; não usar reset global `0.01ms !important` em `prefers-reduced-motion` |
 
 ### Regra das 3 Camadas para Prevenção de Conflitos
 
@@ -146,6 +158,8 @@ bunx shadcn@latest add typeset -c apps/web
 | **Chamada** | `--call-surface` / `-tile` / `-control` / `-border` | `#ffffff` / `#f0f2f5` / `#ffffff` / `#bdc4cc` | `#101317` / `#1d1f24` / `#26282d` / `#3c3f44` | Element Call `.cpd-theme-*` |
 | **RAG Sim.** | `--sim-high` / `--sim-moderate` / `--sim-low` | `#e6f5f0`/`#084c3b` · `#fef6e6`/`#613800` · `#feeceb`/`#7a160e` | `#102a22`/`#6ee7b7` · `#2a2110`/`#fcd34d` · `#2c1414`/`#fca5a5` | `cos >=0.85` / `0.65–0.84` / `<0.65` |
 | **Diff / Foco** | `--diff-highlight` · `--focus-high-contrast` | `#fbff7a`/`#212121` · `#ffdd00`/`#0b0c0c` | `#4d4b0f`/`#fef9c3` · `#ffdd00`/`#0b0c0c` | Diff Playground / Foco Avaliação |
+| **Motion (Duração)** | `--duration-instant` / `-fast` / `-normal` / `-slow` | `100ms` / `150ms` / `220ms` / `320ms` | Idem | Cadência UI (`tempo={0.8}` no Lab → `80–160ms` efetivos) |
+| **Motion (Curvas)** | `--ease-out-ui` / `--ease-in-out-ui` | `cubic-bezier(0.22, 1, 0.36, 1)` / `cubic-bezier(0.65, 0, 0.35, 1)` | Idem | Entradas/overlays vs colapso estrutural/switches |
 
 ### Implementação Direta em `apps/web/src/app/globals.css`
 
@@ -231,6 +245,14 @@ bunx shadcn@latest add typeset -c apps/web
   --sim-low-fg: #7a160e;
   --diff-highlight: #fbff7a;
   --diff-highlight-fg: #212121;
+
+  /* Tokens canônicos de Motion v2.1 */
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+  --duration-slow: 320ms;
+  --ease-out-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-ui: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 .dark {
@@ -376,6 +398,12 @@ bunx shadcn@latest add typeset -c apps/web
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+  --duration-instant: var(--duration-instant);
+  --duration-fast: var(--duration-fast);
+  --duration-normal: var(--duration-normal);
+  --duration-slow: var(--duration-slow);
+  --ease-out-ui: var(--ease-out-ui);
+  --ease-in-out-ui: var(--ease-in-out-ui);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
@@ -387,11 +415,50 @@ bunx shadcn@latest add typeset -c apps/web
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+}
+
+/* PROIBIDO reset global `* { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important }`
+   (quebra transições de cor/foco e o cross-fade nativo de acessibilidade do `motion` / Animate UI).
+   Usar opt-in caso a caso (`@media (prefers-reduced-motion: no-preference)` / `motion-safe:`) para movimento espacial
+   (`translate`, `motion-safe:active:scale-[0.98]`, `@starting-style` `translate`, `scale` de barras de voz)
+   e desativar apenas View Transitions em `reduce`: */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Chegada compositor-only para turnos SSE (.typeset-chat) e RagSourceCard (zero wrappers `motion`) */
+@layer components {
+  .stream-turn-enter,
+  .rag-card-enter {
+    transition: opacity var(--duration-fast) var(--ease-out-ui);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .stream-turn-enter,
+    .rag-card-enter {
+      transition:
+        opacity var(--duration-fast) var(--ease-out-ui),
+        translate var(--duration-normal) var(--ease-out-ui);
+      translate: 0 0;
+      @starting-style {
+        opacity: 0;
+        translate: 0 4px;
+      }
+    }
+
+    /* Barras de áudio 60fps via DOM ref (`--audio-level` 0..1 em requestAnimationFrame, zero React re-render) */
+    .voice-level-bar {
+      transform-origin: center bottom;
+      scale: 1 calc(0.2 + var(--audio-level, 0) * 0.8);
+      transition: scale var(--duration-instant) linear;
+      will-change: scale;
     }
   }
 }
@@ -441,13 +508,13 @@ Todos **compõem** primitivos instalados pelo CLI (nunca reimplementam `componen
 
 ---
 
-## 4. Camada 3 — Os 3 Modos Contextuais de Densidade
+## 4. Camada 3 — Os 3 Modos Contextuais de Densidade & Orçamentos de Motion (v2.1)
 
-| Modo | Rotas | Container | Composição `shadcn/ui v4` | Tema Recomendado |
-| :--- | :--- | :--- | :--- | :--- |
-| **Densa / Laboratório** | `/dashboard/sessions`, `/dashboard/knowledge`, `/dashboard/analytics` | `max-w-7xl px-4 lg:px-6 py-6` | `Sidebar` (`16rem` / `3rem` rail, `Cmd/Ctrl + B`), `Breadcrumb`, `Table` (`36px–40px`), `Collapsible` (`CreateSessionForm`), `ToggleGroup`, `Chart`, `AlertDialog`, `Empty`, `Kbd` | Light ou Dark (seletor 3 vias) |
-| **Imersiva / Sala** | `/room/[sessionId]` | `h-[calc(100dvh-3.5rem)]`, `lg:grid-cols-[1fr_24rem]` | Moldura `--call-surface`/`--call-border` (Element Call `.cpd-theme-*`), `AgentStatePill`, `ScrollArea` + `.typeset-chat`, `RagSourceCard compact` (`not-typeset`) | Segue tema ativo da aplicação |
-| **Calma / Avaliação** | `/evaluation/[sessionId]` | `max-w-2xl px-4 py-10` | `Card` (`ring-1`), `Progress` ARIA, `Field` + `RadioGroup` (`AccessibleLikertRow`), `ErrorSummary`, zero avanço automático | Light neutro (zero viés) |
+| Modo | Rotas | Container | Composição `shadcn/ui v4` | Orçamento de Motion & Pace Budget (v2.1) | Tema Recomendado |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Densa / Laboratório** | `/dashboard/sessions`, `/dashboard/knowledge`, `/dashboard/analytics` | `max-w-7xl px-4 lg:px-6 py-6` | `Sidebar` (`16rem` / `3rem` rail, `Cmd/Ctrl + B`), `Breadcrumb`, `Table` (`36px–40px`), `Collapsible` (`CreateSessionForm`), `ToggleGroup`, `Chart`, `AlertDialog`, `Empty`, `Kbd` | `<AnimateUIProvider tempo={0.8}>`; highlights deslizantes em `ToggleGroup`/`Tabs`/`Sidebar`; feedback seco `100–160ms`; **zero stagger** em tabelas/KPIs; ações reveladas em hover sempre visíveis em `:focus-within` e `@media (hover: none)` | Light ou Dark (seletor 3 vias) |
+| **Imersiva / Sala** | `/room/[sessionId]` | `h-[calc(100dvh-3.5rem)]`, `lg:grid-cols-[1fr_24rem]` | Moldura `--call-surface`/`--call-border` (Element Call `.cpd-theme-*`), `AgentStatePill`, `ScrollArea` + `.typeset-chat`, `RagSourceCard compact` (`not-typeset`) | Estritamente compositor-only (`opacity`, `translate`, `scale`); CSS `@starting-style` para turnos `.typeset-chat` e chegada de `RagSourceCard` (**zero `motion` em SSE**); `--audio-level` 60fps atualizado via DOM `ref` + `requestAnimationFrame` (**zero re-renders React**, zero contenção WebRTC com Element Call); pulso calmo `< 2 Hz` no `AgentStatePill` | Segue tema ativo da aplicação |
+| **Calma / Avaliação** | `/evaluation/[sessionId]` | `max-w-2xl px-4 py-10` | `Card` (`ring-1`), `Progress` ARIA, `Field` + `RadioGroup` (`AccessibleLikertRow`), `ErrorSummary`, zero avanço automático | `tempo={1.0}` padrão (`Progress`, `Switch`); `AccessibleLikertRow` conservador (**sem** carrossel deslizante `Questionnaire`, **zero auto-avanço**, **zero bounce** para evitar viés SUS/TAM); `document.startViewTransition()` (`flushSync`) progressivo entre etapas com roteamento obrigatório de foco (`headingRef.current?.focus()` em `tabIndex={-1}`) | Light neutro (zero viés) |
 
 ---
 
@@ -456,13 +523,21 @@ Todos **compõem** primitivos instalados pelo CLI (nunca reimplementam `componen
 ### Fase 1 — Bootstrap `shadcn/ui v4` & Tokens
 1. Executar `bunx shadcn@latest info --json -c apps/web` para inspecionar o estado atual de `apps/web`.
 2. Inicializar/sincronizar `apps/web/components.json` com `bunx shadcn@latest init -t next -b base -p nova -c apps/web` (confirmar se o time prefere `base-nova` com `@base-ui/react` ou `radix-nova` com `radix-ui` unificado — **decisão explícita antes do passo 3**).
-3. Atualizar `src/app/layout.tsx` (`Geist` + `Geist_Mono` via `next/font/google`) e `src/app/globals.css` (contrato completo v4: `:root`, `.dark`, `:root:not(.light)`, `popover-*`, `chart-1..5`/`series-1..4`, `sidebar-*`, `--success-ink`, `--warning-ink`, `--agent-*`, `--call-*`, `--sim-*`, `--diff-highlight`, `prefers-reduced-motion`).
+3. Atualizar `src/app/layout.tsx` (`Geist` + `Geist_Mono` via `next/font/google`) e `src/app/globals.css` (contrato completo v4 + v2.1: `:root`, `.dark`, `:root:not(.light)`, `popover-*`, `chart-1..5`/`series-1..4`, `sidebar-*`, `--success-ink`, `--warning-ink`, `--agent-*`, `--call-*`, `--sim-*`, `--diff-highlight`, tokens `--duration-*` / `--ease-*`, `@starting-style` e `prefers-reduced-motion` caso a caso **sem** reset global `0.01ms !important`).
 4. Instalar `typeset` (`bunx shadcn@latest add typeset -c apps/web`) e unificar rótulos em `src/lib/labels.ts` e `src/components/analytics/conditions.ts` (`Sem RAG` / `Com RAG`).
 
-### Fase 2 — Instalação Auditada dos Primitivos via CLI
+### Fase 2 — Instalação Auditada dos Primitivos via `shadcn` CLI
 - Rodar `search` / `view` / `--dry-run` / `--diff` antes de sobrescrever os 11 primitivos existentes em `src/components/ui/`.
-- Adicionar os novos primitivos: `sidebar`, `breadcrumb`, `collapsible`, `button-group`, `toggle-group`, `input-group`, `chart`, `alert-dialog`, `field`, `radio-group`, `progress`, `scroll-area`, `separator`, `item`, `empty`, `spinner`, `kbd`, `sonner`, `tooltip`.
+- Adicionar os novos primitivos: `sidebar`, `breadcrumb`, `collapsible`, `button-group`, `toggle-group`, `input-group`, `chart`, `alert-dialog`, `dialog`, `sheet`, `popover`, `dropdown-menu`, `select`, `switch`, `field`, `radio-group`, `progress`, `scroll-area`, `separator`, `item`, `empty`, `spinner`, `kbd`, `sonner`, `tooltip`, `tabs`.
 - Atualizar `src/components/layout/site-header.tsx` com `aria-current="page"`, menu mobile (`Sidebar`/sheet `< md`) e seletor de tema 3 vias.
+
+### Fase 2b — Motion Híbrido (`@animate-ui/cli` v2.5+ Seletivo + CSS Nativo)
+1. Inspecionar diffs antes de aplicar motion:
+   `bunx --cwd apps/web @animate-ui/cli@latest animate toggle-group tabs collapsible alert-dialog dialog sheet popover dropdown-menu tooltip select switch progress --dry-run`
+2. Executar a etapa seletiva (`bunx --cwd apps/web @animate-ui/cli@latest animate ...`; **nunca** `animate all`, e reexecutar sempre após qualquer `shadcn add --overwrite`). Avaliar swap opcional de `@animate-ui/react/primitives/sidebar` no shell `/dashboard/*`.
+3. Envolver `apps/web/src/app/dashboard/layout.tsx` em `<AnimateUIProvider tempo={0.8}>` (mantendo `tempo={1.0}` fora de `/dashboard/*`) e garantir que ações em hover nas tabelas permaneçam acessíveis via `:focus-within` e `@media (hover: none)`.
+4. Configurar em `/room/[sessionId]` as classes nativas `.stream-turn-enter` / `.rag-card-enter` (`@starting-style`, zero `motion` em turnos SSE) e o hook de nível de microfone/voz atualizando `el.style.setProperty('--audio-level', ...)` via `requestAnimationFrame` sem `useState`.
+5. Configurar em `/evaluation/[sessionId]` a transição progressiva de etapas com `document.startViewTransition(() => flushSync(() => setStep(next)))` (com fallback direto quando a API não existir) seguida de `headingRef.current?.focus()` no título da etapa (`tabIndex={-1}`).
 
 ### Fase 3 — Compostos de Domínio (`src/components/domain/*`)
 - Implementar `agent-state-pill.tsx`, `rag-source-card.tsx`, `condition-badge.tsx` e `accessible-likert-row.tsx` compondo exclusivamente os primitivos da Fase 2.
@@ -483,4 +558,9 @@ Todos **compõem** primitivos instalados pelo CLI (nunca reimplementam `componen
 5. **Contraste WCAG AA** (`>=4.5:1` texto, `>=3:1` UI) em `AgentStatePill`, `RagSourceCard`, `ConditionBadge` e `Badge` (`--success-ink`, `--warning-ink`).
 6. **Daltonismo (CVD):** validar gráficos e `ConditionBadge` sob protanopia, deuteranopia e tritanopia.
 7. `/evaluation/[sessionId]` em `375px` (5 linhas empilhadas com rótulos completos) e 100% via teclado (sem avanço automático).
-8. `prefers-reduced-motion: reduce` e `.typeset-chat` sem layout shift ao receber novos tokens via SSE.
+8. **Motion Híbrido & Acessibilidade Cinética (v2.1):**
+   - Pipeline CLI auditado: zero uso de `animate all`; apenas a lista seletiva do `@animate-ui/cli` v2.5+ aplicada sobre primitivos `shadcn`.
+   - Ausência do reset global `* { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important }` em `globals.css`; movimento espacial protegido por `@media (prefers-reduced-motion: no-preference)` e `::view-transition-*` desativado em `prefers-reduced-motion: reduce`.
+   - `/dashboard/*` envolto em `<AnimateUIProvider tempo={0.8}>`, zero stagger em tabelas/KPIs e ações de linha visíveis em `:focus-within` e `@media (hover: none)`.
+   - `/room/[sessionId]`: `.typeset-chat` e `RagSourceCard` usando apenas CSS `@starting-style` (sem layout shift em SSE e zero wrappers `motion`), medidor `--audio-level` 60fps via `ref` + `requestAnimationFrame` com **zero re-renders React**, e pulso de `AgentStatePill < 2 Hz`.
+   - `/evaluation/[sessionId]`: `AccessibleLikertRow` sem carrossel `Questionnaire`/bounce/auto-avanço, e mudança de etapa via `startViewTransition` movendo o foco programaticamente (`headingRef.current?.focus()`) para o heading `tabIndex={-1}`.
