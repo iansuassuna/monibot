@@ -87,16 +87,37 @@ export function FileDropArea({ file, disabled, onFiles }: FileDropAreaProps) {
       <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-primary">
         <Upload className="size-4" aria-hidden="true" />
       </span>
-      <span key={file?.reading} className={cn('flex min-w-0 flex-col gap-0.5', file && 'arrival')}>
-        <span className="break-words font-medium text-sm">
-          {file?.name ?? 'Arraste um arquivo de texto ou código'}
-        </span>
-        <span className="text-muted-foreground text-xs">
-          {file
-            ? loadedHint(file)
-            : 'Ou clique para escolher: .txt, .md, .c, .py e outros, em UTF-8.'}
-        </span>
+      <span className="grid min-w-0 *:col-start-1 *:row-start-1">
+        {/* It holds its place under the file name: loading a file must not move the form. */}
+        <DropText
+          title="Arraste um arquivo de texto ou código"
+          hint="Ou clique para escolher: .txt, .md, .c, .py e outros, em UTF-8."
+          className={file ? 'invisible' : undefined}
+        />
+        {file && (
+          <DropText
+            key={file.reading}
+            title={file.name}
+            hint={loadedHint(file)}
+            className="arrival"
+          />
+        )}
       </span>
     </label>
+  )
+}
+
+interface DropTextProps {
+  title: string
+  hint: string
+  className: string | undefined
+}
+
+function DropText({ title, hint, className }: DropTextProps) {
+  return (
+    <span className={cn('flex min-w-0 flex-col gap-0.5', className)}>
+      <span className="break-words font-medium text-sm">{title}</span>
+      <span className="text-muted-foreground text-xs">{hint}</span>
+    </span>
   )
 }
