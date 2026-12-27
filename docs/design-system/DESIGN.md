@@ -251,6 +251,7 @@ O gesto de chegada é um só, a classe `arrival`: o conteúdo novo sobe 4 px e v
 | Comparação com e sem RAG | As duas condições chegam em um só bloco. Ao comparar de novo, o resultado anterior fica no lugar, a 50%, até o novo chegar. | 140 ms | 100 ms |
 | *Diff* | O realce aparece sobre o mesmo texto. Nada muda de linha, e a seleção de texto continua. | 140 ms | 140 ms |
 | Dica do gráfico | Surge onde o mouse está, por opacidade. Entre etapas, desliza em 140 ms. | 110 ms | imediato |
+| Lista de "Categoria" | O `Select` do sistema, com o gesto de menu da fase 1. O texto das opções alinha com o do campo. | 110 ms | 100 ms |
 | Botões de exportação | Fundo imediato ao passar o mouse e mais forte ao pressionar. | imediato | 100 ms |
 
 **Ficam parados:** barras, eixos e números, também quando a estatística muda ou os dados se atualizam; os cartões de fonte, que chegam com o bloco, porque um movimento próprio daria mais destaque à condição com RAG; e a espera pela indexação, sem barra de progresso, porque a API não informa o progresso.
@@ -274,6 +275,7 @@ O gesto de chegada é um só, a classe `arrival`: o conteúdo novo sobe 4 px e v
 | Resultado anterior esmaecido enquanto o novo é gerado | Página que encolhe e volta a crescer |
 | Painel lateral opaco, que desliza inteiro | Painel translúcido, com o texto dele sobre o da página |
 | Menu que cresce a partir do botão | Menu que cresce do centro e ainda desliza |
+| `Select` do sistema, com a opção atual em Indigo Wash | `<select>` nativo, cuja lista o navegador desenha |
 | Página que troca sem transição | Página inteira, cartões ou linhas que entram em sequência |
 
 

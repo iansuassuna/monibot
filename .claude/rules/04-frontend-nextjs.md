@@ -121,6 +121,7 @@ export function useSessions() {
 - When the sources disagree: research invariants (`CLAUDE.md`) and the validated questionnaire items first, then the exceptions listed in the design system's `README.md`, then `DESIGN.md`, then the Stitch screens. The screens are mockups: never copy their data, thresholds, questions or claims about the study.
 - If a change must depart from `DESIGN.md`, say so in the pull request. A lasting exception goes in that `README.md`.
 - `src/components/ui/` comes from the shadcn CLI (`bunx shadcn@latest add <component> -c apps/web`; check with `--diff` before overwriting). The style is the one in `apps/web/components.json` (`radix-nova`), not the `base-nova` that `DESIGN.md` names. Domain components compose these primitives.
+- Never use a native `<select>`: the browser draws its list outside the design system. Use `Select` with `position="popper"`.
 - **Motion**: follow the motion section of `docs/design-system/DESIGN.md`. The Stitch screens define every resting state; motion only travels between them. Never bring back the layer reverted in PR #100.
   - Shared timings and the primitives' motion live in `src/app/motion.css`, keyed by `data-slot`, so the shadcn files stay as generated. Use its `--motion-*` and `--ease-out-ui` tokens.
   - CSS first (`transition` + `@starting-style`); the Web Animations API only when a distance must be measured, as in the analytics highlight. Animate UI and Motion are references, not dependencies.
