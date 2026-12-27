@@ -7,11 +7,12 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import type { z } from 'zod'
+import { CollapsibleReveal } from '@/components/domain/collapsible-reveal'
 import { ConditionBadge } from '@/components/domain/condition-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
 import { Label } from '@/components/ui/label'
@@ -78,7 +79,7 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
   )
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-4">
+    <Collapsible open={open} onOpenChange={setOpen}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">{children}</div>
         <CollapsibleTrigger asChild>
@@ -90,7 +91,7 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
         </CollapsibleTrigger>
       </div>
 
-      <CollapsibleContent>
+      <CollapsibleReveal className="pt-4">
         <Card>
           <CardContent>
             <form ref={formRef} className="flex flex-col gap-3" onSubmit={submit}>
@@ -163,13 +164,13 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
                     aria-label="Recolher formulário"
                     onClick={close}
                   >
-                    <ChevronUp aria-hidden="true" />
+                    <ChevronUp aria-hidden="true" className="collapsible-reveal-chevron" />
                   </Button>
                 </div>
               </div>
 
               {errors.title && (
-                <p id="title-error" className="text-destructive text-xs">
+                <p id="title-error" role="alert" className="text-destructive text-xs">
                   Informe um título.
                 </p>
               )}
@@ -183,7 +184,7 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
             </form>
           </CardContent>
         </Card>
-      </CollapsibleContent>
+      </CollapsibleReveal>
     </Collapsible>
   )
 }
