@@ -1,7 +1,7 @@
 'use client'
 
 import { AlertCircle, Check, Mic, MicOff, MonitorOff, RefreshCw, ShieldCheck } from 'lucide-react'
-import { useId } from 'react'
+import { type CSSProperties, useId } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -37,10 +37,19 @@ export interface CallLobbyProps {
   onJoin: (selection: CallLobbyJoinSelection) => void
 }
 
-const METER_BAR_COUNT = 22
+const METER_BAR_IDLE_HEIGHT = 12
 const METER_BAR_HEIGHTS = [
   16, 16, 18, 18, 20, 20, 20, 18, 18, 16, 16, 16, 16, 16, 16, 18, 18, 20, 20, 18, 16, 16,
 ] as const
+/** `.voice-level-bar` lights a bar once `--audio-level` reaches the bar's threshold. */
+const METER_BARS = METER_BAR_HEIGHTS.map((height, index) => ({
+  x: index * 19,
+  height,
+  style: {
+    '--voice-bar-threshold': (index + 0.5) / METER_BAR_HEIGHTS.length,
+    '--voice-bar-idle-scale': METER_BAR_IDLE_HEIGHT / height,
+  } as CSSProperties,
+}))
 
 /**
  * Controlled pre-call lobby screen (Stitch Screen 5) that prepares microphone selection and
@@ -62,10 +71,6 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
     mic.stopPreview()
     onJoin(selection)
   }
-
-  const activeBars = mic.isPreviewActive
-    ? Math.min(METER_BAR_COUNT, Math.max(0, Math.round((mic.levelPercent / 100) * METER_BAR_COUNT)))
-    : 0
 
   const deviceOptions =
     mic.devices.length > 0
@@ -217,12 +222,14 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
               )}
             </div>
 
+            {/* The preview loop writes the level here: these values must stay constant in React. */}
             <div
+              ref={mic.meterRef}
               data-slot="progress"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={mic.isPreviewActive ? mic.levelPercent : 0}
+              aria-valuenow={0}
               aria-label="Nível de entrada do microfone"
               className="flex flex-col gap-1.5 pt-0.5"
             >
@@ -230,8 +237,11 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
                 <span className="font-medium text-muted-foreground text-xs">
                   Nível de entrada detectado
                 </span>
-                <span className="font-medium font-mono text-foreground text-xs tabular-nums">
-                  {mic.isPreviewActive ? `${mic.levelDb} dB` : `${MIN_DBFS} dB`}
+                <span
+                  ref={mic.levelTextRef}
+                  className="font-medium font-mono text-foreground text-xs tabular-nums"
+                >
+                  {`${MIN_DBFS} dB`}
                 </span>
               </div>
 
@@ -242,24 +252,30 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
                     <stop offset="100%" stopColor="var(--success)" />
                   </linearGradient>
                 </defs>
-                {METER_BAR_HEIGHTS.map((activeHeight, index) => {
-                  const isLit = index < activeBars
-                  const height = isLit ? activeHeight : 12
-                  const y = (24 - height) / 2
-                  const x = index * 19
-                  return (
+                {METER_BARS.map(({ x, height, style }) => (
+                  <g key={x}>
                     <rect
-                      // Fixed 22-slot meter coordinates never reorder.
-                      key={x}
                       x={x}
-                      y={y}
+                      y={(24 - METER_BAR_IDLE_HEIGHT) / 2}
+                      width={12}
+                      height={METER_BAR_IDLE_HEIGHT}
+                      rx={3}
+                      fill="var(--input)"
+                    />
+                    <rect
+                      x={x}
+                      y={(24 - height) / 2}
                       width={12}
                       height={height}
                       rx={3}
-                      fill={isLit ? `url(#${gradientId})` : 'var(--input)'}
+                      fill={`url(#${gradientId})`}
+                      // Unlit until the stylesheet says otherwise.
+                      opacity={0}
+                      className="voice-level-bar"
+                      style={style}
                     />
-                  )
-                })}
+                  </g>
+                ))}
               </svg>
 
               <p className="text-muted-foreground text-xs leading-4">

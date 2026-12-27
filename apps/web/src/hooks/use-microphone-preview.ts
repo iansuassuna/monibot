@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 export type MicrophonePreviewStatus =
   | 'idle'
@@ -21,6 +21,18 @@ export interface AudioInputDevice {
 export interface AudioLevelReading {
   levelDb: number
   levelPercent: number
+}
+
+export interface AudioLevelSink {
+  /** Drives the bars: `0..1`, called on every sampled frame. */
+  setLevel: (level: number) => void
+  /** Drives the text and the accessible value: called a few times a second. */
+  setReading: (reading: AudioLevelReading) => void
+}
+
+export interface AudioLevelMeter {
+  write: (samples: Float32Array, timestampMs: number) => void
+  reset: () => void
 }
 
 export interface StoppableTrackLike {
@@ -55,8 +67,9 @@ export interface UseMicrophonePreviewResult {
   devices: readonly AudioInputDevice[]
   selectedDeviceId: string
   preferredAudioDeviceLabel: string | null
-  levelDb: number
-  levelPercent: number
+  /** Element with the `progressbar` role: receives `--audio-level` and `aria-valuenow`. */
+  meterRef: RefObject<HTMLDivElement | null>
+  levelTextRef: RefObject<HTMLSpanElement | null>
   isPreviewActive: boolean
   startPreview: (deviceIdOverride?: string) => Promise<void>
   selectDevice: (deviceId: string) => Promise<void>
@@ -64,6 +77,9 @@ export interface UseMicrophonePreviewResult {
 }
 
 export const MIN_DBFS = -60
+
+const IDLE_READING: AudioLevelReading = { levelDb: MIN_DBFS, levelPercent: 0 }
+const READING_INTERVAL_MS = 250
 
 /**
  * Classifies a browser media error (`DOMException` or generic error) into a discrete
@@ -130,7 +146,7 @@ export function describeMicrophoneStatus(
  */
 export function rmsToAudioLevel(rms: number): AudioLevelReading {
   if (Number.isNaN(rms) || rms <= 0) {
-    return { levelDb: MIN_DBFS, levelPercent: 0 }
+    return IDLE_READING
   }
   if (!Number.isFinite(rms) || rms >= 1) {
     return { levelDb: 0, levelPercent: 100 }
@@ -138,7 +154,7 @@ export function rmsToAudioLevel(rms: number): AudioLevelReading {
 
   const rawDb = 20 * Math.log10(rms)
   if (!Number.isFinite(rawDb) || rawDb <= MIN_DBFS) {
-    return { levelDb: MIN_DBFS, levelPercent: 0 }
+    return IDLE_READING
   }
 
   const clampedDb = Math.min(0, Math.max(MIN_DBFS, rawDb))
@@ -153,7 +169,7 @@ export function rmsToAudioLevel(rms: number): AudioLevelReading {
 /** Computes RMS amplitude and normalized dBFS/percent level from time-domain PCM samples. */
 export function computeAudioLevelFromSamples(samples: Float32Array): AudioLevelReading {
   if (samples.length === 0) {
-    return { levelDb: MIN_DBFS, levelPercent: 0 }
+    return IDLE_READING
   }
 
   let sumSquares = 0
@@ -163,6 +179,36 @@ export function computeAudioLevelFromSamples(samples: Float32Array): AudioLevelR
   }
 
   return rmsToAudioLevel(Math.sqrt(sumSquares / samples.length))
+}
+
+/**
+ * Writes the microphone level straight to a sink instead of React state, so the lobby does not
+ * re-render while the student speaks. Each text reading is the loudest since the previous one, or a
+ * short sound would light the bars and never reach the text. `reset` returns the sink to idle and
+ * lets the next reading through at once.
+ */
+export function createAudioLevelMeter(sink: AudioLevelSink): AudioLevelMeter {
+  let lastReadingMs: number | null = null
+  let loudest = IDLE_READING
+
+  return {
+    write: (samples, timestampMs) => {
+      const reading = computeAudioLevelFromSamples(samples)
+      sink.setLevel(reading.levelPercent / 100)
+      if (reading.levelPercent > loudest.levelPercent) loudest = reading
+      if (lastReadingMs === null || timestampMs - lastReadingMs >= READING_INTERVAL_MS) {
+        lastReadingMs = timestampMs
+        sink.setReading(loudest)
+        loudest = IDLE_READING
+      }
+    },
+    reset: () => {
+      lastReadingMs = null
+      loudest = IDLE_READING
+      sink.setLevel(0)
+      sink.setReading(IDLE_READING)
+    },
+  }
 }
 
 /** Filters `MediaDeviceInfo`-compatible items down to `audioinput` entries with safe labels. */
@@ -300,7 +346,7 @@ function createBrowserAudioContext(): AudioContext | null {
 
 /**
  * Browser microphone preparation hook for the pre-call lobby: enumerates `audioinput`
- * devices, captures on-demand live input levels (`dBFS` and `0..100%`), and provides an
+ * devices, writes on-demand live input levels to `meterRef` and `levelTextRef`, and provides an
  * idempotent `stopPreview()` release before transitioning into Element Call.
  */
 export function useMicrophonePreview(): UseMicrophonePreviewResult {
@@ -308,8 +354,6 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [devices, setDevices] = useState<readonly AudioInputDevice[]>([])
   const [selectedDeviceId, setSelectedDeviceId] = useState('default')
-  const [levelDb, setLevelDb] = useState(MIN_DBFS)
-  const [levelPercent, setLevelPercent] = useState(0)
   const [isPreviewActive, setIsPreviewActive] = useState(false)
 
   const controllerRef = useRef<PreviewStreamController | null>(null)
@@ -318,13 +362,31 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
   }
   const requestGenerationRef = useRef(0)
 
+  const meterRef = useRef<HTMLDivElement | null>(null)
+  const levelTextRef = useRef<HTMLSpanElement | null>(null)
+  const levelMeterRef = useRef<AudioLevelMeter | null>(null)
+  if (levelMeterRef.current === null) {
+    levelMeterRef.current = createAudioLevelMeter({
+      setLevel: (level) => {
+        meterRef.current?.style.setProperty('--audio-level', String(level))
+      },
+      setReading: ({ levelDb, levelPercent }) => {
+        meterRef.current?.setAttribute('aria-valuenow', String(levelPercent))
+        if (levelTextRef.current) levelTextRef.current.textContent = `${levelDb} dB`
+      },
+    })
+  }
+
+  const releasePreview = useCallback(() => {
+    controllerRef.current?.stop()
+    levelMeterRef.current?.reset()
+    setIsPreviewActive(false)
+  }, [])
+
   const stopPreview = useCallback(() => {
     requestGenerationRef.current += 1
-    controllerRef.current?.stop()
-    setIsPreviewActive(false)
-    setLevelDb(MIN_DBFS)
-    setLevelPercent(0)
-  }, [])
+    releasePreview()
+  }, [releasePreview])
 
   const refreshDevices = useCallback(async (): Promise<AudioInputDevice[]> => {
     if (
@@ -368,8 +430,7 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
       const generation = requestGenerationRef.current + 1
       requestGenerationRef.current = generation
 
-      controllerRef.current?.stop()
-      setIsPreviewActive(false)
+      releasePreview()
       setStatus('requesting')
       setErrorMessage(null)
 
@@ -435,7 +496,6 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
         })
 
         const sampleBuffer = new Float32Array(analyser.fftSize)
-        let lastUiCommitMs = 0
 
         const sampleLoop = (timestampMs: number) => {
           if (requestGenerationRef.current !== generation || !controller.isActive()) {
@@ -443,12 +503,7 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
           }
 
           analyser.getFloatTimeDomainData(sampleBuffer)
-          if (timestampMs - lastUiCommitMs >= 55) {
-            lastUiCommitMs = timestampMs
-            const reading = computeAudioLevelFromSamples(sampleBuffer)
-            setLevelDb(reading.levelDb)
-            setLevelPercent(reading.levelPercent)
-          }
+          levelMeterRef.current?.write(sampleBuffer, timestampMs)
 
           const nextFrame = window.requestAnimationFrame(sampleLoop)
           controller.setFrameId(nextFrame)
@@ -486,17 +541,14 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
         if (requestGenerationRef.current !== generation) {
           return
         }
-        controllerRef.current?.stop()
-        setIsPreviewActive(false)
-        setLevelDb(MIN_DBFS)
-        setLevelPercent(0)
+        releasePreview()
         const classified = classifyMicrophoneError(error)
         setStatus(classified.status)
         setErrorMessage(classified.message)
         void refreshDevices()
       }
     },
-    [refreshDevices, selectedDeviceId, stopPreview]
+    [refreshDevices, releasePreview, selectedDeviceId, stopPreview]
   )
 
   const selectDevice = useCallback(
@@ -550,8 +602,8 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
     devices,
     selectedDeviceId,
     preferredAudioDeviceLabel,
-    levelDb,
-    levelPercent,
+    meterRef,
+    levelTextRef,
     isPreviewActive,
     startPreview,
     selectDevice,
