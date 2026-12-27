@@ -156,9 +156,9 @@ export function SessionActions({ session, ending, onEnd }: SessionActionsProps) 
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={() => {
-                // While the dialog fades out, its button still answers the keyboard.
-                if (confirming) onEnd()
+              onClick={(event) => {
+                // While the dialog fades out, its button still answers the keyboard, with old props.
+                if (event.currentTarget.closest('[data-state=open]')) onEnd()
               }}
             >
               Encerrar sessão

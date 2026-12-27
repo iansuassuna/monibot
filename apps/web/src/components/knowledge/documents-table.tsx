@@ -136,10 +136,9 @@ export function DocumentsTable() {
                           <AlertDialogCancel>Cancelar</AlertDialogCancel>
                           <AlertDialogAction
                             variant="destructive"
-                            onClick={() => {
-                              // While the dialog fades out, its button still answers the keyboard.
-                              const { variables, isError } = deleteDocument
-                              if (variables !== document.id || isError) {
+                            onClick={(event) => {
+                              // While the dialog fades out, its button still answers the keyboard, with old props.
+                              if (event.currentTarget.closest('[data-state=open]')) {
                                 deleteDocument.mutate(document.id)
                               }
                             }}
