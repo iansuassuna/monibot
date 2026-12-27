@@ -1,9 +1,9 @@
 # Design system do MoniBot
 
-Material de projeto da etapa 7, feito no Stitch em 2026-12-25, copiado para cá em 2026-12-26 e atualizado para **v2.1 (Motion Híbrido: `@animate-ui/cli` seletivo + CSS nativo)** em 2026-12-26.
+O PR #100 reverteu a implementação de movimento da versão 2.1. O piloto de 27/12/2026 cobre apenas o seletor de estatística e o painel de transcrição. O plano anterior fica como referência histórica.
 
-- `DESIGN.md`: cores, tipografia, componentes, estados e contrato de motion (v2.1).
-- `PLAN-DESIGN-SYSTEM-MONIBOT.md`: plano usado para construir o design system e a camada de motion (v2.1).
+- `DESIGN.md` reúne cores, tipografia, componentes e critérios do piloto.
+- `PLAN-DESIGN-SYSTEM-MONIBOT.md` registra a proposta original da versão 2.1.
 - `MONIBOT-AUDIT.md`: auditoria do frontend **antes** da etapa 7.
 - `refs/`: resumo de cada design system de referência.
 - `screens/`: imagens das sete telas do Stitch. São maquetes, com dados inventados. O HTML não foi copiado porque não passa no Biome; ele pode ser exportado do [projeto no Stitch](https://stitch.google.com/projects/17166642287336710912), com a conta que tem acesso.

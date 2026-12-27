@@ -86,6 +86,7 @@ export function GroupedBarChart({
         />
         {series.map((condition) => (
           <Bar
+            isAnimationActive={false}
             key={condition.key}
             dataKey={condition.key}
             name={condition.label}

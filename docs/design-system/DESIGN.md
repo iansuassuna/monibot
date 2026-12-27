@@ -1,13 +1,13 @@
 ---
-name: "MoniBot Design System (v2.1 — shadcn/ui v4 + Hybrid Motion)"
-description: "Unified v2.1 design system for MoniBot built on shadcn/ui v4 (shadcn@4.24.1) with hybrid motion (selective @animate-ui/cli v2.5+ + native CSS @starting-style, 60fps ref audio meters, and View Transitions), cool OKLCH indigo tokens, CVD-validated 2×2 chart-1..4/series-1..4 palette, sidebar-* & popover-* contract, shadcn/typeset, Element Compound call shell, calm voice-agent states, and GOV.UK/Typeform accessible Likert forms."
+name: "MoniBot Design System · shadcn/ui v4"
+description: "Interface de monitoria por voz e painel de pesquisa. Piloto de movimento no seletor de estatística e na transcrição."
 ---
 
-# Design System: MoniBot (v2.1 · `shadcn/ui v4` + Hybrid Motion)
+# Design System · MoniBot
 
 ## 1. Visual Theme & Atmosphere
 
-MoniBot is an intelligent voice tutoring platform and experimental research workbench for *Fundamentos de Programação* (pt-BR). Version **2.1** anchors Layer 1 (tokens) and Layer 2 (UI primitives) firmly on **`shadcn/ui v4` (`shadcn@4.24.1`, React 19, Tailwind CSS v4 `@theme inline`)** enhanced by a **Hybrid Motion architecture** (**selective `@animate-ui/cli` v2.5+** for interactive chrome/overlays + **native CSS `@starting-style`, `requestAnimationFrame` DOM refs, and View Transitions** for real-time streaming/WebRTC/evaluation), while layering domain UX patterns from Geist × Linear, Element Compound, Langfuse/NotebookLM/ElevenLabs, and GOV.UK/Typeform across **three contextual density modes**:
+O MoniBot combina monitoria por voz em Fundamentos de Programação e um painel de pesquisa. A interface usa shadcn/ui v4, Radix Nova, React 19 e Tailwind CSS v4.
 
 - **Cool Technical Precision (Laboratory & Analytics):** Built on `shadcn/ui v4` semantic anatomy customized with MoniBot's cool blue-slate OKLCH neutrals (hue `250–260`), crisp `1px` structural hairlines (`ring-1` / `border`), flat shadow-free surfaces, and **`Geist` + `Geist Mono`**. Saturated color is reserved strictly for MoniBot's indigo brand action (`#325ac2` L / `#6a94f4` D), live voice states, and the four CVD-validated experimental cell swatches (`RAG × Avatar`).
 - **Low-Glare Telepresence (Tutoring Room):** An immersive `100dvh` workspace whose embedded Element Call shell aligns natively to `.cpd-theme-dark` (`#101317`) and `.cpd-theme-light` (`#ffffff`), paired with calm voice-agent state indicators, `.typeset-chat` streaming transcript ergonomics, and compact inline RAG source cards.
@@ -197,16 +197,20 @@ typography:
 
 ## 4. Component Stylings (`shadcn/ui v4` CLI-First & Domain Composites)
 
-> **Mandatory 2-Step CLI Pipeline (`shadcn` CLI + Selective `@animate-ui/cli` v2.5+):**
-> 1. **Install/update primitives exclusively via official `shadcn` CLI:** Never hand-author or copy primitives into `apps/web/src/components/ui/`. Run `bunx shadcn@latest add <component> -c apps/web` (using the style in `apps/web/components.json` — `radix-nova` in the app, React 19 zero-`forwardRef`, semantic `data-slot`). Audit first with `info --json -c apps/web`, `search @shadcn -q`, `view`, `docs`, `--dry-run`, and `--diff`.
-> 2. **Apply selective motion via `@animate-ui/cli` (NEVER `animate all`):** Enhance only interactive controls and overlays using `@animate-ui/react` + `motion` (supports both `radix-ui` and `@base-ui/react` automatically via `apps/web/components.json`):
->    `bunx --cwd apps/web @animate-ui/cli@latest animate toggle-group tabs collapsible alert-dialog dialog sheet popover dropdown-menu tooltip select switch progress`
->    Always inspect with `--dry-run` first and **re-run after any `shadcn add --overwrite`**. Optionally swap the laboratory shell provider to `@animate-ui/react/primitives/sidebar` for gliding active highlights and single-curve rail collapse.
+### Movimento em avaliação · 27/12/2026
 
-### Motion Tokens & Reduced-Motion Contract (`:root` & `@theme inline`)
-- **Duration Tokens**: `--duration-instant: 100ms`, `--duration-fast: 150ms`, `--duration-normal: 220ms`, `--duration-slow: 320ms`.
-- **Easing Curves**: `--ease-out-ui: cubic-bezier(0.22, 1, 0.36, 1)` (entrances, popovers, sliding pills), `--ease-in-out-ui: cubic-bezier(0.65, 0, 0.35, 1)` (layout/rail collapse, switches).
-- **Case-by-Case `prefers-reduced-motion`**: Never apply a global `* { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }` reset (which breaks color/focus transitions and `motion`'s native reduced-motion cross-fade). Gate spatial movement (`translate`, `active:scale-[0.98]`, `@starting-style` `translate`, voice bar `scale`) behind `@media (prefers-reduced-motion: no-preference)` and disable View Transitions (`::view-transition-group(*)`, `::view-transition-old(*)`, `::view-transition-new(*) { animation: none !important; }`) inside `@media (prefers-reduced-motion: reduce)`.
+O PR #100 reverteu a camada de movimento da versão 2.1. Este piloto usa recursos nativos do navegador em dois componentes. Animate UI e Motion continuam como referências opcionais. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
+
+| Superfície | Gesto | Limite |
+| --- | --- | --- |
+| Estatística de latência | O fundo acompanha a opção selecionada em 180 ms, com `cubic-bezier(.22,1,.36,1)`. | Rótulos fixos. Dados imediatos. Uma nova seleção parte da posição atual. |
+| Transcrição | Cada fala nova sobe 4 px e passa de 65% a 100% de opacidade em 140 ms, junto com a identificação de quem falou. | Mostrar o texto completo. Reabrir o painel preserva o histórico sem repetir a entrada. |
+| Fontes na chamada | Entrada por opacidade em 120 ms. | Atualizar a pontuação do mesmo trecho mantém o cartão. |
+
+A transcrição acompanha as falas enquanto a distância até o fim for de até 48 px. Acima disso, preservar a leitura e oferecer “Ir para a última mensagem”. Rolar apenas a área da conversa. Manter o foco e o anúncio das falas acessíveis.
+
+Com `prefers-reduced-motion: reduce`, aplicar os estados finais imediatamente. A alternativa de dissolução de 100 ms existe apenas na prévia. Antes de estender o padrão a outras telas, comparar as duas opções nos temas claro e escuro, com mouse, toque e teclado.
+
 
 ### Radius Scale (`--radius: 0.625rem` / `10px` base, `base-nova` derived)
 - `rounded-sm` (`6px`): `Kbd`, compact badges, checkboxes
@@ -239,22 +243,18 @@ rounded:
 
 ## 5. Layout Principles
 
-All layouts share a `4px / 8px` spacing baseline across **three contextual density modes**, each with an explicit **motion & pace budget**:
+O espaçamento segue uma grade de 4 e 8 px nas três densidades de uso.
 
-1. **Densa / Laboratório (`max-w-7xl px-4 lg:px-6 py-6`)** — `/dashboard/sessions`, `/dashboard/knowledge`, `/dashboard/analytics`: `Sidebar` + `Breadcrumb` shell (`16rem` rail, collapsible to `3rem`), compact `36px–40px` `Table` rows, flush `1px`-bordered KPI cards (`sm:grid-cols-2 xl:grid-cols-4`), `Collapsible` session form, and side-by-side `Sem RAG` vs `Com RAG` Playground (`lg:grid-cols-2`). **Motion budget:** wrap `/dashboard/*` in `<AnimateUIProvider tempo={0.8}>` for crisp `100–160ms` feedback and gliding `ToggleGroup`/`Tabs`/`Sidebar` active highlights; enforce **zero load stagger** on tables and KPI grids; ensure any hover-revealed row actions remain visible on `:focus-within` and `@media (hover: none)`.
-2. **Imersiva / Sala (`h-dvh`)** — `/room/[sessionId]`: one `56px` call header (no site header during the call), then an edge-to-edge grid (side by side in the `room-wide` variant, stacked otherwise; panel up to `24rem`) splitting the seamless Element Call iframe (`--call-surface`, `--call-border`, container-query responsive at `750/500/370/320px`) from the collapsible `SidePanel` (`ScrollArea` + `.typeset-chat` transcript + compact `RagSourceCard` items). **Motion budget:** strictly compositor-only (`opacity`, `translate`, `scale`); use native CSS `@starting-style` for streaming `.typeset-chat` turns and `RagSourceCard` arrivals (**zero `motion` wrappers** on SSE turns); drive 60fps mic/voice bars via a DOM `ref` updating `--audio-level` inside `requestAnimationFrame` (**zero React re-renders**, zero WebRTC contention with Element Call); keep `AgentStatePill` pulse calm at `< 2 Hz`.
-3. **Calma / Avaliação (`max-w-2xl px-4 py-10`)** — `/evaluation/[sessionId]`: Single-column `672px` reading lane with semantic `Progress`, chunked SUS/TAM/Avatar/Comments `Field` steps, top Error Summary with anchor links, and explicit `Voltar` / `Continuar` / `Enviar avaliação` actions. **Motion budget:** default `tempo={1.0}` (`Progress`, `Switch`); keep `AccessibleLikertRow` conservative (skip Animate UI's sliding `Questionnaire` carousel, **zero auto-advance**, **zero spring bounce** to prevent SUS/TAM response bias); use progressive-enhanced `document.startViewTransition()` (`flushSync`) for step changes paired with mandatory programmatic focus routing (`headingRef.current?.focus()` on the step heading with `tabIndex={-1}`).
+1. **Densa / Laboratório (`max-w-7xl px-4 lg:px-6 py-6`)** — `/dashboard/sessions`, `/dashboard/knowledge`, `/dashboard/analytics`: `Sidebar` + `Breadcrumb` shell (`16rem` rail, collapsible to `3rem`), compact `36px–40px` `Table` rows, flush `1px`-bordered KPI cards (`sm:grid-cols-2 xl:grid-cols-4`), `Collapsible` session form, and side-by-side `Sem RAG` vs `Com RAG` Playground (`lg:grid-cols-2`). Manter tabelas e indicadores estáveis durante a atualização.
+2. **Imersiva / Sala (`h-dvh`)** — `/room/[sessionId]`: one `56px` call header (no site header during the call), then an edge-to-edge grid (side by side in the `room-wide` variant, stacked otherwise; panel up to `24rem`) splitting the seamless Element Call iframe (`--call-surface`, `--call-border`, container-query responsive at `750/500/370/320px`) from the collapsible `SidePanel` (`ScrollArea` + `.typeset-chat` transcript + compact `RagSourceCard` items). Preservar a conexão do iframe e a rolagem independente das fontes.
+3. **Calma / Avaliação (`max-w-2xl px-4 py-10`)** — `/evaluation/[sessionId]`: Single-column `672px` reading lane with semantic `Progress`, chunked SUS/TAM/Avatar/Comments `Field` steps, top Error Summary with anchor links, and explicit `Voltar` / `Continuar` / `Enviar avaliação` actions. Manter a navegação explícita e a resposta visual neutra em toda a escala.
 
 ```yaml
 motion:
-  duration-instant: "100ms"
-  duration-fast: "150ms"
-  duration-normal: "220ms"
-  duration-slow: "320ms"
+  statistic-selection: "180ms"
+  transcript-entry: "140ms"
+  source-entry: "120ms"
   ease-out-ui: "cubic-bezier(0.22, 1, 0.36, 1)"
-  ease-in-out-ui: "cubic-bezier(0.65, 0, 0.35, 1)"
-  tempo-lab: 0.8
-  tempo-default: 1.0
 spacing:
   base: "4px"
   xs: "4px"
@@ -273,7 +273,7 @@ spacing:
 
 ## 6. Design System Notes for Stitch Generation
 
-- **Atmosphere keywords**: `shadcn-v4-base-nova`, `hybrid-motion-v21`, `animate-ui-selective`, `cool-oklch-indigo`, `ring-1-hairline`, `tabular-telemetry`, `cvd-safe-chart-1-4`, `typeset-chat-doc`, `seamless-call-shell`, `calm-voice-states`, `zero-bias-accessible-forms`.
+- **Atmosphere keywords**: `shadcn-v4-base-nova`, `motion-pilot`, `cool-oklch-indigo`, `ring-1-hairline`, `tabular-telemetry`, `cvd-safe-chart-1-4`, `typeset-chat-doc`, `seamless-call-shell`, `calm-voice-states`, `zero-bias-accessible-forms`.
 - **Canonical colors**: Canvas `#fbfcfd` (L) / `#0c1016` (D), Card/Popover `#ffffff` (L) / `#14181f` (D), Border `#dde2e6` (L) / `#292e36` (D), Sidebar `#f5f7fa` (L) / `#11151c` (D), MoniBot Indigo `#325ac2` (L) / `#6a94f4` (D), `chart-1..4` `#2a78d6` / `#eb6834` / `#1baf7a` / `#eda100` (L), Element Call Dark `#101317` / `#1d1f24` / `#3c3f44`, High-Contrast Focus `#ffdd00` + `#0b0c0c`.
 - **Component prompts (pt-BR UI)**:
   1. **Painel Científico (`/dashboard/analytics`, Densa)**: *"Desktop research analytics screen in shadcn/ui v4 base-nova (pt-BR) on `#fbfcfd` (L) or `#0c1016` (D) with `max-w-7xl`, collapsible `Sidebar` (`Sessões`, `Base de conhecimento`, `Métricas`), `Breadcrumb`, `Geist` + `Geist Mono` `tabular-nums`, `ToggleGroup` (`Média | Mediana (p50) | p95`), 4 KPI cards with `8px` CVD swatch dots (`chart-1..4`), Recharts `ChartContainer` grouped bar charts (`STT`, `RAG`, `LLM (TTFT)`, `LLM (total)`, `TTS`, `Total E2E`, `SUS`, `TAM`), and a compact `36px`-row summary table."*
