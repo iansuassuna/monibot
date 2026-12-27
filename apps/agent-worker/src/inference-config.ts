@@ -4,11 +4,11 @@ import {
   buildTutorContextMessage,
   buildTutorSystemPrompt,
   type HostedLlm,
-  hostedLlmFor,
-  RETRIEVAL_DEFAULT_MIN_SCORE,
-  RETRIEVAL_DEFAULT_TOP_K,
-  TUTOR_TEMPERATURE,
+  type PipelineConfig,
+  pipelineMismatches,
+  type TutoringSession,
   type WorkerInferenceConfig,
+  workerPipelineConfig,
 } from '@monibot/types'
 import type { WorkerEnv } from './env'
 
@@ -38,19 +38,34 @@ export function describeInference(
   llmModel: string,
   { env, hosted }: InferenceSources
 ): WorkerInferenceConfig {
-  const target = hostedLlmFor(llmModel, hosted)
+  const config = workerPipelineConfig(llmModel, { speech: env, hosted })
   return {
     codeVersion: env.APP_COMMIT ?? null,
     agentsVersion,
     promptVersion: promptVersion(),
-    llmProvider: target ? new URL(target.baseUrl).host : 'ollama',
-    temperature: TUTOR_TEMPERATURE,
-    reasoningEffort: target?.reasoningEffort ?? null,
+    llmProvider: config.llmProvider,
+    temperature: config.temperature,
+    reasoningEffort: config.reasoningEffort,
     preemptiveGeneration: PREEMPTIVE_GENERATION,
-    sttModel: env.WHISPER_MODEL,
-    sttLanguage: env.STT_LANGUAGE,
-    ttsModel: env.TTS_MODEL,
-    retrievalTopK: RETRIEVAL_DEFAULT_TOP_K,
-    retrievalMinScore: RETRIEVAL_DEFAULT_MIN_SCORE,
+    sttModel: config.sttModel,
+    sttLanguage: config.sttLanguage,
+    ttsModel: config.ttsModel,
+    retrievalTopK: config.retrievalTopK,
+    retrievalMinScore: config.retrievalMinScore,
   }
+}
+
+/**
+ * What this worker would run differently from the pipeline the session was created with. The
+ * embedding model is not here: the API, which retrieves, checks it when it hands the session over.
+ */
+export function unsupportedPipelineFields(
+  { llmModel, pipeline }: Pick<TutoringSession, 'llmModel' | 'pipeline'>,
+  { env, hosted }: InferenceSources
+): (keyof PipelineConfig)[] {
+  if (!pipeline) return []
+  return pipelineMismatches(
+    pipeline.config,
+    workerPipelineConfig(llmModel, { speech: env, hosted })
+  )
 }
