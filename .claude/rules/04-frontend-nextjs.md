@@ -121,8 +121,11 @@ export function useSessions() {
 - When the sources disagree: research invariants (`CLAUDE.md`) and the validated questionnaire items first, then the exceptions listed in the design system's `README.md`, then `DESIGN.md`, then the Stitch screens. The screens are mockups: never copy their data, thresholds, questions or claims about the study.
 - If a change must depart from `DESIGN.md`, say so in the pull request. A lasting exception goes in that `README.md`.
 - `src/components/ui/` comes from the shadcn CLI (`bunx shadcn@latest add <component> -c apps/web`; check with `--diff` before overwriting). The style is the one in `apps/web/components.json` (`radix-nova`), not the `base-nova` that `DESIGN.md` names. Domain components compose these primitives.
-- **Motion pilot after PR #100**: follow the component-specific guidance in `docs/design-system/DESIGN.md`. The analytics highlight uses the Web Animations API. Transcript and source arrivals use CSS `@starting-style`. Animate UI is an optional reference. The former automatic second CLI step is retired.
-- Respect `prefers-reduced-motion` per interaction. Keep keyboard focus, data updates and screen-reader announcements immediate.
+- **Motion**: follow the motion section of `docs/design-system/DESIGN.md`. The Stitch screens define every resting state; motion only travels between them. Never bring back the layer reverted in PR #100.
+  - Shared timings and the primitives' motion live in `src/app/motion.css`, keyed by `data-slot`, so the shadcn files stay as generated. Use its `--motion-*` and `--ease-out-ui` tokens.
+  - CSS first (`transition` + `@starting-style`); the Web Animations API only when a distance must be measured, as in the analytics highlight. Animate UI and Motion are references, not dependencies.
+  - Use `CollapsibleReveal` for expanding content: Radix zeroes the duration of its own node while measuring, so the transition sits on an inner element.
+- Respect `prefers-reduced-motion` per interaction: the global rule zeroes CSS durations, but not delays, JavaScript scrolling or the Web Animations API. Keep keyboard focus, data updates and screen-reader announcements immediate.
 - **Before declaring it done**, compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.
 - A visual change that students see is a change to the study's interface: record it, dated, in the methodology (`docs/REFATORACAO.md`).
 

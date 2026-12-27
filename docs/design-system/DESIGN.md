@@ -1,6 +1,6 @@
 ---
 name: "MoniBot Design System · shadcn/ui v4"
-description: "Interface de monitoria por voz e painel de pesquisa. Piloto de movimento no seletor de estatística e na transcrição."
+description: "Interface de monitoria por voz e painel de pesquisa. Movimento curto no painel do pesquisador, no seletor de estatística e na transcrição."
 ---
 
 # Design System · MoniBot
@@ -199,7 +199,7 @@ typography:
 
 ### Movimento em avaliação · 27/12/2026
 
-O PR #100 reverteu a camada de movimento da versão 2.1. Este piloto usa recursos nativos do navegador em dois componentes. Animate UI e Motion continuam como referências opcionais. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
+O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. A fase 1, abaixo, leva a mesma direção ao painel do pesquisador. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
 
 | Superfície | Gesto | Limite |
 | --- | --- | --- |
@@ -209,7 +209,52 @@ O PR #100 reverteu a camada de movimento da versão 2.1. Este piloto usa recurso
 
 A transcrição acompanha as falas enquanto a distância até o fim for de até 48 px. Acima disso, preservar a leitura e oferecer “Ir para a última mensagem”. Rolar apenas a área da conversa. Manter o foco e o anúncio das falas acessíveis.
 
-Com `prefers-reduced-motion: reduce`, aplicar os estados finais imediatamente. A alternativa de dissolução de 100 ms existe apenas na prévia. Antes de estender o padrão a outras telas, comparar as duas opções nos temas claro e escuro, com mouse, toque e teclado.
+Com `prefers-reduced-motion: reduce`, aplicar os estados finais imediatamente.
+
+#### Direção: a superfície viaja, o conteúdo fica parado
+
+As telas do Stitch definem todo estado em repouso. O movimento só mostra o caminho entre dois estados que elas já definem: não cria cor, tamanho, sombra, ícone nem elemento novo. A referência interna é o seletor de estatística.
+
+- **Resposta no primeiro quadro.** Foco, estado e texto mudam na hora; só a superfície leva tempo.
+- **Saída pelo mesmo caminho da entrada, e mais curta.** Nunca em uma direção nova.
+- **Interrupção a partir da posição atual.** Um gesto cortado no meio não salta para o início nem para o fim.
+- **Uma curva para entrar e mover** (`--ease-out-ui`). Na saída vale `ease-out`: a curva de entrada faria quase tudo sumir em um quadro.
+
+#### Fase 1: painel do pesquisador · 27/12/2026
+
+Os tempos e as regras ficam em `apps/web/src/app/motion.css`, por `data-slot`.
+
+| Superfície | Gesto | Entrada | Saída |
+| --- | --- | --- | --- |
+| Item atual da barra lateral | Um só fundo desliza até o item, a partir do clique. Ícones e textos não se movem. | 180 ms | — |
+| Passar o mouse na barra lateral | Fundo a 50%, para não esconder a chegada do destaque. | imediato | 100 ms |
+| Recolher a barra lateral | Trilho, página e destaque mudam de largura juntos. Os ícones ficam no lugar e os rótulos somem antes de serem cortados. | 200 ms | 200 ms |
+| Barra lateral no celular | Painel opaco, que desliza a largura toda. O destaque não desliza dentro dele. | 200 ms | 140 ms |
+| Formulário "Nova sessão" | A altura abre, o conteúdo aparece e a seta gira (`CollapsibleReveal`). O título recebe o foco no primeiro quadro. | 200 ms | 140 ms |
+| Chave (`Switch`) | O botão desliza em 140 ms e a cor muda em 100 ms. O selo da condição muda na hora. | 140 ms | 140 ms |
+| Menu, popover, seleção e dica | Escala de 98% a 100% a partir do botão de origem, com opacidade. | 110 ms | 100 ms |
+| Diálogo de confirmação | Fundo e caixa juntos. A caixa cresce do próprio centro. | 140 ms | 100 ms |
+
+**Ficam parados:** linhas, filtros, busca e paginação da tabela; o conteúdo da página ao navegar; o primeiro carregamento; tema, trilha, selos e erros de formulário. São de uso constante, ou uma animação atrasaria a leitura ou sugeriria que um dado mudou.
+
+#### Qual tecnologia usar
+
+1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.
+2. **Web Animations API:** quando a distância precisa ser medida, como no seletor de estatística.
+3. **Animate UI ou Motion:** só com uma necessidade que as duas primeiras não resolvam, e com aprovação, por ser dependência nova.
+
+#### Limites
+
+- Animar `translate`, `scale`, `rotate` e `opacity`. Largura e altura só na barra lateral e no `CollapsibleReveal`.
+- Nenhuma transição em `all`, nenhum atraso artificial, nenhuma mola e nenhuma animação no primeiro carregamento.
+- A regra global de movimento reduzido zera durações, mas não atrasos, rolagem por JavaScript nem a Web Animations API. Esses três precisam de tratamento próprio.
+
+| Usar | Evitar |
+| --- | --- |
+| Um fundo que desliza entre opções vizinhas | Um fundo que some de um item e aparece no outro |
+| Painel lateral opaco, que desliza inteiro | Painel translúcido, com o texto dele sobre o da página |
+| Menu que cresce a partir do botão | Menu que cresce do centro e ainda desliza |
+| Página que troca sem transição | Página inteira, cartões ou linhas que entram em sequência |
 
 
 ### Radius Scale (`--radius: 0.625rem` / `10px` base, `base-nova` derived)
@@ -251,6 +296,11 @@ O espaçamento segue uma grade de 4 e 8 px nas três densidades de uso.
 
 ```yaml
 motion:
+  hover-out: "100ms"
+  menu: "110ms"
+  short: "140ms"
+  selection: "180ms"
+  expand: "200ms"
   statistic-selection: "180ms"
   transcript-entry: "140ms"
   source-entry: "120ms"
