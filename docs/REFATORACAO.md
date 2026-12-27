@@ -536,6 +536,7 @@ Onda 5, depois que a chamada no Railway funcionar:
   - **Exportação por sessão:** "Exportar", em cada linha, baixa os mesmos cinco arquivos de *Métricas*, só com os dados daquela sessão. As colunas não mudaram.
   - **Quantidade de avaliações:** o SUS e o TAM mostram de quantas avaliações vem cada média (n). Com uma só, o desvio padrão aparece como "—"; antes, aparecia como 0,0.
   - **Para a metodologia (2026-12-26):** nas sessões com RAG, cada fonte do painel da chamada mostra, abaixo do título, o tipo do material (como "Notas de aula") e a página, quando o trecho tem uma. Hoje nenhum trecho tem, porque só arquivos de texto são indexados. É mais informação na tela do aluno só com RAG: como nas outras notas da Etapa 7, sessões anteriores e posteriores devem ser separadas na análise. O texto enviado ao modelo é o mesmo, sem o tipo nem a página. Prompt, modelos, busca, voz e definição das latências não mudaram.
+- [x] **Chamada no Railway com as telas novas (2026-12-26), no commit `a609563`:** repetição do teste em duas redes, com dados de teste, depois dos PRs 79 a 91. Segundo o pesquisador, tudo funcionou. Os registros do servidor mostram o MoniBot cerca de 4 minutos na chamada, sem erros do worker. As latências dessa chamada não foram medidas nem comparadas. Os serviços foram desligados depois.
 
 ### Etapa 8 — Ports & Adapters
 
