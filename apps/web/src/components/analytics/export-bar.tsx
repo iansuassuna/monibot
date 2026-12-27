@@ -27,7 +27,13 @@ export function ExportBar({ counts }: ExportBarProps) {
         className="max-xl:flex-wrap max-xl:gap-2 max-xl:*:rounded-lg! max-xl:*:border!"
       >
         {EXPORT_FILES.map(({ label, dataset, format }) => (
-          <Button key={label} asChild variant="outline" size="sm" className="text-xs">
+          <Button
+            key={label}
+            asChild
+            variant="outline"
+            size="sm"
+            className="text-xs duration-(--motion-hover) hover:duration-0 active:bg-primary/15"
+          >
             <a href={evaluationExportHref({ dataset, format })} download>
               {label}
             </a>

@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -36,6 +37,9 @@ export function GroupedBarChart({
   tooltipSuffix,
   height = 300,
 }: GroupedBarChartProps) {
+  // It appears where the pointer is and only then follows it: Recharts would fly it from the last spot.
+  const [following, setFollowing] = useState(false)
+
   return (
     <ChartContainer
       config={CONDITION_CHART_CONFIG}
@@ -66,15 +70,14 @@ export function GroupedBarChart({
         />
         <Tooltip
           filterNull={false}
+          isAnimationActive={following ? 'auto' : false}
+          animationDuration={140}
+          animationEasing="ease-out"
           cursor={{ fill: 'var(--muted)', opacity: 0.6 }}
-          content={({ active, label, payload }) => (
-            <ChartTooltip
-              active={active}
-              label={`${label} · ${tooltipSuffix}`}
-              payload={payload}
-              format={format}
-            />
-          )}
+          // An element, not a function: Recharts would mount a new tooltip on every render.
+          content={
+            <ChartTooltip suffix={tooltipSuffix} format={format} onShownChange={setFollowing} />
+          }
         />
         <Legend
           verticalAlign="top"
