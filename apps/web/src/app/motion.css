@@ -23,6 +23,8 @@
  */
 [data-slot="alert-dialog-content"],
 [data-slot="alert-dialog-overlay"],
+[data-slot="dialog-content"],
+[data-slot="dialog-overlay"],
 [data-slot="sheet-overlay"] {
   --tw-exit-scale: 0.98;
   transition:
@@ -42,7 +44,8 @@
   }
 }
 
-[data-slot="alert-dialog-content"][data-state="open"] {
+[data-slot="alert-dialog-content"][data-state="open"],
+[data-slot="dialog-content"][data-state="open"] {
   @starting-style {
     scale: 0.98;
   }
@@ -50,6 +53,7 @@
 
 /* The overlays cover the window: scaling them would show its edges. */
 [data-slot="alert-dialog-overlay"],
+[data-slot="dialog-overlay"],
 [data-slot="sheet-overlay"] {
   --tw-exit-scale: 1;
 }
@@ -107,12 +111,6 @@
   overflow: clip;
 }
 
-.collapsible-reveal-chevron {
-  [data-state="closed"] > .collapsible-reveal & {
-    rotate: 180deg;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   /* Closing is shorter, and the content fades before its box gets too low for it. */
   .collapsible-reveal {
@@ -138,14 +136,10 @@
       transition: opacity var(--motion-short) var(--ease-out-ui);
     }
   }
+}
 
-  .collapsible-reveal-chevron {
-    transition: rotate var(--motion-short) ease-out;
-
-    [data-state="open"] > .collapsible-reveal & {
-      transition: rotate var(--motion-expand) var(--ease-out-ui);
-    }
-  }
+.condition-surface {
+  transition: translate var(--motion-select) var(--ease-out-ui);
 }
 
 .sidebar-highlight {
@@ -157,7 +151,6 @@
 }
 
 /* A state changes in place: the box stays put and only its color travels. */
-.condition-preview [data-slot="condition-swatch"],
 .document-status {
   transition:
     background-color var(--motion-hover) ease-out,
@@ -183,8 +176,7 @@
 }
 
 /* New content arrives as a transcript line does, readable from the first frame. */
-.arrival,
-.condition-preview [data-slot="condition-label"] {
+.arrival {
   transition:
     opacity var(--motion-short) var(--ease-out-ui),
     translate var(--motion-short) var(--ease-out-ui);
@@ -192,6 +184,18 @@
   @starting-style {
     opacity: 0.65;
     translate: 0 4px;
+  }
+}
+
+/* One value among others that stay: shorter than an arrival, so that it reads as an update. */
+.value-change {
+  transition:
+    opacity var(--motion-select) var(--ease-out-ui),
+    translate var(--motion-select) var(--ease-out-ui);
+
+  @starting-style {
+    opacity: 0.4;
+    translate: 0 2px;
   }
 }
 

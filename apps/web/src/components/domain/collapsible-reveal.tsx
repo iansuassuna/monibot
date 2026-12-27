@@ -11,7 +11,7 @@ interface CollapsibleRevealProps {
 /**
  * `CollapsibleContent` that opens and closes to the height of its content, and turns around halfway
  * when interrupted. The content stays mounted; closed, it is out of the tab order and hidden from
- * screen readers. A chevron inside can turn with it through `collapsible-reveal-chevron`.
+ * screen readers.
  */
 export function CollapsibleReveal({ children, className }: CollapsibleRevealProps) {
   return (

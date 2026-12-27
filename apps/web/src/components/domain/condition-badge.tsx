@@ -1,6 +1,3 @@
-import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
-
 export interface ConditionMeta {
   key: 'rag-avatar' | 'rag-audio' | 'llm-avatar' | 'llm-audio'
   label: string
@@ -48,47 +45,4 @@ export function getConditionMeta(ragEnabled: boolean, avatarEnabled: boolean): C
     swatchClassName: 'bg-chart-4',
     colorVar: 'var(--chart-4)',
   }
-}
-
-export interface ConditionBadgeProps {
-  ragEnabled: boolean
-  avatarEnabled: boolean
-  compact?: boolean
-  className?: string
-}
-
-/**
- * Researcher-only badge displaying one 2x2 experimental condition with its fixed 8px
- * CVD-validated `--chart-1..4` swatch dot and high-contrast `--foreground` text.
- * Never render on student-facing screens.
- */
-export function ConditionBadge({
-  ragEnabled,
-  avatarEnabled,
-  compact = false,
-  className,
-}: ConditionBadgeProps) {
-  const meta = getConditionMeta(ragEnabled, avatarEnabled)
-
-  return (
-    <Badge
-      variant="outline"
-      data-slot="condition-badge"
-      data-condition={meta.key}
-      className={cn(
-        'gap-1.5 rounded-full border-border bg-card font-medium text-foreground',
-        compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-0.5 text-xs',
-        className
-      )}
-    >
-      <span
-        data-slot="condition-swatch"
-        className={cn('size-2 shrink-0 rounded-full', meta.swatchClassName)}
-        aria-hidden="true"
-      />
-      <span key={meta.key} data-slot="condition-label">
-        {compact ? meta.shortLabel : meta.label}
-      </span>
-    </Badge>
-  )
 }

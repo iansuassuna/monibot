@@ -1,9 +1,9 @@
 'use client'
 
-import type { SessionParticipant, TutoringSessionStatus } from '@monibot/types'
+import type { SessionParticipant } from '@monibot/types'
 import { CalendarClock, Search } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { type ConditionMeta, getConditionMeta } from '@/components/domain/condition-badge'
+import { useRef } from 'react'
+import { getConditionMeta } from '@/components/domain/condition-badge'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -31,12 +31,15 @@ import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
 import { describeRange, paginate } from '@/lib/pagination'
 import { cn } from '@/lib/utils'
+import {
+  type ConditionFilter,
+  matchesFilters,
+  type StatusFilter,
+  useSessionFiltersStore,
+} from '@/stores/session-filters-store'
 import { ParticipantsCell } from './participants-cell'
 import { SessionActions } from './session-actions'
-import { ConditionText, SessionStatusBadge } from './session-badges'
-
-type StatusFilter = 'all' | TutoringSessionStatus
-type ConditionFilter = 'all' | ConditionMeta['key']
+import { ConditionText, SessionPipelineText, SessionStatusBadge } from './session-badges'
 
 const STATUS_FILTERS = [
   { key: 'all', label: 'Todas' },
@@ -84,10 +87,7 @@ export function SessionsTable() {
   const participants = useSessionParticipants()
   const turnCounts = useSessionTurnCounts()
   const endSession = useEndSession()
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [conditionFilter, setConditionFilter] = useState<ConditionFilter>('all')
-  const [query, setQuery] = useState('')
-  const [requestedPage, setRequestedPage] = useState(1)
+  const filters = useSessionFiltersStore()
   const searchRef = useRef<HTMLInputElement>(null)
 
   usePageShortcut('/', () => searchRef.current?.focus())
@@ -98,20 +98,8 @@ export function SessionsTable() {
       ? allSessions.length
       : allSessions.filter((session) => session.status === status).length
 
-  const normalizedQuery = query.trim().toLowerCase()
-  const filteredSessions = allSessions.filter((session) => {
-    if (statusFilter !== 'all' && session.status !== statusFilter) return false
-    if (conditionFilter !== 'all') {
-      const condition = getConditionMeta(session.ragEnabled, session.avatarEnabled)
-      if (condition.key !== conditionFilter) return false
-    }
-    if (normalizedQuery.length > 0) {
-      const hay = `${session.title} ${session.matrixRoomId ?? ''}`.toLowerCase()
-      if (!hay.includes(normalizedQuery)) return false
-    }
-    return true
-  })
-  const page = paginate(filteredSessions, requestedPage, PAGE_SIZE)
+  const filteredSessions = allSessions.filter((session) => matchesFilters(session, filters))
+  const page = paginate(filteredSessions, filters.page, PAGE_SIZE)
   const participantsBySession = participants.data && groupBySession(participants.data)
   const turnsBySession =
     turnCounts.data && new Map(turnCounts.data.map((row) => [row.sessionId, row.turnCount]))
@@ -125,11 +113,9 @@ export function SessionsTable() {
         <div className="flex flex-wrap items-center gap-2">
           <ToggleGroup
             type="single"
-            value={statusFilter}
+            value={filters.status}
             onValueChange={(value) => {
-              if (!value) return
-              setStatusFilter(value as StatusFilter)
-              setRequestedPage(1)
+              if (value) filters.filter({ status: value as StatusFilter })
             }}
             variant="outline"
             size="sm"
@@ -152,10 +138,9 @@ export function SessionsTable() {
 
           <ToggleGroup
             type="single"
-            value={conditionFilter === 'all' ? '' : conditionFilter}
+            value={filters.condition === 'all' ? '' : filters.condition}
             onValueChange={(value) => {
-              setConditionFilter(value ? (value as ConditionFilter) : 'all')
-              setRequestedPage(1)
+              filters.filter({ condition: value ? (value as ConditionFilter) : 'all' })
             }}
             variant="outline"
             size="sm"
@@ -187,10 +172,9 @@ export function SessionsTable() {
           <InputGroupInput
             ref={searchRef}
             type="search"
-            value={query}
+            value={filters.query}
             onChange={(event) => {
-              setQuery(event.target.value)
-              setRequestedPage(1)
+              filters.filter({ query: event.target.value })
             }}
             placeholder="Buscar sessão…"
             aria-label="Buscar sessão"
@@ -238,11 +222,12 @@ export function SessionsTable() {
               </EmptyHeader>
             </Empty>
           ) : (
-            <Table className="min-w-4xl">
+            <Table className="min-w-5xl">
               <TableHeader>
                 <TableRow className="bg-muted/40">
                   <TableHead className="h-9 pl-4 text-xs">Sessão</TableHead>
                   <TableHead className="h-9 text-xs">Condição 2×2</TableHead>
+                  <TableHead className="h-9 text-xs">Pipeline</TableHead>
                   <TableHead className="h-9 text-xs">Status</TableHead>
                   <TableHead className="h-9 text-right text-xs">Participantes</TableHead>
                   <TableHead className="h-9 text-right text-xs">Turnos</TableHead>
@@ -264,6 +249,9 @@ export function SessionsTable() {
                         ragEnabled={session.ragEnabled}
                         avatarEnabled={session.avatarEnabled}
                       />
+                    </TableCell>
+                    <TableCell className="py-0">
+                      <SessionPipelineText session={session} />
                     </TableCell>
                     <TableCell className="py-0">
                       <SessionStatusBadge status={session.status} />
@@ -313,7 +301,7 @@ export function SessionsTable() {
                 size="sm"
                 variant="outline"
                 disabled={page.page === 1}
-                onClick={() => setRequestedPage(page.page - 1)}
+                onClick={() => filters.setPage(page.page - 1)}
               >
                 Anterior
               </Button>
@@ -322,7 +310,7 @@ export function SessionsTable() {
                 size="sm"
                 variant="outline"
                 disabled={page.page === page.pageCount}
-                onClick={() => setRequestedPage(page.page + 1)}
+                onClick={() => filters.setPage(page.page + 1)}
               >
                 Próxima
               </Button>
