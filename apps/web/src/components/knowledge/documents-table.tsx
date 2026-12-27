@@ -118,7 +118,13 @@ export function DocumentsTable() {
                           <Trash2 className="size-3.5" aria-hidden="true" />
                         </Button>
                       </AlertDialogTrigger>
-                      <AlertDialogContent>
+                      <AlertDialogContent
+                        onCloseAutoFocus={(event) => {
+                          // Runs after the exit animation, when the focus may already be elsewhere.
+                          const { activeElement, body } = window.document
+                          if (activeElement !== body) event.preventDefault()
+                        }}
+                      >
                         <AlertDialogHeader>
                           <AlertDialogTitle>Remover material da base?</AlertDialogTitle>
                           <AlertDialogDescription>
@@ -130,7 +136,13 @@ export function DocumentsTable() {
                           <AlertDialogCancel>Cancelar</AlertDialogCancel>
                           <AlertDialogAction
                             variant="destructive"
-                            onClick={() => deleteDocument.mutate(document.id)}
+                            onClick={() => {
+                              // While the dialog fades out, its button still answers the keyboard.
+                              const { variables, isError } = deleteDocument
+                              if (variables !== document.id || isError) {
+                                deleteDocument.mutate(document.id)
+                              }
+                            }}
                           >
                             Remover material
                           </AlertDialogAction>
