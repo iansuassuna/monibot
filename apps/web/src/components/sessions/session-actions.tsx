@@ -141,8 +141,7 @@ export function SessionActions({ session, ending, onEnd }: SessionActionsProps) 
         <AlertDialogContent
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            // Runs after the exit animation, when a shortcut may already have moved the focus.
-            if (document.activeElement === document.body) triggerRef.current?.focus()
+            triggerRef.current?.focus()
           }}
         >
           <AlertDialogHeader>
@@ -154,13 +153,7 @@ export function SessionActions({ session, ending, onEnd }: SessionActionsProps) 
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={(event) => {
-                // While the dialog fades out, its button still answers the keyboard, with old props.
-                if (event.currentTarget.closest('[data-state=open]')) onEnd()
-              }}
-            >
+            <AlertDialogAction variant="destructive" onClick={onEnd}>
               Encerrar sessão
             </AlertDialogAction>
           </AlertDialogFooter>

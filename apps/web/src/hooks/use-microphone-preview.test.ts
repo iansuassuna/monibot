@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import {
   type AudioInputDevice,
-  type AudioLevelReading,
   classifyMicrophoneError,
   computeAudioLevelFromSamples,
-  createAudioLevelMeter,
   createPreviewStreamController,
   describeMicrophoneStatus,
   MIN_DBFS,
@@ -252,72 +250,5 @@ describe('createPreviewStreamController (stopPreview release contract)', () => {
     controller.stop()
     expect(secondTrackStops).toBe(1)
     expect(closedContexts).toBe(2)
-  })
-})
-
-describe('createAudioLevelMeter', () => {
-  function createRecorder() {
-    const levels: number[] = []
-    const readings: AudioLevelReading[] = []
-    const meter = createAudioLevelMeter({
-      setLevel: (level) => levels.push(level),
-      setReading: (reading) => readings.push(reading),
-    })
-    return { meter, levels, readings }
-  }
-
-  const constant = (amplitude: number) => new Float32Array(256).fill(amplitude)
-  const idle: AudioLevelReading = { levelDb: MIN_DBFS, levelPercent: 0 }
-
-  test('moves the bars on every frame but keeps the announced value to a few changes a second', () => {
-    const { meter, levels, readings } = createRecorder()
-    for (let frame = 0; frame < 60; frame += 1) {
-      meter.write(constant(frame % 2 === 0 ? 0.1 : 0.01), 5000 + (frame * 1000) / 60)
-    }
-    expect(levels).toHaveLength(60)
-    expect(readings.length).toBeGreaterThanOrEqual(3)
-    expect(readings.length).toBeLessThanOrEqual(5)
-  })
-
-  test('a sound shorter than the text interval still reaches the text, and only once', () => {
-    const { meter, readings } = createRecorder()
-    meter.write(constant(0), 1000)
-    meter.write(constant(0.1), 1016)
-    meter.write(constant(0), 1032)
-    meter.write(constant(0), 1250)
-    meter.write(constant(0), 1500)
-    expect(readings).toEqual([idle, { levelDb: -20, levelPercent: 67 }, idle])
-  })
-
-  test('stopping between two text updates still leaves the text idle', () => {
-    const { meter, levels, readings } = createRecorder()
-    meter.write(constant(0.5), 1000)
-    meter.write(constant(0.5), 1016)
-    meter.reset()
-    expect(levels.at(-1)).toBe(0)
-    expect(readings.at(-1)).toEqual(idle)
-  })
-
-  test('a device change shows the new microphone at once instead of waiting out the old interval', () => {
-    const { meter, readings } = createRecorder()
-    meter.write(constant(1), 1000)
-    meter.write(constant(1), 1008)
-    meter.reset()
-    meter.write(constant(0.1), 1016)
-    expect(readings).toEqual([
-      { levelDb: 0, levelPercent: 100 },
-      idle,
-      { levelDb: -20, levelPercent: 67 },
-    ])
-  })
-
-  test('never writes a level outside 0 to 1, or a non-number, for silent, broken or clipped input', () => {
-    const { meter, levels, readings } = createRecorder()
-    const inputs = [0, Number.NaN, Number.POSITIVE_INFINITY, 1, 3]
-    inputs.forEach((amplitude, index) => {
-      meter.write(constant(amplitude), 1000 * (index + 1))
-    })
-    expect(levels).toEqual([0, 0, 1, 1, 1])
-    expect(readings.map((reading) => reading.levelDb)).toEqual([MIN_DBFS, MIN_DBFS, 0, 0, 0])
   })
 })

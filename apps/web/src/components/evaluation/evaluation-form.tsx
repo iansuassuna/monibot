@@ -4,8 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { type createUserEvaluationSchema, evaluationSchemaFor, LIKERT_MIN } from '@monibot/types'
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
-import { type MouseEvent, useEffect, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useRef, useState } from 'react'
 import { Controller, type FieldPath, useForm } from 'react-hook-form'
 import type { z } from 'zod'
 import {
@@ -32,10 +31,6 @@ import {
   TAM_USEFULNESS_ITEMS,
 } from '@/lib/questionnaires'
 import { cn } from '@/lib/utils'
-import { motionSafeScrollBehavior, withViewTransition } from '@/lib/view-transition'
-
-const DOUBLE_CLICK_MS = 500
-const DOUBLE_CLICK_RADIUS_PX = 40
 
 type FormInput = z.input<typeof createUserEvaluationSchema>
 type FormOutput = z.output<typeof createUserEvaluationSchema>
@@ -127,7 +122,7 @@ function focusEvaluationTarget(entry: LikertErrorEntry) {
   const target =
     document.getElementById(entry.focusTargetId) ?? document.getElementById(entry.anchorId)
   if (!target) return
-  target.scrollIntoView({ behavior: motionSafeScrollBehavior(), block: 'center' })
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
   target.focus()
 }
 
@@ -136,11 +131,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const createEvaluation = useCreateEvaluation()
   const [stepIndex, setStepIndex] = useState(0)
   const [validationAttempt, setValidationAttempt] = useState(0)
-  const [stepArriving, setStepArriving] = useState(false)
   const errorSummaryRef = useRef<HTMLDivElement>(null)
-  const stepHeadingRef = useRef<HTMLHeadingElement>(null)
-  const changingStep = useRef(false)
-  const lastStepClick = useRef<{ x: number; y: number; at: number } | null>(null)
 
   const form = useForm<FormInput, unknown, FormOutput>({
     // The form only renders once the questionnaire is loaded.
@@ -201,10 +192,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     if (validationAttempt === 0) return
     errorSummaryRef.current?.focus()
-    errorSummaryRef.current?.scrollIntoView({
-      behavior: motionSafeScrollBehavior(),
-      block: 'nearest',
-    })
+    errorSummaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [validationAttempt])
 
   if (questionnaire.isPending) {
@@ -255,57 +243,19 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const isLast = stepIndex === steps.length - 1
   const progressPercent = Math.round(((stepIndex + 1) / steps.length) * 100)
 
-  function rememberStepClick(event: MouseEvent) {
-    // Clicks made with the keyboard have no position, and no second half to land elsewhere.
-    lastStepClick.current =
-      event.detail === 0 ? null : { x: event.clientX, y: event.clientY, at: event.timeStamp }
-  }
-
-  // Both a new step and the error summary move the page under the pointer. Without this, the second
-  // half of a double click on "Continuar" would record an answer nobody chose, or send the form.
-  function dropSecondHalfOfDoubleClick(event: MouseEvent) {
-    const first = lastStepClick.current
-    if (!first || event.detail === 0 || event.timeStamp - first.at > DOUBLE_CLICK_MS) return
-    if (Math.hypot(event.clientX - first.x, event.clientY - first.y) > DOUBLE_CLICK_RADIUS_PX)
-      return
-    event.preventDefault()
-    event.stopPropagation()
-  }
-
-  function changeStep(target: number) {
-    changingStep.current = true
-    void withViewTransition(() => {
-      flushSync(() => {
-        setStepIndex(target)
-        setStepArriving(true)
-      })
-      stepHeadingRef.current?.focus({ preventScroll: true })
-      window.scrollTo({ top: 0, behavior: motionSafeScrollBehavior() })
-      changingStep.current = false
-    }).then(() => setStepArriving(false))
-  }
-
-  async function next(event: MouseEvent) {
-    if (!step || changingStep.current) return
-    rememberStepClick(event)
-    changingStep.current = true
+  async function next() {
+    if (!step) return
     const valid = await form.trigger(step.fields)
     if (valid) {
-      changeStep(stepIndex + 1)
+      setStepIndex((index) => index + 1)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
-    changingStep.current = false
     setValidationAttempt((count) => count + 1)
   }
 
-  function back(event: MouseEvent) {
-    if (changingStep.current) return
-    rememberStepClick(event)
-    changeStep(stepIndex - 1)
-  }
-
   return (
-    <div className="flex flex-col gap-5" onClickCapture={dropSecondHalfOfDoubleClick}>
+    <div className="flex flex-col gap-5">
       <section aria-label="Progresso da avaliação" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 text-[13px]">
           <span className="font-semibold text-foreground">
@@ -382,21 +332,9 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
         </div>
       )}
 
-      {/* Only the leaving step is named, so it fades out over the new one. The browser gives no
-          clicks to a named element during the transition, and an answer given then would be lost. */}
-      <Card
-        className={cn(
-          'gap-5 rounded-xl p-5 ring-1 ring-foreground/10 sm:p-6',
-          !stepArriving && 'evaluation-step'
-        )}
-      >
+      <Card className="gap-5 rounded-xl p-5 ring-1 ring-foreground/10 sm:p-6">
         <div className="flex flex-col gap-1">
-          <h2
-            key={step.id}
-            ref={stepHeadingRef}
-            tabIndex={-1}
-            className="rounded-sm font-semibold text-foreground text-lg tracking-[-0.015em] focus-visible:outline-[3px] focus-visible:outline-focus-high-contrast-ink focus-visible:shadow-[0_0_0_6px_var(--focus-high-contrast)]"
-          >
+          <h2 className="font-semibold text-foreground text-lg tracking-[-0.015em]">
             {step.title}
           </h2>
           <p className="text-[13px] text-muted-foreground leading-5">{step.description}</p>
@@ -480,7 +418,10 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
               variant="outline"
               size="lg"
               disabled={stepIndex === 0}
-              onClick={back}
+              onClick={() => {
+                setStepIndex((index) => index - 1)
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
               className="h-10 rounded-lg px-4"
             >
               <ArrowLeft aria-hidden="true" className="size-4" />

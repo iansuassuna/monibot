@@ -538,16 +538,6 @@ Onda 5, depois que a chamada no Railway funcionar:
   - **Para a metodologia (2026-12-26):** nas sessões com RAG, cada fonte do painel da chamada mostra, abaixo do título, o tipo do material (como "Notas de aula") e a página, quando o trecho tem uma. Hoje nenhum trecho tem, porque só arquivos de texto são indexados. É mais informação na tela do aluno só com RAG: como nas outras notas da Etapa 7, sessões anteriores e posteriores devem ser separadas na análise. O texto enviado ao modelo é o mesmo, sem o tipo nem a página. Prompt, modelos, busca, voz e definição das latências não mudaram.
 - [x] **Chamada no Railway com as telas novas (2026-12-26), no commit `a609563`:** repetição do teste em duas redes, com dados de teste, depois dos PRs 79 a 91. Segundo o pesquisador, tudo funcionou. Os registros do servidor mostram o MoniBot cerca de 4 minutos na chamada, sem erros do worker. As latências dessa chamada não foram medidas nem comparadas. Os serviços foram desligados depois.
 
-- [x] **Camada de motion v2.1 (2026-12-27):** animações curtas nas telas, com durações e curvas em variáveis no `globals.css`. O *reset* global de movimento reduzido saiu: com `prefers-reduced-motion`, o que se desloca, gira ou pulsa para, e as cores continuam mudando aos poucos.
-  - **Laboratório:** menus, diálogos, dicas, filtros, painéis recolhíveis e chaves usam a biblioteca Animate UI, em ritmo mais rápido (0,8). Encerrar uma sessão ou remover um material com duas teclas seguidas não repete a ação.
-  - **Medidor do microfone:** o nível vai direto para a tela, sem renderizar o React de novo a cada leitura (de 51 renderizações em 5 s para nenhuma).
-  - **Para a metodologia (2026-12-27):** a tela do aluno mudou nos pontos abaixo. Como nas outras notas da Etapa 7, **sessões anteriores e posteriores a esta mudança devem ser separadas na análise**. As perguntas, a ordem, a escala, os rótulos e as respostas obrigatórias são os mesmos, e nada indica a condição da sessão. Prompt, modelos, busca, voz e definição das latências não mudaram.
-    - **Painel da chamada:** cada turno novo e cada fonte nova aparece em 0,15 s, subindo 4 px. O que já estava na tela não se move, e reabrir o painel não repete a animação.
-    - **Configurações da chamada e barra de progresso do questionário:** o menu abre e fecha com uma animação curta, e a barra desliza até o novo valor.
-    - **Troca de etapa no questionário:** a etapa anterior some em 0,22 s, e o foco vai para o título da nova. Nada avança sozinho.
-    - **Movimento reduzido:** quem usa essa opção no sistema vê as mesmas mudanças sem deslocamento.
-  - **Correção que afeta os dados (2026-12-27):** no celular, um toque duplo em "Continuar" podia gravar no SUS ou no TAM uma resposta que o aluno não escolheu, porque a página se movia sob o dedo entre os dois toques. Aconteceu nas 18 tentativas do teste, em 375 px. Agora, um segundo toque a até 0,5 s e 40 px do primeiro é ignorado. Avaliações anteriores feitas no celular podem ter esse erro, e os dados gravados não permitem identificá-lo; a coleta ainda não tinha começado.
-
 ### Etapa 8 — Ports & Adapters
 
 - Portas só para o que varia: STT, LLM, TTS, embeddings, busca, chamada e Matrix. No worker, usar as interfaces do LiveKit Agents. Modelos locais por padrão.
