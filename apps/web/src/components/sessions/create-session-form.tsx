@@ -136,6 +136,7 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
                         render={({ field }) => (
                           <Switch
                             id={name}
+                            className="transition-colors"
                             checked={field.value ?? true}
                             onCheckedChange={field.onChange}
                           />

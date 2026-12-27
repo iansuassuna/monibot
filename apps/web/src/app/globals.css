@@ -430,6 +430,8 @@
 /* The snapshot overlay would otherwise swallow the clicks made during a transition. */
 ::view-transition {
   pointer-events: none;
+  /* The leaving step is painted above the page: keep it out of the 56 px sticky header. */
+  clip-path: inset(3.5rem 0 0);
 }
 
 ::view-transition-group(evaluation-step),
