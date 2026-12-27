@@ -8,6 +8,7 @@ import { useSessionParticipants } from '@/hooks/queries/sessions'
 import { useAnalytics } from '@/hooks/queries/telemetry'
 import { describeError } from '@/lib/errors'
 import { ApiError } from '@/lib/rpc'
+import { useThemeStore } from '@/stores/theme-store'
 import { describeCallAccounts, plural, STATISTICS, type Statistic } from './analytics-summary'
 import { ConditionCards } from './condition-cards'
 import { CONDITION_SERIES, type ConditionCell, findCondition } from './conditions'
@@ -23,6 +24,8 @@ export function AnalyticsDashboard() {
   const analytics = useAnalytics()
   const participants = useSessionParticipants()
   const [statistic, setStatistic] = useState<Statistic>(STATISTICS[1])
+  // The group copies the colour of the selected item, so it starts over when the theme changes.
+  const theme = useThemeStore((s) => s.resolvedTheme)
 
   // The participants query has no interval of its own: without this, the accounts would lag behind
   // the sessions and turns shown beside them.
@@ -51,6 +54,7 @@ export function AnalyticsDashboard() {
           </p>
         </div>
         <ToggleGroup
+          key={theme}
           type="single"
           value={statistic.key}
           onValueChange={(value) => {

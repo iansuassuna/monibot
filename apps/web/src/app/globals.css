@@ -90,6 +90,17 @@
   --sim-low-fg: #7a160e;
   --diff-highlight: #fbff7a;
   --diff-highlight-fg: #212121;
+
+  /* Motion durations and curves. */
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+  --duration-slow: 320ms;
+  --ease-out-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-ui: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Only named elements take part in a view transition. */
+  view-transition-name: none;
 }
 
 .light {
@@ -318,6 +329,13 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
+  /* Tailwind makes utilities from --ease-* only: write durations as duration-(--duration-fast). */
+  --duration-instant: var(--duration-instant);
+  --duration-fast: var(--duration-fast);
+  --duration-normal: var(--duration-normal);
+  --duration-slow: var(--duration-slow);
+  --ease-out-ui: var(--ease-out-ui);
+  --ease-in-out-ui: var(--ease-in-out-ui);
   --font-sans:
     var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -340,6 +358,64 @@
     --typeset-leading: 1.75;
     --typeset-flow: 1.5em;
   }
+
+  /* For a wrapper without transition utilities of its own: those win over this layer. */
+  .stream-turn-enter,
+  .rag-card-enter {
+    transition: opacity var(--duration-fast) var(--ease-out-ui);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .stream-turn-enter,
+    .rag-card-enter {
+      transition:
+        opacity var(--duration-fast) var(--ease-out-ui),
+        translate var(--duration-normal) var(--ease-out-ui);
+      translate: 0 0;
+      @starting-style {
+        opacity: 0;
+        translate: 0 4px;
+      }
+    }
+  }
+
+  /* --audio-level (0..1) comes from the meter; each bar sets its own threshold and idle scale. */
+  .voice-level-bar {
+    /* 1 when the level reaches the bar's threshold, 0 below it: the factor turns the ramp into a step. */
+    --voice-bar-lit: clamp(
+      0,
+      (var(--audio-level, 0) - var(--voice-bar-threshold, 1)) *
+      10000 +
+      1,
+      1
+    );
+    transform-box: fill-box;
+    transform-origin: center;
+    scale: 1 var(--voice-bar-idle-scale, 1);
+    opacity: var(--voice-bar-lit);
+    /* Lights up at once and fades out: a short sound would be over before a fade-in showed it. */
+    transition: opacity calc(var(--duration-normal) * (1 - var(--voice-bar-lit))) linear;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .voice-level-bar {
+      scale: 1
+        calc(
+          var(--voice-bar-idle-scale, 1) +
+          (1 - var(--voice-bar-idle-scale, 1)) *
+          var(--voice-bar-lit)
+        );
+      transition-property: opacity, scale;
+      transition-duration: calc(var(--duration-instant) * (1 - var(--voice-bar-lit)));
+    }
+  }
+
+  .evaluation-step {
+    view-transition-name: evaluation-step;
+  }
 }
 
 @layer base {
@@ -349,18 +425,60 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      /* biome-ignore lint/complexity/noImportantStyles: WCAG 2.3.3 global reduced-motion override must defeat utility classes */
-      animation-duration: 0.01ms !important;
-      /* biome-ignore lint/complexity/noImportantStyles: WCAG 2.3.3 global reduced-motion override must defeat utility classes */
-      animation-iteration-count: 1 !important;
-      /* biome-ignore lint/complexity/noImportantStyles: WCAG 2.3.3 global reduced-motion override must defeat utility classes */
-      transition-duration: 0.01ms !important;
-      /* biome-ignore lint/complexity/noImportantStyles: WCAG 2.3.3 global reduced-motion override must defeat utility classes */
-      scroll-behavior: auto !important;
-    }
+}
+
+/* The snapshot overlay would otherwise swallow the clicks made during a transition. */
+::view-transition {
+  pointer-events: none;
+  /* The leaving step is painted above the page: keep it out of the 56 px sticky header. */
+  clip-path: inset(3.5rem 0 0);
+}
+
+::view-transition-group(evaluation-step),
+::view-transition-old(evaluation-step),
+::view-transition-new(evaluation-step) {
+  animation-duration: var(--duration-normal);
+  animation-timing-function: var(--ease-out-ui);
+}
+
+/*
+ * Reduced motion, case by case: loops and movement stop; color, focus and opacity still transition.
+ * Unlayered, so these rules win over the utilities without raising specificity.
+ */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+
+  .animate-spin,
+  .animate-pulse {
+    animation: none;
+  }
+
+  .transition-transform,
+  [data-slot="progress-indicator"],
+  [data-slot="sidebar-gap"],
+  [data-slot="sidebar-container"],
+  [data-slot="sidebar-rail"],
+  [data-slot="sidebar-menu-button"],
+  .toaster[data-sonner-toaster] {
+    transition: none;
+  }
+
+  [data-slot="sidebar-group-label"] {
+    transition-property: opacity;
+  }
+
+  /* tw-animate-css reads these in its open and close keyframes: without them only the fade is left. */
+  [class*="animate-in"],
+  [class*="animate-out"] {
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-enter-scale: 1;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-exit-scale: 1;
   }
 }
