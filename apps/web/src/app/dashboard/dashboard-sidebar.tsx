@@ -1,6 +1,6 @@
 'use client'
 
-import { BarChart3, BookOpen, CalendarClock, LogOut } from 'lucide-react'
+import { BarChart3, BookOpen, CalendarClock, LogOut, Workflow } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 import { BrandLink } from '@/components/layout/brand-link'
@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSignOut } from '@/hooks/use-sign-out'
+import { PIPELINE_MANAGEMENT_ENABLED, PIPELINE_MANAGEMENT_HREF } from '@/lib/pipeline-management'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/theme-store'
 
@@ -36,12 +37,15 @@ export const NAV_ITEMS = [
     label: 'Base de conhecimento',
     icon: BookOpen,
   },
+  ...(PIPELINE_MANAGEMENT_ENABLED
+    ? [{ href: PIPELINE_MANAGEMENT_HREF, label: 'Pipelines', icon: Workflow }]
+    : []),
   {
     href: '/dashboard/analytics',
     label: 'Métricas',
     icon: BarChart3,
   },
-] as const
+]
 
 /** Collapsed, the button keeps the width of the rail, which is closing, instead of one of its own. */
 const FOLLOWS_RAIL = 'min-w-8 group-data-[collapsible=icon]:w-full!'
