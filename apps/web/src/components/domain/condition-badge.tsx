@@ -82,10 +82,13 @@ export function ConditionBadge({
       )}
     >
       <span
+        data-slot="condition-swatch"
         className={cn('size-2 shrink-0 rounded-full', meta.swatchClassName)}
         aria-hidden="true"
       />
-      <span>{compact ? meta.shortLabel : meta.label}</span>
+      <span key={meta.key} data-slot="condition-label">
+        {compact ? meta.shortLabel : meta.label}
+      </span>
     </Badge>
   )
 }

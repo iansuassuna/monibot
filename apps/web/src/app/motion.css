@@ -146,6 +146,22 @@
   }
 }
 
+/* The box stays put and the change happens inside it: the label arrives as a transcript line does. */
+.condition-preview [data-slot="condition-swatch"] {
+  transition: background-color var(--motion-hover) ease-out;
+}
+
+.condition-preview [data-slot="condition-label"] {
+  transition:
+    opacity var(--motion-short) var(--ease-out-ui),
+    translate var(--motion-short) var(--ease-out-ui);
+
+  @starting-style {
+    opacity: 0.65;
+    translate: 0 4px;
+  }
+}
+
 /* The mobile menu stays opaque and travels its full width: faded, its text mixes with the page's. */
 [data-sidebar="sidebar"][data-mobile="true"] {
   --tw-exit-opacity: 1;

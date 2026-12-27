@@ -95,7 +95,7 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
         <Card>
           <CardContent>
             <form ref={formRef} className="flex flex-col gap-3" onSubmit={submit}>
-              <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+              <div className="flex flex-wrap items-end gap-x-3 gap-y-3 sm:gap-x-4">
                 <div className="flex min-w-60 flex-1 flex-col gap-1.5">
                   <Label htmlFor="title" className="text-muted-foreground text-xs">
                     Título da sessão
@@ -144,11 +144,19 @@ export function CreateSessionForm({ children }: CreateSessionFormProps) {
 
                 <div className="flex flex-col gap-1.5">
                   <span className="font-medium text-muted-foreground text-xs">Célula 2×2</span>
-                  <ConditionBadge
-                    ragEnabled={ragEnabled}
-                    avatarEnabled={avatarEnabled}
-                    className="h-8 rounded-lg"
-                  />
+                  {/* The longest label holds the width: a switch must not move under the pointer. */}
+                  <div className="condition-preview grid *:col-start-1 *:row-start-1">
+                    <ConditionBadge
+                      ragEnabled={false}
+                      avatarEnabled={false}
+                      className="invisible h-8 rounded-lg"
+                    />
+                    <ConditionBadge
+                      ragEnabled={ragEnabled}
+                      avatarEnabled={avatarEnabled}
+                      className="h-8 w-full justify-start rounded-lg"
+                    />
+                  </div>
                 </div>
 
                 <div className="ml-auto flex items-center gap-2">

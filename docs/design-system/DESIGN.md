@@ -231,7 +231,8 @@ Os tempos e as regras ficam em `apps/web/src/app/motion.css`, por `data-slot`.
 | Recolher a barra lateral | Trilho, página e destaque mudam de largura juntos. Os ícones ficam no lugar e os rótulos somem antes de serem cortados. | 200 ms | 200 ms |
 | Barra lateral no celular | Painel opaco, que desliza a largura toda. O destaque não desliza dentro dele. | 200 ms | 140 ms |
 | Formulário "Nova sessão" | A altura abre, o conteúdo aparece e a seta gira (`CollapsibleReveal`). O título recebe o foco no primeiro quadro. | 200 ms | 140 ms |
-| Chave (`Switch`) | O botão desliza em 140 ms e a cor muda em 100 ms. O selo da condição muda na hora. | 140 ms | 140 ms |
+| Chave (`Switch`) | O botão desliza em 140 ms e a cor muda em 100 ms. | 140 ms | 140 ms |
+| Selo "Célula 2×2" do formulário | A caixa tem a largura do rótulo mais longo, para as chaves não saírem do lugar. Dentro dela, o rótulo novo sobe 4 px, de 65% a 100% de opacidade, e o ponto muda de cor com a chave. | 140 ms | imediato |
 | Menu, popover, seleção e dica | Escala de 98% a 100% a partir do botão de origem, com opacidade. | 110 ms | 100 ms |
 | Diálogo de confirmação | Fundo e caixa juntos. A caixa cresce do próprio centro. | 140 ms | 100 ms |
 
@@ -252,6 +253,7 @@ Os tempos e as regras ficam em `apps/web/src/app/motion.css`, por `data-slot`.
 | Usar | Evitar |
 | --- | --- |
 | Um fundo que desliza entre opções vizinhas | Um fundo que some de um item e aparece no outro |
+| Controle que fica no lugar quando o texto ao lado muda | Controle que foge do cursor ao ser clicado |
 | Painel lateral opaco, que desliza inteiro | Painel translúcido, com o texto dele sobre o da página |
 | Menu que cresce a partir do botão | Menu que cresce do centro e ainda desliza |
 | Página que troca sem transição | Página inteira, cartões ou linhas que entram em sequência |
