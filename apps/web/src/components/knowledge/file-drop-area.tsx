@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 
 export interface LoadedFile {
   name: string
+  /** Tells two readings apart, even of the same file. */
+  reading: number
   /** The text was changed after the file was read. */
   edited: boolean
 }
@@ -48,6 +50,7 @@ export function FileDropArea({ file, disabled, onFiles }: FileDropAreaProps) {
 
   return (
     <label
+      data-dragging={dragging || undefined}
       onDragOver={(event) => {
         if (!hasFiles(event)) return
         event.preventDefault()
@@ -65,7 +68,7 @@ export function FileDropArea({ file, disabled, onFiles }: FileDropAreaProps) {
         if (!disabled) onFiles(Array.from(event.dataTransfer.files))
       }}
       className={cn(
-        'relative flex cursor-pointer items-center gap-3 rounded-lg border border-input border-dashed bg-muted/30 p-3 transition-colors hover:bg-accent/50 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50',
+        'file-drop-area relative flex cursor-pointer items-center gap-3 rounded-lg border border-input border-dashed bg-muted/30 p-3 hover:bg-accent/50 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50',
         dragging && 'border-primary bg-accent'
       )}
     >
@@ -84,7 +87,7 @@ export function FileDropArea({ file, disabled, onFiles }: FileDropAreaProps) {
       <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-primary">
         <Upload className="size-4" aria-hidden="true" />
       </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
+      <span key={file?.reading} className={cn('flex min-w-0 flex-col gap-0.5', file && 'arrival')}>
         <span className="break-words font-medium text-sm">
           {file?.name ?? 'Arraste um arquivo de texto ou código'}
         </span>

@@ -80,12 +80,22 @@
 
 .collapsible-reveal {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 0fr;
   visibility: hidden;
 
   [data-state="open"] > & {
     grid-template-rows: 1fr;
     visibility: visible;
+  }
+}
+
+/* On a chevron inside the trigger, which has the state; utilities say how far it turns. */
+.collapsible-trigger-chevron {
+  transition: rotate var(--motion-short) ease-out;
+
+  [data-state="open"] > & {
+    transition: rotate var(--motion-expand) var(--ease-out-ui);
   }
 }
 
@@ -146,11 +156,34 @@
   }
 }
 
-/* The box stays put and the change happens inside it: the label arrives as a transcript line does. */
-.condition-preview [data-slot="condition-swatch"] {
-  transition: background-color var(--motion-hover) ease-out;
+/* A state changes in place: the box stays put and only its color travels. */
+.condition-preview [data-slot="condition-swatch"],
+.document-status {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    color var(--motion-hover) ease-out;
 }
 
+/* Marking what differs replaces no text, so a selection survives it. */
+.answer-difference {
+  transition:
+    background-color var(--motion-short) ease-out,
+    color var(--motion-short) ease-out;
+}
+
+/* The target answers the file at once and lets go of it slowly. */
+.file-drop-area {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    border-color var(--motion-hover) ease-out;
+
+  &[data-dragging] {
+    transition-duration: 0s;
+  }
+}
+
+/* New content arrives as a transcript line does, readable from the first frame. */
+.arrival,
 .condition-preview [data-slot="condition-label"] {
   transition:
     opacity var(--motion-short) var(--ease-out-ui),
@@ -159,6 +192,14 @@
   @starting-style {
     opacity: 0.65;
     translate: 0 4px;
+  }
+}
+
+.chart-tooltip {
+  transition: opacity var(--motion-menu) var(--ease-out-ui);
+
+  @starting-style {
+    opacity: 0;
   }
 }
 
