@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./typeset.css";
+@import "./motion.css";
 
 @custom-variant dark (&:is(.dark *));
 /* The call and its panel side by side: a wide window, or a low one such as a phone on its side. */
