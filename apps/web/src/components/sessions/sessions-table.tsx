@@ -31,6 +31,7 @@ import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
 import { describeRange, paginate } from '@/lib/pagination'
 import { cn } from '@/lib/utils'
+import { useThemeStore } from '@/stores/theme-store'
 import { ParticipantsCell } from './participants-cell'
 import { SessionActions } from './session-actions'
 import { ConditionText, SessionStatusBadge } from './session-badges'
@@ -89,6 +90,8 @@ export function SessionsTable() {
   const [query, setQuery] = useState('')
   const [requestedPage, setRequestedPage] = useState(1)
   const searchRef = useRef<HTMLInputElement>(null)
+  // The groups copy the colour of the selected item, so they start over when the theme changes.
+  const theme = useThemeStore((s) => s.resolvedTheme)
 
   usePageShortcut('/', () => searchRef.current?.focus())
 
@@ -124,6 +127,7 @@ export function SessionsTable() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <ToggleGroup
+            key={`status-${theme}`}
             type="single"
             value={statusFilter}
             onValueChange={(value) => {
@@ -151,6 +155,7 @@ export function SessionsTable() {
           />
 
           <ToggleGroup
+            key={`condition-${theme}`}
             type="single"
             value={conditionFilter === 'all' ? '' : conditionFilter}
             onValueChange={(value) => {

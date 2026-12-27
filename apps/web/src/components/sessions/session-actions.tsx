@@ -141,7 +141,8 @@ export function SessionActions({ session, ending, onEnd }: SessionActionsProps) 
         <AlertDialogContent
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            triggerRef.current?.focus()
+            // Runs after the exit animation, when a shortcut may already have moved the focus.
+            if (document.activeElement === document.body) triggerRef.current?.focus()
           }}
         >
           <AlertDialogHeader>
