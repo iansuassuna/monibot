@@ -147,7 +147,7 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 6 | Backend da chamada | Feita em 2026-12-25 (PRs 46, 47, 49 e 52), com chamada de voz completa no mesmo dia, local |
 | 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
 | 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Latência medida no mesmo dia, sem sinal de piora |
-| 7 | Frontend da chamada | Em andamento. Telas refeitas em 2026-12-26 (PRs 79 a 91), com chamadas reais no mesmo dia, local e no Railway |
+| 7 | Frontend da chamada | Feita em 2026-12-26. Telas refeitas no mesmo dia (PRs 79 a 91), com chamadas reais, local e no Railway |
 | 8 | Ports & Adapters | Aguarda |
 
 ### Etapa 1 — Backup e testes
@@ -716,7 +716,7 @@ Avaliação feita em 2026-12-20 com as notas das versões publicadas (Synapse 1.
 | 4 | Dados, um PR por tema: turno único (D1, feito); resposta que termina depois da saída (feito); questionário (D2, D6, D7, feito); configuração por sessão (D8 a D10, feito; D5 dispensado) | Só a máquina local |
 | 5 | Acesso: quem participou (D3, feito) e condição escondida do aluno (S2, feito) | — |
 | 6 | Medir a geração antecipada (feito: desligada) e escolher os modelos da coleta | Passo 4 |
-| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; latência medida) e etapa 7, com a avaliação do *Embedded Package*. Depois, repetir o teste externo | Passos 2 e 5 |
+| 7 | Nesta ordem: etapa 6 (feita em 2026-12-25), `matrix_2_0` com a senha compartilhada (modo trocado em 2026-12-25; chamadas de voz feitas, local e no Railway; latência medida), chaves por participante (em uso nas sessões novas desde 2026-12-26, local e no Railway; latência medida) e etapa 7, com a avaliação do *Embedded Package* (feita em 2026-12-26). Teste externo repetido no Railway no mesmo dia | Passos 2 e 5 |
 | 8 | Congelar o que afeta resposta ou latência, e também o modo do Element Call, e começar a coleta | Decisões 1, 2, 7 e 8 |
 
 As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) e podem andar em paralelo.
