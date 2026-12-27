@@ -17,7 +17,12 @@ import { isDeepStrictEqual } from 'node:util'
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
 import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
-import { type SessionEvent, type SessionEventType, sessionEventSchemas } from '@monibot/types'
+import {
+  pipelineConfigSchema,
+  type SessionEvent,
+  type SessionEventType,
+  sessionEventSchemas,
+} from '@monibot/types'
 import { eq } from 'drizzle-orm'
 import { AccessToken, AgentDispatchClient } from 'livekit-server-sdk'
 import { callAccountUserId } from '../src/lib/matrix-rtc'
@@ -33,6 +38,7 @@ const required = (name: string) => {
 const baseUrl = process.env.API_BASE_URL ?? `http://localhost:${process.env.API_PORT ?? 3001}`
 const agentSecret = required('AGENT_SECRET')
 const matrixSecret = required('MATRIX_WEBHOOK_SECRET')
+const homeserverUrl = process.env.MATRIX_HOMESERVER_URL ?? 'http://127.0.0.1:8008'
 const botUserId = process.env.MATRIX_BOT_USER_ID ?? '@monibot:localhost'
 const webOrigin = required('WEB_ORIGIN')
 const signUpCode = process.env.AUTH_SIGN_UP_CODE || undefined
@@ -233,6 +239,164 @@ await check('researcher creates sessions with explicit experimental flags', asyn
   audioOnlySessionId = audioSession.id
   return audio.status
 })
+
+interface ListedPipeline {
+  id: string
+  name: string
+  version: number
+  isDefault: boolean
+  availability: string
+  config: Record<string, unknown> & { llmModel: string }
+}
+let defaultPipeline: ListedPipeline | undefined
+let pipelineSessionId = ''
+
+/** Rooms the bot is in: every session created adds one. */
+async function botRooms() {
+  const url = new URL('/_matrix/client/v3/joined_rooms', homeserverUrl)
+  url.searchParams.set('user_id', botUserId)
+  const response = await fetch(url, {
+    headers: { authorization: `Bearer ${required('MATRIX_AS_TOKEN')}` },
+  })
+  assert(response.status === 200, `joined_rooms status ${response.status}`)
+  return ((await response.json()) as { joined_rooms: string[] }).joined_rooms.length
+}
+
+await check('students cannot see the pipelines (403)', async () => {
+  const { status, json } = await call('/api/pipelines', { cookie: student })
+  assert(status === 403, `status ${status}`)
+  expectEnvelopeError(json, 'FORBIDDEN')
+  return status
+})
+
+await check('the pipelines have one default and keep their versions between requests', async () => {
+  const answers = await Promise.all(
+    [1, 2, 3].map(() => call('/api/pipelines', { cookie: researcher }))
+  )
+  const lists = answers.map(({ json }) => dataOf<ListedPipeline[]>(json))
+  const [first = []] = lists
+  assert(first.filter(({ isDefault }) => isDefault).length === 1, 'exactly one default')
+  assert(
+    lists.every((list) => isDeepStrictEqual(list, first)),
+    'the first requests recorded different versions'
+  )
+  const text = answers[0]?.text ?? ''
+  assert(!/https?:|key|secret/i.test(text), 'an address or a credential was listed')
+  defaultPipeline = first.find(({ isDefault }) => isDefault)
+  return answers[0]?.status
+})
+
+await check('a pipeline that cannot run is refused before any call room exists', async () => {
+  const before = await botRooms()
+  const create = (body: object) =>
+    call('/api/sessions', { cookie: researcher, body: { title: 'E2E sem sala', ...body } })
+  const unknown = await create({ pipelineVersionId: crypto.randomUUID() })
+  assert(unknown.status === 409, `unknown version: ${unknown.status}`)
+  expectEnvelopeError(unknown.json, 'PIPELINE_UNAVAILABLE')
+  const both = await create({ pipelineVersionId: defaultPipeline?.id, llmModel: 'outro' })
+  assert(both.status === 400, `version and model together: ${both.status}`)
+  expectEnvelopeError(both.json, 'VALIDATION_ERROR')
+  if (defaultPipeline?.availability !== 'available') {
+    const down = await create({ pipelineVersionId: defaultPipeline?.id })
+    assert(down.status === 409, `unavailable version: ${down.status}`)
+    expectEnvelopeError(down.json, 'PIPELINE_UNAVAILABLE')
+  }
+  assert((await botRooms()) === before, 'a refused session left a call room')
+  return unknown.status
+})
+
+await check('sending a creation again returns its session, with a single call room', async () => {
+  assert(defaultPipeline, 'no default pipeline')
+  const { id, name, version, config, availability } = defaultPipeline
+  const isAvailable = availability === 'available'
+  const before = await botRooms()
+  const body = {
+    title: 'E2E pipeline',
+    ragEnabled: false,
+    avatarEnabled: false,
+    requestId: crypto.randomUUID(),
+    ...(isAvailable && { pipelineVersionId: id }),
+  }
+  const send = (changes = {}) =>
+    call('/api/sessions', { cookie: researcher, body: { ...body, ...changes } })
+  const attempts = [...(await Promise.all([send(), send()])), await send()]
+  const ids = attempts.map(({ json }) => dataOf<{ id: string }>(json).id)
+  assert(new Set(ids).size === 1, `created ${new Set(ids).size} sessions`)
+  const other = await send({ title: 'E2E outra' })
+  assert(other.status === 409, `another session under the same id: ${other.status}`)
+  assert((await botRooms()) === before + 1, 'more than one call room')
+  pipelineSessionId = ids[0] ?? ''
+  if (!isAvailable) {
+    // Without Ollama no session gets a pipeline, and the next checks need one.
+    await db
+      .update(tutoringSessions)
+      .set({
+        pipelineVersionId: id,
+        pipeline: { versionId: id, name, version, config: pipelineConfigSchema.parse(config) },
+      })
+      .where(eq(tutoringSessions.id, pipelineSessionId))
+  }
+  return attempts[0]?.status
+})
+
+await check('researchers and the agent read the pipeline; students never do', async () => {
+  const list = await call('/api/sessions', { cookie: researcher })
+  const agent = await call(`/api/sessions/${pipelineSessionId}`, {
+    headers: { 'x-agent-secret': agentSecret },
+  })
+  type Read = { id: string; pipeline: { versionId: string; config: unknown } | null }
+  const listed = dataOf<Read[]>(list.json).find(({ id }) => id === pipelineSessionId)
+  for (const session of [listed, dataOf<Read>(agent.json)]) {
+    assert(session?.pipeline?.versionId === defaultPipeline?.id, 'another version')
+    assert(isDeepStrictEqual(session?.pipeline?.config, defaultPipeline?.config), 'other settings')
+  }
+  const plain = dataOf<Read[]>(list.json).find(({ id }) => id === ragSessionId)
+  assert(plain?.pipeline === null, 'a pipeline was made up for a session without one')
+  for (const path of ['open', `${pipelineSessionId}/summary`]) {
+    const data = dataOf<object | object[]>(
+      (await call(`/api/sessions/${path}`, { cookie: student })).json
+    )
+    const fields = [data].flat().flatMap(Object.keys)
+    assert(fields.length > 0, `${path} is empty`)
+    assert(!fields.some((name) => /pipeline|model/i.test(name)), `${path} tells the student`)
+  }
+  return agent.status
+})
+
+await check(
+  'an agent that runs something else is refused, and the pipeline is exported',
+  async () => {
+    assert(defaultPipeline, 'no default pipeline')
+    const { llmModel, speechService, vadModel, embeddingModel, ...worker } = defaultPipeline.config
+    const report = (changes: object) =>
+      call(`/api/sessions/${pipelineSessionId}/inference-config`, {
+        headers: { 'x-agent-secret': agentSecret },
+        body: {
+          ...worker,
+          codeVersion: null,
+          agentsVersion: '0',
+          promptVersion: '0',
+          preemptiveGeneration: false,
+          ...changes,
+        },
+      })
+    const other = await report({ ttsModel: 'outra-voz' })
+    assert(other.status === 409, `another voice: ${other.status}`)
+    expectEnvelopeError(other.json, 'PIPELINE_UNAVAILABLE')
+    const same = await report({})
+    assert(same.status === 200, `its own configuration: ${same.status} ${same.text}`)
+    for (const dataset of ['evaluations', 'interactions', 'discarded-turns', 'participants']) {
+      const csv = await call(`/api/evaluations/export?dataset=${dataset}&format=csv`, {
+        cookie: researcher,
+      })
+      assert(
+        csv.text.includes('pipelineName,pipelineVersion,pipelineVersionId'),
+        `${dataset}: none`
+      )
+    }
+    return same.status
+  }
+)
 
 await check('student lists the open sessions', async () => {
   const { status, json } = await call('/api/sessions/open', { cookie: student })
@@ -1103,7 +1267,6 @@ await check(
   }
 )
 
-const homeserverUrl = process.env.MATRIX_HOMESERVER_URL ?? 'http://127.0.0.1:8008'
 const asToken = required('MATRIX_AS_TOKEN')
 let callSessionId = ''
 let callRoomId = ''

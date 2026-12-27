@@ -30,6 +30,10 @@ x-app-env: &app-env
   OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe}
   OLLAMA_LLM_MODEL: ${OLLAMA_LLM_MODEL:-llama3.1:8b}
   OLLAMA_EMBED_NUM_GPU: ${OLLAMA_EMBED_NUM_GPU:-}
+  # Run by the worker, shown and validated by the API: the two must agree.
+  WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
+  STT_LANGUAGE: ${STT_LANGUAGE:-pt}
+  TTS_MODEL: ${TTS_MODEL:-speaches-ai/piper-pt_BR-faber-medium}
   LLM_BASE_URL: ${LLM_BASE_URL:-}
   LLM_API_KEY: ${LLM_API_KEY:-}
   LLM_MODEL: ${LLM_MODEL:-}
@@ -213,9 +217,6 @@ services:
       <<: *app-env
       LIVEKIT_URL: ${LIVEKIT_CONTAINER_URL:-ws://host.docker.internal:7880}
       SPEACHES_BASE_URL: http://speaches:8000
-      WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
-      STT_LANGUAGE: ${STT_LANGUAGE:-pt}
-      TTS_MODEL: ${TTS_MODEL:-speaches-ai/piper-pt_BR-faber-medium}
       APP_COMMIT: ${APP_COMMIT:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on: [api, livekit, speaches, ollama]

@@ -16,7 +16,7 @@ import { createSession, endSession } from '../services/call.service'
 import { reportAgentPresence } from '../services/session-events.service'
 import { listParticipants } from '../services/session-participants.service'
 import {
-  getSession,
+  getSessionForAgent,
   getStudentSession,
   listOpenSessions,
   listSessions,
@@ -37,7 +37,7 @@ export const sessionsRoutes = new Hono()
   )
   .get('/turn-counts', requireResearcher, async (c) => c.json(success(await listTurnCounts()), 200))
   .get('/:id', requireAgentSecret, validate('param', idParamsSchema), async (c) =>
-    c.json(success(await getSession(c.req.valid('param').id)), 200)
+    c.json(success(await getSessionForAgent(c.req.valid('param').id)), 200)
   )
   .get('/:id/summary', requireSession, validate('param', idParamsSchema), async (c) =>
     c.json(success(await getStudentSession(c.req.valid('param').id)), 200)

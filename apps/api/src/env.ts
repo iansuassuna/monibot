@@ -1,7 +1,9 @@
-import { hostedLlmEnvSchema } from '@monibot/types'
+import { hostedLlmEnvSchema, speechEnvSchema } from '@monibot/types'
 import { z } from 'zod'
 
 const envSchema = z.object({
+  /** What the worker runs, to show and validate it: both must have the same values. */
+  ...speechEnvSchema.shape,
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3001),
   WEB_ORIGIN: z.url(),

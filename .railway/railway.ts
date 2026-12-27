@@ -26,6 +26,7 @@ const VOLUME_MB = 5000
 const EMBED_MODEL = 'nomic-embed-text-v2-moe'
 const WHISPER_MODEL = 'Systran/faster-whisper-small'
 const TTS_MODEL = 'speaches-ai/piper-pt_BR-faber-medium'
+const STT_LANGUAGE = 'pt'
 
 /** The `api` service holds the credentials; the others refer to them. */
 const livekit = {
@@ -156,6 +157,10 @@ export default defineRailway(() => {
       ELEMENT_CALL_URL: publicUrl('element-call'),
       OLLAMA_BASE_URL: privateUrl('ollama', 11434),
       OLLAMA_EMBED_MODEL: EMBED_MODEL,
+      // Run by the worker; the API shows and validates them.
+      WHISPER_MODEL,
+      TTS_MODEL,
+      STT_LANGUAGE,
       // Local runs may share this LiveKit project: under one name, either worker could take a call.
       LIVEKIT_AGENT_NAME: 'monibot-railway',
       // Copied from .env by `docker/railway/railway.sh secrets`.
@@ -198,7 +203,7 @@ export default defineRailway(() => {
       SPEACHES_BASE_URL: privateUrl('speaches', 8000),
       WHISPER_MODEL,
       TTS_MODEL,
-      STT_LANGUAGE: 'pt',
+      STT_LANGUAGE,
       LLM_BASE_URL: from('api', 'LLM_BASE_URL'),
       LLM_API_KEY: from('api', 'LLM_API_KEY'),
       LLM_MODEL: from('api', 'LLM_MODEL'),

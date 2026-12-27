@@ -13,20 +13,23 @@ import type {
 import { env } from '../env'
 import { finishEncryptedEntry } from '../lib/encrypted-entry'
 import { HttpError, upstreamUnavailable } from '../lib/http-error'
+import { KeyedQueue } from '../lib/keyed-queue'
 import { callAccountUserId, isAgentAccount, pollUntil, roomCreatedBy } from '../lib/matrix-rtc'
 import { sessionEventHub } from '../lib/session-event-hub'
 import { loginCallAccount, revokeCallAccount } from './call-account.service'
 import { ensureAgentDispatched, retireSessionAgent } from './livekit.service'
 import { findCallLivekitRoom, getLivekitTransport, getRoomState } from './matrix-client.service'
-import { closeCallRoom, createCallRoom } from './matrix-rooms.service'
+import { abandonCallRoom, closeCallRoom, createCallRoom } from './matrix-rooms.service'
 import {
   type CallParticipant,
   loginStudentOnNewDevice,
   removeStudentDevices,
 } from './matrix-students.service'
+import { resolvePipeline } from './pipelines.service'
 import { recordParticipant } from './session-participants.service'
 import {
   adoptCallRoom,
+  findSessionByRequest,
   getSessionRow,
   hasAdoptedCallRoom,
   insertSession,
@@ -37,9 +40,43 @@ import {
 
 const logger = createLogger('CallService')
 
-/** Creates a session with its own Matrix call room. */
+/** One attempt at a time, so that a repeated one finds the session of the first. */
+const creations = new KeyedQueue()
+
+/**
+ * Creates a session with its own Matrix call room. The pipeline is resolved before the room exists,
+ * and the session keeps that answer even if the catalog changes in the meantime.
+ */
 export async function createSession(input: CreateTutoringSession): Promise<TutoringSession> {
-  return insertSession(input, await createCallRoom(input.title))
+  const { requestId } = input
+  if (!requestId) return provisionSession(input)
+  return creations.run(requestId, async () => {
+    const created = await findSessionByRequest(requestId)
+    if (!created) return provisionSession(input)
+    if (!isSameRequest(created, input)) {
+      throw new HttpError(409, 'CONFLICT', 'This request id already created another session')
+    }
+    return created
+  })
+}
+
+const isSameRequest = (session: TutoringSession, input: CreateTutoringSession) =>
+  session.title === input.title &&
+  session.ragEnabled === input.ragEnabled &&
+  session.avatarEnabled === input.avatarEnabled &&
+  session.pipeline?.versionId === input.pipelineVersionId
+
+async function provisionSession(input: CreateTutoringSession): Promise<TutoringSession> {
+  const pipeline = input.pipelineVersionId
+    ? await resolvePipeline(input.pipelineVersionId)
+    : undefined
+  const roomId = await createCallRoom(input.title)
+  try {
+    return await insertSession(input, roomId, pipeline)
+  } catch (error) {
+    await abandonCallRoom(roomId)
+    throw error
+  }
 }
 
 /**

@@ -15,7 +15,7 @@ import {
   type Questionnaire,
   type UserEvaluation,
 } from '@monibot/types'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
 import { getSessionRow } from './sessions.service'
 import { calculateSusScore, meanLikert } from './sus-scoring.service'
@@ -62,6 +62,14 @@ export async function createEvaluation(
   return { ...row, createdAt: row.createdAt.toISOString() }
 }
 
+/** The pipeline a session was created with; empty in those that chose none. */
+const PIPELINE_SELECTION = {
+  pipelineVersionId: tutoringSessions.pipelineVersionId,
+  pipelineName: sql<string | null>`${tutoringSessions.pipeline}->>'name'`,
+  pipelineVersion: sql<number | null>`(${tutoringSessions.pipeline}->>'version')::int`,
+}
+const PIPELINE_COLUMNS = ['pipelineName', 'pipelineVersion', 'pipelineVersionId'] as const
+
 const INFERENCE_COLUMNS = inferenceConfigSchema.keyof().options
 
 /** For sessions without a recorded configuration: the columns are there, empty. */
@@ -98,6 +106,7 @@ export async function exportEvaluationRows(sessionId?: string) {
       callClient: tutoringSessions.callClient,
       callRoomEncrypted: tutoringSessions.callRoomEncrypted,
       inferenceConfig: tutoringSessions.inferenceConfig,
+      ...PIPELINE_SELECTION,
       userId: userEvaluations.userId,
       susAnswers: userEvaluations.susAnswers,
       susScore: userEvaluations.susCalculatedScore,
@@ -155,6 +164,7 @@ export const EVALUATION_EXPORT_COLUMNS = [
   'ragEnabled',
   'avatarEnabled',
   'llmModel',
+  ...PIPELINE_COLUMNS,
   'callClient',
   'callRoomEncrypted',
   'userId',
@@ -198,6 +208,7 @@ export async function exportInteractionRows(sessionId?: string) {
       callClient: tutoringSessions.callClient,
       callRoomEncrypted: tutoringSessions.callRoomEncrypted,
       inferenceConfig: tutoringSessions.inferenceConfig,
+      ...PIPELINE_SELECTION,
       studentTranscript: interactionLogs.studentTranscript,
       agentResponse: interactionLogs.agentResponse,
       answerEnding: interactionLogs.answerEnding,
@@ -231,6 +242,7 @@ export const INTERACTION_EXPORT_COLUMNS = [
   'ragEnabled',
   'avatarEnabled',
   'llmModel',
+  ...PIPELINE_COLUMNS,
   'callClient',
   'callRoomEncrypted',
   'studentTranscript',
@@ -261,6 +273,7 @@ export async function exportDiscardedTurnRows(sessionId?: string) {
       callClient: tutoringSessions.callClient,
       callRoomEncrypted: tutoringSessions.callRoomEncrypted,
       inferenceConfig: tutoringSessions.inferenceConfig,
+      ...PIPELINE_SELECTION,
       reason: discardedTurns.reason,
       studentTranscript: discardedTurns.studentTranscript,
       agentResponse: discardedTurns.agentResponse,
@@ -290,6 +303,7 @@ export const DISCARDED_TURN_EXPORT_COLUMNS = [
   'ragEnabled',
   'avatarEnabled',
   'llmModel',
+  ...PIPELINE_COLUMNS,
   'callClient',
   'callRoomEncrypted',
   'reason',
@@ -320,6 +334,7 @@ export async function exportParticipantRows(sessionId?: string) {
       callClient: tutoringSessions.callClient,
       callRoomEncrypted: tutoringSessions.callRoomEncrypted,
       inferenceConfig: tutoringSessions.inferenceConfig,
+      ...PIPELINE_SELECTION,
       userId: sessionParticipants.userId,
       userRole: users.role,
       joinedAt: sessionParticipants.joinedAt,
@@ -344,6 +359,7 @@ export const PARTICIPANT_EXPORT_COLUMNS = [
   'ragEnabled',
   'avatarEnabled',
   'llmModel',
+  ...PIPELINE_COLUMNS,
   'callClient',
   'callRoomEncrypted',
   'userId',
