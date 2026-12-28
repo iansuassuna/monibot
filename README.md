@@ -79,6 +79,8 @@ bun run up                      # everything, ready to use; the first run downlo
 | `bun run down` | Stops and removes the containers; the data stays in their volumes |
 | `bun run panel` | Opens a web panel to browse Synapse (*Synapse panel* below) |
 
+**In a git worktree**, `bun run up` stops at `.env not found`: the file is not in Git, so each worktree needs its own copy (`cp <main checkout>/.env .env`). The database and the models are the same ones, because the volumes have fixed names: a branch with a new migration changes the database that every checkout uses. Run only one stack at a time.
+
 `bun run up` keeps containers that are already running, and they keep the configuration they started with. **After updating from a version older than 2026-12-25**, stop MoniBot (Ctrl+C) and recreate Synapse and Element Call once, from the repository root. The accounts and rooms stay in Synapse's volume:
 
 ```bash

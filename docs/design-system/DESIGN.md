@@ -306,12 +306,24 @@ A avaliação mede a opinião do aluno: nenhum movimento pode sugerir uma respos
 - **O foco aparece na hora** e segue a navegação: título da etapa, resumo de erros, pergunta do link e agradecimento.
 - **Sem avanço automático, comemoração ou destaque por valor.**
 - Com movimento reduzido, a rolagem por JavaScript também é imediata.
+- **Toque duplo.** Quando um clique troca o que está sob o dedo, o segundo toque não pode agir sobre o conteúdo novo. Ao trocar de etapa, um toque a até 0,5 s e 40 px do anterior é ignorado (`isRepeatedTap`), contado de quando a tela nova aparece. Tocar em outro lugar e usar o teclado valem na hora.
 
 #### Qual tecnologia usar
 
 1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.
 2. **Web Animations API:** quando a distância precisa ser medida, como no seletor de estatística e no `AgentStatePill`.
 3. **Animate UI ou Motion:** só com uma necessidade que as duas primeiras não resolvam, e com aprovação, por ser dependência nova.
+
+#### Como revisar um movimento
+
+Um teste que passa é necessário, mas não basta: a aprovação é visual.
+
+1. **Repouso.** Comparar antes e depois, e com a tela do Stitch, em 1440 e 375 px, claro e escuro. Parado, nada pode ter mudado.
+2. **Quadro a quadro.** Ver a 1× e devagar: resposta no primeiro quadro, curva, chegada sem salto e origem do movimento.
+3. **Interrupção.** Inverter no meio do caminho, clicar várias vezes e fazer toque duplo no celular.
+4. **Nada ao redor se move.** Medir posição e tamanho dos vizinhos antes e depois. Um rótulo, uma borda ou um estado de espera não empurram a página.
+5. **Teclado, foco e movimento reduzido**, também para rolagem por JavaScript e Web Animations API.
+6. **Remover o que não ajuda.** Se o movimento não explica uma mudança, ele sai.
 
 #### Limites
 
