@@ -5,6 +5,8 @@ import {
   computeAudioLevelFromSamples,
   createPreviewStreamController,
   describeMicrophoneStatus,
+  followLevel,
+  levelPercentToDb,
   MIN_DBFS,
   normalizeAudioInputDevices,
   resolvePreferredAudioDeviceLabel,
@@ -250,5 +252,45 @@ describe('createPreviewStreamController (stopPreview release contract)', () => {
     controller.stop()
     expect(secondTrackStops).toBe(1)
     expect(closedContexts).toBe(2)
+  })
+})
+
+describe('followLevel', () => {
+  const run = (from: number, to: number, stepMs: number, steps: number) => {
+    let level = from
+    for (let step = 0; step < steps; step += 1) level = followLevel(level, to, stepMs)
+    return level
+  }
+
+  test('rises faster than it falls', () => {
+    expect(followLevel(0, 80, 50)).toBeGreaterThan(80 - followLevel(80, 0, 50))
+  })
+
+  test('moves the same on a 60 Hz and on a 120 Hz screen', () => {
+    expect(run(0, 80, 1000 / 60, 6)).toBeCloseTo(run(0, 80, 1000 / 120, 12), 5)
+    expect(run(80, 0, 1000 / 60, 6)).toBeCloseTo(run(80, 0, 1000 / 120, 12), 5)
+  })
+
+  test('never passes the measured level, even after a long pause between frames', () => {
+    expect(followLevel(0, 40, 5000)).toBe(40)
+    expect(followLevel(90, 40, 5000)).toBe(40)
+    expect(followLevel(10, 40, 16)).toBeLessThan(40)
+  })
+
+  test('reaches zero in silence, so that no bar stays faintly lit', () => {
+    expect(run(100, 0, 16, 90)).toBe(0)
+  })
+
+  test('stays put when no time has passed', () => {
+    expect(followLevel(30, 80, 0)).toBe(30)
+  })
+})
+
+describe('levelPercentToDb', () => {
+  test('gives back the dB that rmsToAudioLevel measured', () => {
+    for (const rms of [0, 0.01, 0.125, 0.5, 1]) {
+      const { levelDb, levelPercent } = rmsToAudioLevel(rms)
+      expect(Math.abs(levelPercentToDb(levelPercent) - levelDb)).toBeLessThanOrEqual(1)
+    }
   })
 })

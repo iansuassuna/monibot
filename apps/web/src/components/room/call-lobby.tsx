@@ -14,11 +14,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
-import {
-  MIN_DBFS,
-  type MicrophonePreviewStatus,
-  useMicrophonePreview,
-} from '@/hooks/use-microphone-preview'
+import { type MicrophonePreviewStatus, useMicrophonePreview } from '@/hooks/use-microphone-preview'
+import { MicrophoneMeter } from './microphone-meter'
 
 export type CallEntryPhase =
   | { kind: 'ready' }
@@ -37,18 +34,12 @@ export interface CallLobbyProps {
   onJoin: (selection: CallLobbyJoinSelection) => void
 }
 
-const METER_BAR_COUNT = 22
-const METER_BAR_HEIGHTS = [
-  16, 16, 18, 18, 20, 20, 20, 18, 18, 16, 16, 16, 16, 16, 16, 18, 18, 20, 20, 18, 16, 16,
-] as const
-
 /**
  * Controlled pre-call lobby screen (Stitch Screen 5) that prepares microphone selection and
  * level verification while preserving strict participant experimental blinding.
  */
 export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLobbyProps) {
   const titleId = useId()
-  const gradientId = useId()
   const mic = useMicrophonePreview()
 
   const isBusyPhase = phase.kind === 'connecting' || phase.kind === 'waiting-agent'
@@ -62,10 +53,6 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
     mic.stopPreview()
     onJoin(selection)
   }
-
-  const activeBars = mic.isPreviewActive
-    ? Math.min(METER_BAR_COUNT, Math.max(0, Math.round((mic.levelPercent / 100) * METER_BAR_COUNT)))
-    : 0
 
   const deviceOptions =
     mic.devices.length > 0
@@ -95,10 +82,7 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
                 variant="success"
                 className="gap-1.5 rounded-full px-2.5 py-1 font-medium text-xs"
               >
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 animate-pulse rounded-full bg-success"
-                />
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
                 Em andamento
               </Badge>
             ) : (
@@ -179,7 +163,7 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
                   size="sm"
                   onClick={mic.stopPreview}
                   disabled={isBusyPhase}
-                  className="h-9 shrink-0 rounded-lg px-3 text-xs"
+                  className="h-9 shrink-0 rounded-lg px-3 text-xs sm:w-38"
                 >
                   Pausar teste
                 </Button>
@@ -192,7 +176,7 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
                     void mic.startPreview()
                   }}
                   disabled={isBusyPhase || mic.status === 'requesting'}
-                  className="h-9 shrink-0 rounded-lg px-3 text-xs"
+                  className="h-9 shrink-0 rounded-lg px-3 text-xs sm:w-38"
                 >
                   {mic.status === 'requesting' ? (
                     <>
@@ -217,57 +201,7 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
               )}
             </div>
 
-            <div
-              data-slot="progress"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={mic.isPreviewActive ? mic.levelPercent : 0}
-              aria-label="Nível de entrada do microfone"
-              className="flex flex-col gap-1.5 pt-0.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-muted-foreground text-xs">
-                  Nível de entrada detectado
-                </span>
-                <span className="font-medium font-mono text-foreground text-xs tabular-nums">
-                  {mic.isPreviewActive ? `${mic.levelDb} dB` : `${MIN_DBFS} dB`}
-                </span>
-              </div>
-
-              <svg viewBox="0 0 412 24" className="h-6 w-full" aria-hidden="true">
-                <defs>
-                  <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="var(--primary)" />
-                    <stop offset="100%" stopColor="var(--success)" />
-                  </linearGradient>
-                </defs>
-                {METER_BAR_HEIGHTS.map((activeHeight, index) => {
-                  const isLit = index < activeBars
-                  const height = isLit ? activeHeight : 12
-                  const y = (24 - height) / 2
-                  const x = index * 19
-                  return (
-                    <rect
-                      // Fixed 22-slot meter coordinates never reorder.
-                      key={x}
-                      x={x}
-                      y={y}
-                      width={12}
-                      height={height}
-                      rx={3}
-                      fill={isLit ? `url(#${gradientId})` : 'var(--input)'}
-                    />
-                  )
-                })}
-              </svg>
-
-              <p className="text-muted-foreground text-xs leading-4">
-                {mic.isPreviewActive
-                  ? 'Fale uma frase curta para confirmar que as barras se movem.'
-                  : 'Clique em “Testar microfone” para conferir o nível da sua voz antes de entrar.'}
-              </p>
-            </div>
+            <MicrophoneMeter active={mic.isPreviewActive} subscribeLevel={mic.subscribeLevel} />
 
             {mic.errorMessage && (
               <Alert
@@ -367,40 +301,58 @@ function MicrophoneStatusBadge({ status }: { status: MicrophonePreviewStatus }) 
   switch (status) {
     case 'granted':
       return (
-        <Badge variant="success" className="gap-1 rounded-full px-2 py-0.5 font-medium text-xs">
+        <Badge
+          variant="success"
+          className="microphone-status gap-1 rounded-full px-2 py-0.5 font-medium text-xs"
+        >
           <Check aria-hidden="true" className="size-3" />
           Microfone autorizado
         </Badge>
       )
     case 'requesting':
       return (
-        <Badge variant="secondary" className="gap-1 rounded-full px-2 py-0.5 font-medium text-xs">
+        <Badge
+          variant="secondary"
+          className="microphone-status gap-1 rounded-full px-2 py-0.5 font-medium text-xs"
+        >
           <Spinner aria-hidden="true" className="size-3" />
           Solicitando acesso
         </Badge>
       )
     case 'denied':
       return (
-        <Badge variant="destructive" className="gap-1 rounded-full px-2 py-0.5 font-medium text-xs">
+        <Badge
+          variant="destructive"
+          className="microphone-status gap-1 rounded-full px-2 py-0.5 font-medium text-xs"
+        >
           Permissão bloqueada
         </Badge>
       )
     case 'no-device':
       return (
-        <Badge variant="warning" className="gap-1 rounded-full px-2 py-0.5 font-medium text-xs">
+        <Badge
+          variant="warning"
+          className="microphone-status gap-1 rounded-full px-2 py-0.5 font-medium text-xs"
+        >
           Sem microfone
         </Badge>
       )
     case 'busy':
       return (
-        <Badge variant="warning" className="gap-1 rounded-full px-2 py-0.5 font-medium text-xs">
+        <Badge
+          variant="warning"
+          className="microphone-status gap-1 rounded-full px-2 py-0.5 font-medium text-xs"
+        >
           Dispositivo ocupado
         </Badge>
       )
     case 'unsupported':
     case 'error':
       return (
-        <Badge variant="warning" className="gap-1 rounded-full px-2 py-0.5 font-medium text-xs">
+        <Badge
+          variant="warning"
+          className="microphone-status gap-1 rounded-full px-2 py-0.5 font-medium text-xs"
+        >
           Verificação indisponível
         </Badge>
       )
@@ -408,7 +360,7 @@ function MicrophoneStatusBadge({ status }: { status: MicrophonePreviewStatus }) 
       return (
         <Badge
           variant="secondary"
-          className="rounded-full bg-card px-2 py-0.5 font-medium text-muted-foreground text-xs ring-1 ring-border"
+          className="microphone-status rounded-full bg-card px-2 py-0.5 font-medium text-muted-foreground text-xs ring-1 ring-border"
         >
           Pronto para testar
         </Badge>
