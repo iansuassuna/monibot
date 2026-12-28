@@ -561,7 +561,7 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
   - **Teste de uma pipeline:** a API faz um pedido curto e fixo a cada serviço do rascunho, com os parâmetros exatos, sem dados de alunos nem do material. Nada é gravado, e o teste não é uma medida.
   - **Custo:** a tela diz quem pode cobrar, e só testa depois de confirmado. A resposta do LLM é interrompida no primeiro trecho.
   - **Limite do teste:** ele parte da API. O worker pode estar em outra rede e não é consultado.
-- [ ] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada.
+- [x] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada. Feito em 2026-12-28. O aviso some se o MoniBot sair da chamada, e o leitor de tela não o repete enquanto o aluno fala.
 - [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.
 
 **Regras que valem para todos os passos**
@@ -841,3 +841,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-28 | Voz do Piper tocada 8,8% mais rápida | Encontrado, sem correção. A voz `faber` gera áudio a 22 050 Hz, e o plugin de TTS o toca como 24 000 Hz: a fala sai mais rápida e mais aguda. Decidir antes da coleta, porque a correção muda a voz que o aluno ouve. |
 | 2026-12-28 | Ports & Adapters no pipeline de inferência | Aprovado pelo pesquisador, em seis passos ([etapa 8](#etapa-8--ports--adapters-e-pipelines)). Substitui o escopo de 2026-12-17, que incluía a chamada e o Matrix. Ordem fixa das etapas, com peças trocáveis. |
 | 2026-12-28 | Conexões com serviços de inferência | Aprovado, no modelo misto: um protocolo novo entra por código; endereço, credencial e modelo são cadastrados na página, sem novo deploy, dentro do que a instalação permite. |
+| 2026-12-28 | Aviso "Ouvindo você…" na conversa | **Muda o que o aluno vê.** Enquanto ele fala, a conversa mostra "Ouvindo você…"; depois, "Entendendo sua pergunta…", que já existia. Igual nas quatro condições. Não muda prompt, modelo, busca nem medidas, e nada é gravado. Sessões a partir da versão com o PR #118 têm o aviso; o código de cada sessão está em `codeVersion`. |

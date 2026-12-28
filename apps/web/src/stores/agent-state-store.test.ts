@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import type { AgentSource } from '@monibot/types'
+import { inlineActivityOf } from '@/lib/labels'
 import { useAgentStateStore } from './agent-state-store'
 
 const SOURCE: AgentSource = {
@@ -93,5 +94,49 @@ describe('applySpeech', () => {
   test('an answer whose words never arrived still shows when it ends', () => {
     store().applyEvent({ state: 'idle', at: 1, turnId: 'a', agentResponse: 'Pense.' })
     expect(texts()).toEqual(['Pense.'])
+  })
+})
+
+describe('while the student speaks', () => {
+  const store = () => useAgentStateStore.getState()
+  const texts = () => store().transcript.map(({ text }) => text)
+  const activity = () => inlineActivityOf(store())
+  const TURN = '00000000-0000-4000-8000-00000000000a'
+
+  beforeEach(() => {
+    store().reset()
+    store().applyPresence(true)
+  })
+
+  test('the line follows the question from the speech to the answer', () => {
+    store().applyEvent({ state: 'listening', at: 1 })
+    expect(activity()).toBe('Ouvindo você…')
+    store().applyEvent({ state: 'understanding', at: 2 })
+    expect(activity()).toBe('Entendendo sua pergunta…')
+    expect(texts()).toEqual([])
+    store().applyEvent({ state: 'thinking', at: 3, turnId: TURN, studentTranscript: 'O que é?' })
+    expect(activity()).toBe('Pensando na explicação…')
+    expect(texts()).toEqual(['O que é?'])
+    store().applyEvent({ state: 'speaking', at: 4, turnId: TURN })
+    expect(activity()).toBeUndefined()
+  })
+
+  test('noise leaves nothing behind', () => {
+    store().applyEvent({ state: 'listening', at: 1 })
+    store().applyEvent({ state: 'idle', at: 2 })
+    expect(activity()).toBeUndefined()
+    expect(texts()).toEqual([])
+  })
+
+  test('a late event does not bring back a line that is over', () => {
+    store().applyEvent({ state: 'speaking', at: 5 })
+    store().applyEvent({ state: 'listening', at: 4 })
+    expect(activity()).toBeUndefined()
+  })
+
+  test('a MoniBot that dropped out of the call is not listening', () => {
+    store().applyEvent({ state: 'listening', at: 1 })
+    store().applyPresence(false)
+    expect(activity()).toBeUndefined()
   })
 })

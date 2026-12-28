@@ -1,6 +1,5 @@
 'use client'
 
-import type { AgentState } from '@monibot/types'
 import { ArrowDown, BookOpen, MessagesSquare } from 'lucide-react'
 import { useState } from 'react'
 import { RagSourceCard } from '@/components/domain/rag-source-card'
@@ -8,17 +7,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { sourceDetail } from '@/lib/labels'
+import { inlineActivityOf, sourceDetail } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useAgentStateStore } from '@/stores/agent-state-store'
 import { AgentMessage } from './agent-message'
 import { useTranscriptScroll } from './transcript-scroll'
-
-const INLINE_ACTIVITY_LABELS: Partial<Record<AgentState, string>> = {
-  understanding: 'Entendendo sua pergunta…',
-  searching_rag: 'Consultando o material…',
-  thinking: 'Pensando na explicação…',
-}
 
 const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
   hour: '2-digit',
@@ -84,7 +77,7 @@ export function SidePanel({ arriving }: SidePanelProps) {
   const sourcesShown = useAgentStateStore((state) => state.sourcesShown)
   const { content, away, jumpToLatest, followGrowth } = useTranscriptScroll()
   const isGrowing = agentState === 'speaking' && transcript.at(-1)?.live === true
-  const inlineActivity = INLINE_ACTIVITY_LABELS[agentState]
+  const inlineActivity = useAgentStateStore(inlineActivityOf)
   // Reopening the panel should paint existing history immediately.
   const [history] = useState(() => new Set(transcript.map((entry) => entry.id)))
   const [initialSources] = useState(sources)
@@ -175,6 +168,9 @@ export function SidePanel({ arriving }: SidePanelProps) {
                   <div
                     role="status"
                     aria-live="polite"
+                    // The header's pill already says it, and a screen reader that repeats it here
+                    // would talk over the student, into the microphone.
+                    aria-hidden={agentState === 'listening'}
                     className="flex items-center gap-2 self-start rounded-xl border border-border bg-muted/80 px-3 py-2 text-[12.5px] text-muted-foreground"
                   >
                     <span>{inlineActivity}</span>
