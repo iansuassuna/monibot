@@ -35,6 +35,25 @@ export const AGENT_STATE_LABELS: Record<AgentState, string> = {
   speaking: 'Falando',
 }
 
+const INLINE_ACTIVITY_LABELS: Partial<Record<AgentState, string>> = {
+  listening: 'Ouvindo você…',
+  understanding: 'Entendendo sua pergunta…',
+  searching_rag: 'Consultando o material…',
+  thinking: 'Pensando na explicação…',
+}
+
+/**
+ * The line under the conversation while something is going on. A MoniBot that left does nothing,
+ * whatever he was last known to be doing.
+ */
+export const inlineActivityOf = ({
+  state,
+  agentPresent,
+}: {
+  state: AgentState
+  agentPresent: boolean
+}): string | undefined => (agentPresent ? INLINE_ACTIVITY_LABELS[state] : undefined)
+
 export const METRIC_LABELS: Record<LatencyMetric, string> = {
   sttLatencyMs: 'STT',
   ragLatencyMs: 'RAG',

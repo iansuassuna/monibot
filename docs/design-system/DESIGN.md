@@ -285,6 +285,7 @@ Cada estado do MoniBot tem **um** indicador em movimento:
 | Falando | As barras mudam de altura, a cada 0,9 s |
 
 - **O indicador vem do estado, nunca de um volume.** Só o medidor do microfone responde a áudio, e só ao áudio medido.
+- **Aviso na conversa.** Uma linha só, no fim da transcrição, que troca de texto no mesmo lugar: "Ouvindo você…", "Entendendo sua pergunta…", "Consultando o material…" e "Pensando na explicação…". Some quando a resposta começa ou o MoniBot sai.
 - **Uma atividade, um movimento.** Os três pontos da transcrição ficam parados em telas largas, onde a pílula já mostra a mesma atividade; no celular, onde a pílula só tem ícone e texto, eles se movem.
 - **O painel fecha sem animação.** Ele não pode sair devagar sem cobrir o vídeo ou redimensioná-lo quadro a quadro.
 - **O esqueleto tem a altura do conteúdo**, na lista de monitorias e na entrada, para que nada salte quando os dados chegam.
