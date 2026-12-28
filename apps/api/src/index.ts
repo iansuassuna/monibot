@@ -6,6 +6,7 @@ import { success } from './lib/envelope'
 import { errorHandler, notFoundHandler } from './middlewares/error.middleware'
 import { requestLogger } from './middlewares/request-logger.middleware'
 import { callRoutes } from './routes/call.routes'
+import { connectionsRoutes } from './routes/connections.routes'
 import { evaluationsRoutes } from './routes/evaluations.routes'
 import { knowledgeRoutes } from './routes/knowledge.routes'
 import { matrixRoutes } from './routes/matrix.routes'
@@ -31,6 +32,7 @@ const app = new Hono()
   .route('/sessions', callRoutes)
   .route('/sessions', sessionsRoutes)
   .route('/pipelines', pipelinesRoutes)
+  .route('/connections', connectionsRoutes)
   .route('/telemetry', telemetryRoutes)
   .route('/evaluations', evaluationsRoutes)
   .route('/matrix', matrixRoutes)

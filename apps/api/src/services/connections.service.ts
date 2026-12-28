@@ -1,0 +1,342 @@
+import {
+  connectionCredentials,
+  connectionRevisions,
+  connections,
+  type DbExecutor,
+  getDb,
+} from '@monibot/db'
+import { createLogger } from '@monibot/logger'
+import { checkEndpoint, createPinnedFetch, EndpointRefusedError } from '@monibot/outbound'
+import {
+  type Connection,
+  type ConnectionList,
+  type CreateConnection,
+  type CreateConnectionRevision,
+  environmentConnections,
+  type SetConnectionCredential,
+  stagesOfConnection,
+  type UpdateConnection,
+} from '@monibot/types'
+import { and, desc, eq, sql } from 'drizzle-orm'
+import { credentialVault, env, hostedLlm, trustedEndpoints } from '../env'
+import { type ProbeResult, probeConnection } from '../lib/connection-probe'
+import type { CredentialVault } from '../lib/credential-vault'
+import { HttpError, notFound } from '../lib/http-error'
+
+const logger = createLogger('ConnectionsService')
+
+const pinnedFetch = createPinnedFetch({ trusted: trustedEndpoints })
+
+const ENVIRONMENT = environmentConnections({
+  ollamaUrl: env.OLLAMA_BASE_URL,
+  speachesUrl: env.SPEACHES_BASE_URL,
+  hosted: hostedLlm,
+})
+
+/** Reading the screen again does not ask the services again; the test button does. */
+const ENVIRONMENT_PROBE_TTL_MS = 60_000
+const ENVIRONMENT_PROBE_TIMEOUT_MS = 3000
+/** Between two tests of one connection. */
+const TEST_INTERVAL_MS = 3000
+
+interface EnvironmentProbe {
+  at: number
+  result: Promise<ProbeResult>
+}
+const environmentProbes = new Map<string, EnvironmentProbe>()
+const lastTests = new Map<string, number>()
+
+async function describeEnvironment(
+  connection: (typeof ENVIRONMENT)[number],
+  isTest = false
+): Promise<Connection> {
+  let probe = environmentProbes.get(connection.id)
+  if (!probe || isTest || Date.now() - probe.at > ENVIRONMENT_PROBE_TTL_MS) {
+    probe = {
+      at: Date.now(),
+      result: probeConnection({
+        adapterId: connection.adapterId,
+        endpoint: connection.endpoint,
+        credential: connection.id === 'env-hosted-llm' ? hostedLlm?.apiKey : undefined,
+        // Set by whoever deploys, as every other service in the environment.
+        fetch: (input, init) => fetch(input, init),
+        timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
+      }),
+    }
+    environmentProbes.set(connection.id, probe)
+  }
+  const { models, ...result } = await probe.result
+  return {
+    ...connection,
+    ...result,
+    checkedAt: new Date(probe.at).toISOString(),
+    revision: null,
+    models: withRevision(models, connection.revisionId),
+  }
+}
+
+const withRevision = (models: ProbeResult['models'], connectionRevisionId: string) =>
+  models.map((model) => ({ ...model, connectionRevisionId }))
+
+/** Every managed revision, the newest of each connection first. Never reads a credential. */
+async function readRevisions(executor: DbExecutor = getDb()) {
+  return executor
+    .select({
+      connection: connections,
+      revision: connectionRevisions,
+      hasCredential: sql<boolean>`${connectionCredentials.revisionId} is not null`,
+    })
+    .from(connections)
+    .innerJoin(connectionRevisions, eq(connectionRevisions.connectionId, connections.id))
+    .leftJoin(connectionCredentials, eq(connectionCredentials.revisionId, connectionRevisions.id))
+    .orderBy(connections.name, connections.id, desc(connectionRevisions.revision))
+}
+
+function describeManaged({
+  connection,
+  revision,
+  hasCredential,
+}: Awaited<ReturnType<typeof readRevisions>>[number]): Connection {
+  return {
+    id: connection.id,
+    revisionId: revision.id,
+    revision: revision.revision,
+    name: connection.name,
+    source: 'managed',
+    adapterId: revision.adapterId,
+    stages: stagesOfConnection(revision.adapterId, true),
+    endpoint: revision.endpoint,
+    // Trust may have been withdrawn since: what is no longer trusted is no longer "here".
+    location: trustedEndpoints.has(new URL(revision.endpoint).origin) ? 'installation' : 'external',
+    credential: revision.needsCredential ? (hasCredential ? 'set' : 'missing') : 'not_needed',
+    enabled: connection.enabled,
+    reachability: revision.reachability,
+    checkedAt: revision.checkedAt?.toISOString() ?? null,
+    problem: revision.problem,
+    credentialProved: revision.credentialProved,
+    models: withRevision(revision.models, revision.id),
+  }
+}
+
+/** Every revision a saved pipeline may name, the old ones included. */
+export async function listConnectionRevisions(): Promise<Connection[]> {
+  const [environment, managed] = await Promise.all([
+    Promise.all(ENVIRONMENT.map((connection) => describeEnvironment(connection))),
+    readRevisions(),
+  ])
+  return [...environment, ...managed.map(describeManaged)]
+}
+
+/** Each connection as it is now. */
+export async function listConnections(): Promise<ConnectionList> {
+  const current = new Map<string, Connection>()
+  for (const connection of await listConnectionRevisions()) {
+    if (!current.has(connection.id)) current.set(connection.id, connection)
+  }
+  return { connections: [...current.values()], canAdd: credentialVault !== undefined }
+}
+
+async function getConnection(id: string): Promise<Connection> {
+  const connection = (await readRevisions()).find((row) => row.connection.id === id)
+  if (!connection) throw notFound('Connection')
+  return describeManaged(connection)
+}
+
+function requireVault(): CredentialVault {
+  if (credentialVault) return credentialVault
+  throw new HttpError(
+    409,
+    'CONNECTIONS_DISABLED',
+    'CONNECTIONS_KEYS is not set, so credentials cannot be stored'
+  )
+}
+
+function assertEndpointAllowed(endpoint: string): string {
+  try {
+    return checkEndpoint(endpoint, trustedEndpoints).url.href.replace(/\/+$/, '')
+  } catch (error) {
+    if (!(error instanceof EndpointRefusedError)) throw error
+    throw new HttpError(422, 'VALIDATION_ERROR', 'This endpoint is not allowed', {
+      field: 'endpoint',
+      reason: error.reason,
+    })
+  }
+}
+
+async function addRevision(
+  tx: DbExecutor,
+  values: { connectionId: string; revision: number; adapterId: string },
+  { endpoint, needsCredential, credential }: Omit<CreateConnectionRevision, 'basedOn'>,
+  vault: CredentialVault
+): Promise<void> {
+  const [row] = await tx
+    .insert(connectionRevisions)
+    .values({ ...values, endpoint, needsCredential })
+    .returning({ id: connectionRevisions.id })
+  if (!row) throw new Error('Insert into connection_revisions returned no row')
+  if (needsCredential && credential) {
+    await tx
+      .insert(connectionCredentials)
+      .values({ revisionId: row.id, sealed: vault.seal(credential, row.id) })
+  }
+}
+
+export async function createConnection({
+  name,
+  adapterId,
+  ...destination
+}: CreateConnection): Promise<Connection> {
+  const vault = requireVault()
+  const endpoint = assertEndpointAllowed(destination.endpoint)
+  const id = await getDb().transaction(async (tx) => {
+    const [row] = await tx.insert(connections).values({ name }).returning({ id: connections.id })
+    if (!row) throw new Error('Insert into connections returned no row')
+    const first = { connectionId: row.id, revision: 1, adapterId }
+    await addRevision(tx, first, { ...destination, endpoint }, vault)
+    return row.id
+  })
+  logger.info('Connection added', { connectionId: id, adapterId })
+  return getConnection(id)
+}
+
+/** The newest revision of a connection, which nobody else can change until the transaction ends. */
+async function lockCurrentRevision(tx: DbExecutor, connectionId: string, expected: string) {
+  const [locked] = await tx
+    .select({ id: connections.id })
+    .from(connections)
+    .where(eq(connections.id, connectionId))
+    .for('update')
+  if (!locked) throw notFound('Connection')
+  const [current] = await tx
+    .select()
+    .from(connectionRevisions)
+    .where(eq(connectionRevisions.connectionId, connectionId))
+    .orderBy(desc(connectionRevisions.revision))
+    .limit(1)
+  if (current?.id !== expected) {
+    throw new HttpError(409, 'CONFLICT', 'The connection was changed by someone else')
+  }
+  return current
+}
+
+/** Points a connection somewhere else. Pipelines keep the revision they were saved with. */
+export async function reviseConnection(
+  id: string,
+  { basedOn, ...destination }: CreateConnectionRevision
+): Promise<Connection> {
+  const vault = requireVault()
+  const endpoint = assertEndpointAllowed(destination.endpoint)
+  await getDb().transaction(async (tx) => {
+    const { adapterId, revision } = await lockCurrentRevision(tx, id, basedOn)
+    const next = { connectionId: id, revision: revision + 1, adapterId }
+    await addRevision(tx, next, { ...destination, endpoint }, vault)
+  })
+  logger.info('Connection revised', { connectionId: id })
+  return getConnection(id)
+}
+
+const UNTESTED = {
+  reachability: 'not_verified',
+  checkedAt: null,
+  problem: null,
+  credentialProved: null,
+} as const
+
+/** Replaces the credential of the current revision. Pipelines are not affected: the address stays. */
+export async function setCredential(
+  id: string,
+  { revisionId, credential }: SetConnectionCredential
+): Promise<Connection> {
+  const sealed = requireVault().seal(credential, revisionId)
+  await getDb().transaction(async (tx) => {
+    const { needsCredential } = await lockCurrentRevision(tx, id, revisionId)
+    if (!needsCredential) {
+      throw new HttpError(409, 'CONFLICT', 'This connection does not use a credential')
+    }
+    await tx
+      .insert(connectionCredentials)
+      .values({ revisionId, sealed })
+      .onConflictDoUpdate({
+        target: connectionCredentials.revisionId,
+        set: { sealed, updatedAt: new Date() },
+      })
+    await tx.update(connectionRevisions).set(UNTESTED).where(eq(connectionRevisions.id, revisionId))
+  })
+  logger.info('Connection credential replaced', { connectionId: id })
+  return getConnection(id)
+}
+
+export async function updateConnection(id: string, changes: UpdateConnection): Promise<Connection> {
+  const [row] = await getDb()
+    .update(connections)
+    .set({ ...changes, updatedAt: new Date() })
+    .where(eq(connections.id, id))
+    .returning({ id: connections.id })
+  if (!row) throw notFound('Connection')
+  logger.info('Connection updated', { connectionId: id, enabled: changes.enabled })
+  return getConnection(id)
+}
+
+/** The stored credential of a revision. For the test and for the worker's grant, and nothing else. */
+async function openCredential(revisionId: string): Promise<{ credential: string; sealed: string }> {
+  const [row] = await getDb()
+    .select({ sealed: connectionCredentials.sealed })
+    .from(connectionCredentials)
+    .where(eq(connectionCredentials.revisionId, revisionId))
+  if (!row) throw new Error('The connection has no credential')
+  return { credential: requireVault().open(row.sealed, revisionId), sealed: row.sealed }
+}
+
+async function probeManaged(connection: Connection): Promise<ProbeResult & { sealed?: string }> {
+  const failed = (problem: 'credential_missing' | 'credential_unreadable'): ProbeResult => ({
+    reachability: 'not_verified',
+    problem,
+    credentialProved: false,
+    models: [],
+  })
+  if (connection.credential === 'missing') return failed('credential_missing')
+  let opened: { credential: string; sealed: string } | undefined
+  if (connection.credential === 'set') {
+    try {
+      opened = await openCredential(connection.revisionId)
+    } catch (error) {
+      logger.error('Could not open a connection credential', { connectionId: connection.id, error })
+      return failed('credential_unreadable')
+    }
+  }
+  const result = await probeConnection({
+    adapterId: connection.adapterId,
+    endpoint: connection.endpoint,
+    credential: opened?.credential,
+    fetch: pinnedFetch,
+  })
+  return { ...result, sealed: opened?.sealed }
+}
+
+/** Tests a connection from the API. The worker may be on another network, and is not asked. */
+export async function testConnection(id: string): Promise<Connection> {
+  const environment = ENVIRONMENT.find((connection) => connection.id === id)
+  const connection = environment ?? (await getConnection(id))
+  const now = Date.now()
+  if (now - (lastTests.get(id) ?? 0) < TEST_INTERVAL_MS) {
+    throw new HttpError(429, 'TOO_MANY_REQUESTS', 'This connection was tested a moment ago')
+  }
+  lastTests.set(id, now)
+  if (environment) return describeEnvironment(environment, true)
+
+  const { sealed, ...result } = await probeManaged(await getConnection(id))
+  const revisionId = connection.revisionId
+  await getDb()
+    .update(connectionRevisions)
+    .set({ ...result, checkedAt: new Date(now) })
+    .where(
+      and(
+        eq(connectionRevisions.id, revisionId),
+        // A credential replaced during the test was not the one tested.
+        sealed === undefined
+          ? undefined
+          : sql`exists (select 1 from ${connectionCredentials} where ${connectionCredentials.revisionId} = ${revisionId} and ${connectionCredentials.sealed} = ${sealed})`
+      )
+    )
+  return getConnection(id)
+}

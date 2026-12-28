@@ -1,4 +1,5 @@
 export * from './common'
+export * from './connections'
 export * from './constants'
 export * from './evaluations'
 export * from './inference'

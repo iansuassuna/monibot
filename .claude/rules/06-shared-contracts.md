@@ -20,6 +20,7 @@ packages/types/src/
 ├── knowledge.ts      # documents, chunks, retrieval
 ├── pipelines.ts      # v1 pipeline of a session: one flat object, speech fixed per deployment
 ├── pipeline-adapters.ts # stages, adapters that exist in code, connections and models (public part)
+├── connections.ts    # what researchers may see and change of a connection; the environment's own
 ├── pipeline-config.ts   # v2 configuration, reader of stored v1/v2, validation issues
 ├── sessions.ts       # tutoring sessions, call credentials, agent dispatch and presence
 ├── telemetry.ts      # interaction logs, agent state, analytics

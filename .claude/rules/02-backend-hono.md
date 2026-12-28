@@ -94,6 +94,12 @@ Every error response is:
 - Worker endpoints (`POST /telemetry/logs`, RAG retrieval called by the worker): `requireAgentSecret` compares `x-agent-secret` against `env.AGENT_SECRET` with a timing-safe comparison. Never accept both auth modes on the same route implicitly.
 - Matrix application service (`/api/matrix`): requires the homeserver's token and reads nothing from the body.
 
+## Connections
+
+- `connections.service.ts` is the only place that reads `connection_credentials`. A credential goes in and never comes out: no DTO, error, log or export has it, not even in part. Report a failure by its code (`CONNECTION_PROBLEMS`), never by the service's own words, which can quote the key.
+- Another endpoint is another revision, and its credential is typed again. Another credential keeps the revision.
+- The environment's connections (`environmentConnections`) are read-only and have no row.
+
 ## External calls
 
 - Ollama (`/api/embed`, `/api/chat`), LiveKit server SDK, and Matrix client-server API calls live in their own service files with a timeout (`AbortSignal.timeout(ms)`) and map failures to `UPSTREAM_UNAVAILABLE`.
