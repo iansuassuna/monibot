@@ -22,7 +22,6 @@ import {
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSignOut } from '@/hooks/use-sign-out'
-import { PIPELINE_MANAGEMENT_ENABLED, PIPELINE_MANAGEMENT_HREF } from '@/lib/pipeline-management'
 import { cn } from '@/lib/utils'
 import { useThemeStore } from '@/stores/theme-store'
 
@@ -37,9 +36,7 @@ export const NAV_ITEMS = [
     label: 'Base de conhecimento',
     icon: BookOpen,
   },
-  ...(PIPELINE_MANAGEMENT_ENABLED
-    ? [{ href: PIPELINE_MANAGEMENT_HREF, label: 'Pipelines', icon: Workflow }]
-    : []),
+  { href: '/dashboard/pipelines', label: 'Pipelines', icon: Workflow },
   {
     href: '/dashboard/connections',
     label: 'Conexões',

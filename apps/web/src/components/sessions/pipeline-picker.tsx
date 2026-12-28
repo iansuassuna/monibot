@@ -13,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { usePipelines } from '@/hooks/queries/pipelines'
 import { describeError } from '@/lib/errors'
-import { PIPELINE_MANAGEMENT_ENABLED, PIPELINE_MANAGEMENT_HREF } from '@/lib/pipeline-management'
 import { filterPipelines, type PipelineEntry, UNAVAILABLE_REASONS } from '@/lib/pipelines'
 import { useSessionDraftStore } from '@/stores/session-draft-store'
 import { PipelineDetails } from './pipeline-details'
@@ -81,18 +80,16 @@ export function PipelinePicker({
             </span>
           )}
         </h3>
-        {PIPELINE_MANAGEMENT_ENABLED && (
-          <Link
-            ref={manageRef}
-            href={PIPELINE_MANAGEMENT_HREF}
-            aria-disabled={disabled}
-            onNavigate={(event) => (disabled ? event.preventDefault() : setManaging(true))}
-            className="inline-flex items-center gap-1 rounded-sm font-medium text-[13px] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            Gerenciar pipelines
-            <ArrowUpRight aria-hidden="true" className="size-3.5" />
-          </Link>
-        )}
+        <Link
+          ref={manageRef}
+          href="/dashboard/pipelines"
+          aria-disabled={disabled}
+          onNavigate={(event) => (disabled ? event.preventDefault() : setManaging(true))}
+          className="inline-flex items-center gap-1 rounded-sm font-medium text-[13px] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          Gerenciar pipelines
+          <ArrowUpRight aria-hidden="true" className="size-3.5" />
+        </Link>
       </div>
 
       <div className="grid overflow-hidden rounded-lg border grid-cols-[minmax(0,1fr)] sm:h-72 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

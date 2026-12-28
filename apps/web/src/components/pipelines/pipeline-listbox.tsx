@@ -31,7 +31,7 @@ interface PipelineListboxProps<Entry extends PipelineEntry> {
   groups: readonly PipelineGroup<Entry>[]
   selectedId: string | undefined
   onSelect: (entry: Entry) => void
-  /** A few words on the right of the row, such as why it cannot be used. */
+  /** A few words before the model, where they are never cut, such as why it cannot be used. */
   noteOf?: (entry: Entry) => string | undefined
   disabled?: boolean
   className?: string
@@ -151,8 +151,8 @@ export function PipelineListbox<Entry extends PipelineEntry>({
                         !selected && 'text-muted-foreground'
                       )}
                     >
+                      {note && `${note} · `}
                       {modelLabel(llm.model)} · {llm.service}
-                      {note && ` · ${note}`}
                     </span>
                   </span>
                   <Check

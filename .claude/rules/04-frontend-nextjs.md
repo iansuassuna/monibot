@@ -17,7 +17,7 @@ apps/web/src/
 │   ├── dashboard/                  # researcher shell: sidebar, no site header
 │   ├── dashboard/knowledge/        # knowledge studio + RAG playground
 │   ├── dashboard/sessions/         # session management
-│   ├── dashboard/pipelines/        # prototype, only under `next dev` (404 in a production build)
+│   ├── dashboard/pipelines/        # drafts, publishing and history of pipelines
 │   ├── dashboard/connections/      # services the pipelines run on; credentials go in and never come back
 │   ├── dashboard/analytics/        # scientific telemetry dashboard
 │   ├── room/[sessionId]/           # live tutoring room (Element Call widget); passes the site header to the client room as a slot
@@ -130,7 +130,7 @@ export function useSessions() {
 - When the sources disagree: research invariants (`CLAUDE.md`) and the validated questionnaire items first, then the exceptions listed in the design system's `README.md`, then `DESIGN.md`, then the Stitch screens. The screens are mockups: never copy their data, thresholds, questions or claims about the study.
 - If a change must depart from `DESIGN.md`, say so in the pull request. A lasting exception goes in that `README.md`.
 - `src/components/ui/` comes from the shadcn CLI (`bunx shadcn@latest add <component> -c apps/web`; check with `--diff` before overwriting). The style is the one in `apps/web/components.json` (`radix-nova`), not the `base-nova` that `DESIGN.md` names. Domain components compose these primitives.
-- **Pipelines prototype**: `components/pipelines/prototype/` never calls a mutation, and its `demo-` entries never reach *Nova sessão*. Its page reads `process.env.NODE_ENV` directly, the one exception to the env rule, so that the bundler drops the prototype from production.
+- **Pipelines page**: `lib/pipeline-editor.ts` runs the shared `validatePipelineConfig` to show problems while typing; the API checks again on save and publish. Every save sends the `draftRevision` that was opened, so two researchers cannot overwrite each other.
 - **Lists**: choose between `Select`, `RadioGroup`, an open list with details and `Table` by the *Listas e escolhas* section of `DESIGN.md`. Filtering, hovering and refetching never change what is selected.
 - Never use a native `<select>`: the browser draws its list outside the design system. Use `Select` with `position="popper"`.
 - **Motion**: follow the motion section of `docs/design-system/DESIGN.md`. The Stitch screens define every resting state; motion only travels between them. Never bring back the layer reverted in PR #100.
