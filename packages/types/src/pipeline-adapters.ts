@@ -1,0 +1,130 @@
+import { z } from 'zod'
+import { isoDateTimeSchema } from './common'
+import { LLM_REASONING_EFFORTS } from './llm'
+
+/** Stages a model runs in, in the order of a call. Retrieval's model is `embeddings`. */
+export const PIPELINE_STAGES = ['vad', 'stt', 'embeddings', 'llm', 'tts'] as const
+export type PipelineStage = (typeof PIPELINE_STAGES)[number]
+
+/** Voice detection runs inside the worker; every other stage talks to a service. */
+export const CONNECTED_STAGES = ['stt', 'embeddings', 'llm', 'tts'] as const
+export type ConnectedStage = (typeof CONNECTED_STAGES)[number]
+
+/** `batch` transcribes speech that has ended; `streaming`, speech that is still going on. */
+export const STT_MODES = ['batch', 'streaming'] as const
+
+/**
+ * Name of an adapter, a connection or one of its revisions. Too narrow for an address, so that one
+ * never ends up in a configuration.
+ */
+export const pipelineRefSchema = z
+  .string()
+  .max(100)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)
+
+const adapterBase = { id: pipelineRefSchema, label: z.string().min(1) }
+
+/**
+ * What the code of one adapter can do in one stage. An adapter with two stages, such as speaches,
+ * has two descriptors. In lists, `null` means no known limit.
+ */
+export const adapterDescriptorSchema = z.discriminatedUnion('stage', [
+  z.object({ ...adapterBase, stage: z.literal('vad') }),
+  z.object({
+    ...adapterBase,
+    stage: z.literal('stt'),
+    languages: z.array(z.string().min(2)).nullable(),
+    modes: z.array(z.enum(STT_MODES)).min(1),
+    /** Hands over text before the speech ends. */
+    interimText: z.boolean(),
+  }),
+  z.object({ ...adapterBase, stage: z.literal('embeddings') }),
+  z.object({
+    ...adapterBase,
+    stage: z.literal('llm'),
+    /** Values it sends; empty when it cannot send any. */
+    reasoningEfforts: z.array(z.enum(LLM_REASONING_EFFORTS)),
+  }),
+  z.object({
+    ...adapterBase,
+    stage: z.literal('tts'),
+    voices: z.array(z.string().min(1)).nullable(),
+    /** Rate at which the adapter plays the audio, whatever rate the model speaks at. */
+    playbackSampleRateHz: z.number().int().positive(),
+  }),
+])
+export type AdapterDescriptor = z.infer<typeof adapterDescriptorSchema>
+
+/**
+ * The adapters that exist in code, as they behave today. The API validates against this list and
+ * the worker builds from it, so an adapter enters it together with its implementation.
+ */
+export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
+  { id: 'silero', stage: 'vad', label: 'Silero VAD' },
+  {
+    id: 'speaches',
+    stage: 'stt',
+    label: 'Speaches',
+    languages: null,
+    modes: ['batch'],
+    interimText: false,
+  },
+  { id: 'ollama', stage: 'embeddings', label: 'Ollama' },
+  { id: 'ollama', stage: 'llm', label: 'Ollama', reasoningEfforts: [] },
+  {
+    id: 'openai-compatible',
+    stage: 'llm',
+    label: 'API compatível com OpenAI',
+    reasoningEfforts: [...LLM_REASONING_EFFORTS],
+  },
+  { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null, playbackSampleRateHz: 24_000 },
+]
+
+/** An address people may see: a credential in it would be shown with it. */
+const endpointSchema = z.url({ protocol: /^https?$/ }).refine(
+  (value) => {
+    const { username, password, search, hash } = new URL(value)
+    return !(username || password || search || hash)
+  },
+  { message: 'The endpoint cannot carry credentials, a query or a fragment' }
+)
+
+/**
+ * Researchers only: what may be shown of one revision of a connection. The credential itself is in
+ * no schema that reaches a browser.
+ */
+export const pipelineConnectionSchema = z.object({
+  id: pipelineRefSchema,
+  /** Another endpoint or protocol is another revision; another credential is not. */
+  revisionId: pipelineRefSchema,
+  name: z.string().min(1),
+  /** `environment`: set by whoever deploys, read-only in MoniBot. */
+  source: z.enum(['environment', 'managed']),
+  adapterId: pipelineRefSchema,
+  stages: z.array(z.enum(CONNECTED_STAGES)).min(1),
+  endpoint: endpointSchema,
+  /** `external`: what the student says leaves the installation. */
+  location: z.enum(['installation', 'external']),
+  credential: z.enum(['not_needed', 'missing', 'set']),
+  enabled: z.boolean(),
+  /** From the API's last test. The worker may be on another network. */
+  reachability: z.enum(['not_verified', 'reachable', 'unreachable']),
+  checkedAt: isoDateTimeSchema.nullable(),
+})
+export type PipelineConnection = z.infer<typeof pipelineConnectionSchema>
+
+/**
+ * A model a connection is known to offer. The limits narrow the adapter's and never widen them;
+ * `null` means unknown, and the adapter's own apply.
+ */
+export const modelOptionSchema = z.object({
+  connectionRevisionId: pipelineRefSchema,
+  stage: z.enum(CONNECTED_STAGES),
+  model: z.string().min(1),
+  languages: z.array(z.string().min(2)).nullable(),
+  modes: z.array(z.enum(STT_MODES)).nullable(),
+  interimText: z.boolean().nullable(),
+  voices: z.array(z.string().min(1)).nullable(),
+  sampleRateHz: z.number().int().positive().nullable(),
+})
+export type ModelOption = z.infer<typeof modelOptionSchema>

@@ -18,6 +18,9 @@ packages/types/src/
 ├── constants.ts      # as const tuples + numeric constants (EMBEDDING_DIMENSIONS, KNOWLEDGE_CATEGORIES…)
 ├── common.ts         # api envelopes, pagination, uuid/likert primitives
 ├── knowledge.ts      # documents, chunks, retrieval
+├── pipelines.ts      # v1 pipeline of a session: one flat object, speech fixed per deployment
+├── pipeline-adapters.ts # stages, adapters that exist in code, connections and models (public part)
+├── pipeline-config.ts   # v2 configuration, reader of stored v1/v2, validation issues
 ├── sessions.ts       # tutoring sessions, call credentials, agent dispatch and presence
 ├── telemetry.ts      # interaction logs, agent state, analytics
 └── evaluations.ts    # SUS / TAM
@@ -39,5 +42,11 @@ packages/types/src/
 - `apps/web`: `zodResolver(createTutoringSessionSchema)` and inferred types for props.
 - `apps/agent-worker`: parse API responses with `.parse()`; build telemetry with `interactionLogCreateSchema`.
 - `@monibot/db`: `.$type<RetrievedChunk[]>()` for JSONB columns.
+
+## Pipeline configurations
+
+- A stored configuration without `schemaVersion` is v1. Read it with `storedPipelineConfigSchema`; never rewrite it or add the field to it.
+- v2 objects are strict and hold neither addresses nor keys, only the connection's revision.
+- `PIPELINE_ADAPTERS` lists what the code can run: add a descriptor in the same change as its implementation, with limits that are true today.
 
 Changing a schema is a contract change: update every consumer in the same change and run `bun run typecheck` at the root.
