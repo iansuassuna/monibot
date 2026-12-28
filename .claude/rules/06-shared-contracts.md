@@ -22,6 +22,7 @@ packages/types/src/
 ├── pipeline-adapters.ts # stages, adapters that exist in code, connections and models (public part)
 ├── connections.ts    # what researchers may see and change of a connection; the environment's own
 ├── pipeline-config.ts   # v2 configuration, reader of stored v1/v2, validation issues
+├── managed-pipelines.ts # what researchers edit: draft, published version, editor catalog
 ├── sessions.ts       # tutoring sessions, call credentials, agent dispatch and presence
 ├── telemetry.ts      # interaction logs, agent state, analytics
 └── evaluations.ts    # SUS / TAM

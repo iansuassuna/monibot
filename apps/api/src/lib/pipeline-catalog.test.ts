@@ -1,11 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  environmentConnections,
   type HostedLlm,
   type PipelineConfigV2,
+  pipelineConfigV2Schema,
   pipelineMismatches,
   workerPipelineConfig,
 } from '@monibot/types'
-import { availabilityOf, offeredPipelines, pipelineFingerprint } from './pipeline-catalog'
+import {
+  availabilityOf,
+  offeredPipelines,
+  pipelineFingerprint,
+  toConfigV2,
+} from './pipeline-catalog'
 
 const speech = { WHISPER_MODEL: 'whisper', STT_LANGUAGE: 'pt', TTS_MODEL: 'piper' }
 const hosted: HostedLlm = {
@@ -134,6 +141,33 @@ describe('availabilityOf', () => {
   })
   test('an Ollama that does not answer is not one without models', () => {
     expect(availabilityOf(remote, undefined)).toBe('service_unavailable')
+  })
+})
+
+describe('toConfigV2', () => {
+  const environment = environmentConnections({
+    ollamaUrl: 'http://ollama:11434',
+    speachesUrl: 'http://speaches:8000',
+    hosted,
+  })
+
+  test('each model stays on the service it runs on, without its address or key', () => {
+    const converted = offeredPipelines({ ...deployment, hosted }).map(({ config }) =>
+      pipelineConfigV2Schema.parse(toConfigV2(config, environment))
+    )
+    expect(
+      converted.map(({ llm }) => [llm.model, llm.connectionRevisionId.replace(/-[^-]+$/, '')])
+    ).toEqual([
+      ['vendor/grande', 'env-hosted-llm'],
+      ['llama:8b', 'env-ollama'],
+    ])
+    expect(JSON.stringify(converted)).not.toMatch(/chave-secreta|llm\.example|:\/\//)
+  })
+
+  test('the voice is the one Piper speaks with, not the name the service ignores', () => {
+    const spoken = { ...speech, TTS_MODEL: 'speaches-ai/piper-pt_BR-faber-medium' }
+    const { config } = only(offeredPipelines({ ...deployment, speech: spoken }))
+    expect(toConfigV2(config, environment).tts.voice).toBe('faber')
   })
 })
 
