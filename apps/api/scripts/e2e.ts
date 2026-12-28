@@ -680,6 +680,78 @@ await check('versions never change, and restoring one reuses it', async () => {
   return 200
 })
 
+if (canAddConnections) {
+  await check('a session is created with a published pipeline and keeps it', async () => {
+    const add = async (adapterId: string, endpoint: string) => {
+      const { status, json, text } = await call('/api/connections', {
+        cookie: researcher,
+        body: { name: `E2E ${adapterId}`, adapterId, endpoint, needsCredential: false },
+      })
+      assert(status === 201, `connection: ${status} ${text}`)
+      const added = dataOf<E2EConnection>(json)
+      createdConnectionIds.push(added.id)
+      return added
+    }
+    const { origin, href } = new URL(NEW_CONNECTION.endpoint)
+    const speech = await add('speaches', origin)
+    const llm = await add('openai-compatible', href)
+    const on = ({ revisionId }: E2EConnection) => ({ connectionRevisionId: revisionId })
+    const config = structuredClone(baseConfig)
+    Object.assign(config.stt, { adapterId: 'speaches', ...on(speech) })
+    Object.assign(config.tts, { adapterId: 'speaches', ...on(speech) })
+    Object.assign(config.llm, { adapterId: 'openai-compatible', ...on(llm), temperature: null })
+    const added = pipelineOf(await managed('', 'POST', { name: 'E2E sessão', config }))
+    createdPipelineIds.push(added.id)
+    const offered = async () =>
+      dataOf<{ id: string; availability: string }[]>(
+        (await call('/api/pipelines', { cookie: researcher })).json
+      )
+    const published = pipelineOf(
+      await managed(`/${added.id}/publish`, 'POST', { draftRevision: added.draftRevision })
+    ).published
+    assert(published, 'not published')
+    const listed = (await offered()).find(({ id }) => id === published.id)
+    assert(listed, 'a published pipeline is not offered')
+
+    const create = () =>
+      call('/api/sessions', {
+        cookie: researcher,
+        body: { title: 'E2E v2', ragEnabled: true, pipelineVersionId: published.id },
+      })
+    const setEnabled = (enabled: boolean) =>
+      call(`/api/connections/${llm.id}`, { method: 'PUT', cookie: researcher, body: { enabled } })
+    await setEnabled(false)
+    const blocked = await create()
+    assert(blocked.status === 409, `with a disabled connection: ${blocked.status}`)
+    await setEnabled(true)
+
+    if (listed.availability === 'available') {
+      const created = await create()
+      assert(created.status === 201, `status ${created.status} ${created.text}`)
+      const session = dataOf<{ id: string; llmModel: string }>(created.json)
+      assert(session.llmModel === config.llm.model, `model ${session.llmModel}`)
+      const changed = { ...config, llm: { ...config.llm, temperature: 1 } }
+      const { draftRevision } = pipelineOf(
+        await managed(`/${added.id}/draft`, 'PUT', {
+          name: 'E2E sessão',
+          config: changed,
+          draftRevision: added.draftRevision,
+        })
+      )
+      await managed(`/${added.id}/publish`, 'POST', { draftRevision })
+      const kept = await call(`/api/sessions/${session.id}`, {
+        headers: { 'x-agent-secret': agentSecret },
+      })
+      const { pipeline } = dataOf<{ pipeline: { config: unknown } }>(kept.json)
+      assert(isDeepStrictEqual(pipeline.config, config), 'publishing changed an existing session')
+      await call(`/api/sessions/${session.id}/end`, { method: 'POST', cookie: researcher })
+    }
+    await managed(`/${added.id}/archived`, 'PUT', { archived: true })
+    assert(!(await offered()).some(({ id }) => id === published.id), 'an archived one is offered')
+    return blocked.status
+  })
+}
+
 await check('sending a creation again returns its session, with a single call room', async () => {
   assert(defaultPipeline, 'no default pipeline')
   const { id, name, version, config, availability } = defaultPipeline
@@ -2342,6 +2414,15 @@ for (const id of createdDocumentIds) {
 
 // Only what this run added: the installation may have pipelines and connections of its own.
 if (createdPipelineIds.length > 0) {
+  const versionIds = db
+    .select({ id: pipelineVersions.id })
+    .from(pipelineVersions)
+    .where(inArray(pipelineVersions.pipelineKey, createdPipelineIds))
+  // Their sessions keep the copy, which is all they need.
+  await db
+    .update(tutoringSessions)
+    .set({ pipelineVersionId: null })
+    .where(inArray(tutoringSessions.pipelineVersionId, versionIds))
   await db.delete(pipelines).where(inArray(pipelines.id, createdPipelineIds))
   await db.delete(pipelineVersions).where(inArray(pipelineVersions.pipelineKey, createdPipelineIds))
 }

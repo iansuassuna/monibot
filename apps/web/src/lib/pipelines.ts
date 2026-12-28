@@ -1,12 +1,24 @@
-import type { PipelineConfig, PipelineVersion } from '@monibot/types'
+import type { PipelineVersion } from '@monibot/types'
 import { LOCAL_LLM_PROVIDER } from '@monibot/types'
 
 /** What a list and its details show of a pipeline. */
-export interface PipelineEntry {
-  id: string
-  name: string
-  version: number
-  config: PipelineConfig
+export type PipelineEntry = Pick<PipelineVersion, 'id' | 'name' | 'version' | 'config' | 'services'>
+
+interface StageSummary {
+  model: string
+  /** Name of the connection, with its host when the name does not say it. */
+  service: string
+  /** What the stage receives leaves the installation. */
+  isExternal: boolean
+}
+
+/** What people read of a configuration, the same for both of its versions. */
+export interface PipelineSummary {
+  llm: StageSummary
+  embeddings: StageSummary
+  stt: StageSummary & { language: string }
+  tts: StageSummary & { voice: string }
+  vad: string
 }
 
 /** Sorted lists and searches must find "Áudio" when "audio" is typed. */
@@ -25,7 +37,59 @@ const SERVICE_LABELS: Record<string, string> = {
 /** The name of a service, or the host of an external provider as it is. */
 export const serviceLabel = (service: string) => SERVICE_LABELS[service] ?? service
 
-export const isHostedLlm = (config: PipelineConfig) => config.llmProvider !== LOCAL_LLM_PROVIDER
+export function summarize({ config, services }: Pick<PipelineEntry, 'config' | 'services'>) {
+  if (config.schemaVersion === 2) {
+    const stage = (selection: { model: string; connectionRevisionId: string }): StageSummary => {
+      const service = services[selection.connectionRevisionId]
+      const isExternal = service?.location === 'external'
+      if (!service) return { model: selection.model, service: 'Conexão desconhecida', isExternal }
+      const { name, host } = service
+      const label = isExternal && !name.includes(host) ? `${name} (${host})` : name
+      return { model: selection.model, service: label, isExternal }
+    }
+    const { llm, retrieval, stt, tts, vad } = config
+    return {
+      llm: stage(llm),
+      embeddings: stage(retrieval.embeddings),
+      stt: { ...stage(stt), language: stt.language },
+      tts: { ...stage(tts), voice: ttsLabel(tts.model, tts.voice) },
+      vad: serviceLabel(vad.adapterId),
+    } satisfies PipelineSummary
+  }
+  const speech = { service: serviceLabel(config.speechService), isExternal: false }
+  return {
+    llm: {
+      model: config.llmModel,
+      service: serviceLabel(config.llmProvider),
+      isExternal: config.llmProvider !== LOCAL_LLM_PROVIDER,
+    },
+    embeddings: { model: config.embeddingModel, service: 'Ollama', isExternal: false },
+    stt: { ...speech, model: config.sttModel, language: config.sttLanguage },
+    tts: { ...speech, model: config.ttsModel, voice: ttsLabel(config.ttsModel) },
+    vad: serviceLabel(config.vadModel),
+  } satisfies PipelineSummary
+}
+
+/** Where what the student says goes, from what the server resolved and not from the names. */
+export function describeDestinations(
+  { llm, stt, tts }: PipelineSummary,
+  ragEnabled: boolean | undefined
+): string {
+  if (!llm.isExternal && !stt.isExternal && !tts.isExternal) {
+    return 'Tudo roda nesta instalação, sem provedor externo.'
+  }
+  const material = ragEnabled ? 'os trechos do material' : 'os trechos do material (com RAG)'
+  return [
+    llm.isExternal &&
+      (ragEnabled === false
+        ? `O texto da conversa vai para ${llm.service}.`
+        : `O texto da conversa e ${material} vão para ${llm.service}.`),
+    stt.isExternal ? `O áudio do aluno vai para ${stt.service}.` : 'O áudio não sai da instalação.',
+    tts.isExternal && `O texto das respostas vai para ${tts.service}.`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 
 /** Entries whose name, provider or models have every word of the search. */
 export function filterPipelines<Entry extends PipelineEntry>(
@@ -33,16 +97,13 @@ export function filterPipelines<Entry extends PipelineEntry>(
   search: string
 ): Entry[] {
   const words = normalize(search).split(/\s+/).filter(Boolean)
-  return entries.filter(({ name, config }) => {
+  return entries.filter((entry) => {
+    const { llm, embeddings, stt, tts } = summarize(entry)
     const text = normalize(
       [
-        name,
-        config.llmModel,
-        serviceLabel(config.llmProvider),
-        config.embeddingModel,
-        serviceLabel(config.speechService),
-        config.sttModel,
-        config.ttsModel,
+        entry.name,
+        embeddings.model,
+        ...[llm, stt, tts].flatMap(({ model, service }) => [model, service]),
       ].join(' ')
     )
     return words.every((word) => text.includes(word))
@@ -76,10 +137,12 @@ export function voiceOf(ttsModel: string): { voice: string; language: string } |
 export const modelLabel = (id: string) => id.slice(id.lastIndexOf('/') + 1)
 
 /** "Piper · Faber medium · pt-BR", or the id when the name does not say the voice. */
-export function ttsLabel(ttsModel: string): string {
+export function ttsLabel(ttsModel: string, chosenVoice?: string): string {
   const [, language, voice, quality] =
     /piper-([a-z]{2}_[A-Z]{2})-([^-]+)(?:-(.+))?$/.exec(ttsModel) ?? []
-  if (!language || !voice) return `${modelLabel(ttsModel)} · voz e idioma não informados`
+  if (!language || !voice) {
+    return `${modelLabel(ttsModel)} · ${chosenVoice ? `voz ${chosenVoice}` : 'voz e idioma não informados'}`
+  }
   const name = voice.charAt(0).toUpperCase() + voice.slice(1)
   return ['Piper', quality ? `${name} ${quality}` : name, language.replace('_', '-')].join(' · ')
 }
@@ -89,6 +152,7 @@ export const UNAVAILABLE_REASONS: Record<
   Exclude<PipelineVersion['availability'], 'available'>,
   string
 > = {
-  model_missing: 'Falta instalar um modelo desta pipeline no Ollama.',
-  service_unavailable: 'O Ollama não respondeu. Sem ele, nenhuma sessão pode ser criada.',
+  model_missing: 'Falta instalar um modelo desta pipeline.',
+  service_unavailable: 'Um serviço desta instalação não respondeu: o Ollama ou o Speaches.',
+  needs_attention: 'Uma conexão desta pipeline foi desativada ou perdeu a credencial.',
 }

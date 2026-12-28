@@ -96,10 +96,10 @@ const selectPipelines = (executor: DbExecutor = getDb()) =>
     .from(pipelines)
     .leftJoin(pipelineVersions, eq(pipelines.publishedVersionId, pipelineVersions.id))
 
-export async function listManagedPipelines(): Promise<ManagedPipeline[]> {
+export async function listManagedPipelines(known?: PipelineCatalog): Promise<ManagedPipeline[]> {
   const [rows, catalog] = await Promise.all([
     selectPipelines().orderBy(desc(pipelines.updatedAt)),
-    readPipelineCatalog(),
+    known ?? readPipelineCatalog(),
   ])
   return rows.map(({ row, version }) => describe(row, version, catalog))
 }

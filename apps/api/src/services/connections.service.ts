@@ -52,12 +52,15 @@ function embeddingsOf(environment: typeof ENVIRONMENT) {
 
 /** Reading the screen again does not ask the services again; the test button does. */
 const ENVIRONMENT_PROBE_TTL_MS = 60_000
+/** A service that failed is asked again sooner: until then, no session can use it. */
+const FAILED_PROBE_TTL_MS = 5000
 const ENVIRONMENT_PROBE_TIMEOUT_MS = 3000
 /** Between two tests of one connection. */
 const TEST_INTERVAL_MS = 3000
 
 interface EnvironmentProbe {
   at: number
+  expiresAt: number
   result: Promise<ProbeResult>
 }
 const environmentProbes = new Map<string, EnvironmentProbe>()
@@ -68,9 +71,10 @@ async function describeEnvironment(
   isTest = false
 ): Promise<Connection> {
   let probe = environmentProbes.get(connection.id)
-  if (!probe || isTest || Date.now() - probe.at > ENVIRONMENT_PROBE_TTL_MS) {
+  if (!probe || isTest || Date.now() > probe.expiresAt) {
     probe = {
       at: Date.now(),
+      expiresAt: Date.now() + ENVIRONMENT_PROBE_TTL_MS,
       result: probeConnection({
         adapterId: connection.adapterId,
         endpoint: connection.endpoint,
@@ -83,6 +87,9 @@ async function describeEnvironment(
     environmentProbes.set(connection.id, probe)
   }
   const { models, ...result } = await probe.result
+  if (result.reachability === 'unreachable') {
+    probe.expiresAt = Math.min(probe.expiresAt, probe.at + FAILED_PROBE_TTL_MS)
+  }
   return {
     ...connection,
     ...result,

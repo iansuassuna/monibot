@@ -101,6 +101,11 @@ Every error response is:
 - The worker gets credentials only from `POST /sessions/:id/connections`, with `x-agent-secret` and the grant of its dispatch (`session-grant.ts`). The session's own pipeline says which: never add a lookup by connection id.
 - The environment's connections (`environmentConnections`) are read-only and have no row.
 
+## Pipelines
+
+- `pipelines.service.ts` records versions; `managed-pipelines.service.ts` has the drafts and publishing; `offered-pipelines.service.ts` is what a new session may use, and resolves it again at creation.
+- An issue of severity `error` (`validatePipelineConfig`) blocks publishing and new sessions; a `warning` only informs.
+
 ## External calls
 
 - Ollama (`/api/embed`, `/api/chat`), LiveKit server SDK, and Matrix client-server API calls live in their own service files with a timeout (`AbortSignal.timeout(ms)`) and map failures to `UPSTREAM_UNAVAILABLE`.

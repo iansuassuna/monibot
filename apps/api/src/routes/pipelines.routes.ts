@@ -20,7 +20,7 @@ import {
   saveDraft,
   setArchived,
 } from '../services/managed-pipelines.service'
-import { listPipelines } from '../services/pipelines.service'
+import { listPipelines } from '../services/offered-pipelines.service'
 
 export const pipelinesRoutes = new Hono()
   /** What a new session can be created with. The others manage the pipelines themselves. */

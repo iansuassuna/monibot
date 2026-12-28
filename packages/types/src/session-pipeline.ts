@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { uuidSchema } from './common'
+import { CONNECTION_LOCATIONS, pipelineRefSchema } from './pipeline-adapters'
 import { storedPipelineConfigSchema } from './pipeline-config'
-import { pipelineConfigSchema } from './pipelines'
 
 /** The version a session was created with, copied into it: the catalog may change afterwards. */
 export const sessionPipelineSchema = z.object({
@@ -14,16 +14,26 @@ export type SessionPipeline = z.infer<typeof sessionPipelineSchema>
 
 export const PIPELINE_AVAILABILITIES = [
   'available',
-  /** Ollama answers, but a model of the pipeline is not installed. */
+  /** The service answers, but a model of the pipeline is not installed. */
   'model_missing',
-  /** Ollama does not answer. */
+  /** A service of the installation does not answer. */
   'service_unavailable',
+  /** A connection was disabled or lost its credential since it was published. */
+  'needs_attention',
 ] as const
 
 /** Researchers only: a version this deployment can run now. Its configuration never changes. */
 export const pipelineVersionSchema = sessionPipelineSchema.omit({ versionId: true }).extend({
   id: uuidSchema,
-  config: pipelineConfigSchema,
+  /** Connections of a v2 configuration, by revision, for people to read. Empty in v1. */
+  services: z.record(
+    pipelineRefSchema,
+    z.object({
+      name: z.string().min(1),
+      host: z.string().min(1),
+      location: z.enum(CONNECTION_LOCATIONS),
+    })
+  ),
   /** The one the server uses when a request names neither a version nor a model. */
   isDefault: z.boolean(),
   availability: z.enum(PIPELINE_AVAILABILITIES),

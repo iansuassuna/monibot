@@ -228,6 +228,9 @@ When MoniBot joins, the worker records what it answers with in `tutoring_session
 
 - It never changes afterwards. If a worker with other settings joins the same session, the first configuration stays and the worker logs an error with the session id: **leave that session out, or check it by hand**.
 - Every export has one column per item, empty in sessions with no recorded configuration (from before 2026-12-23, or that MoniBot never joined).
+- **Pipelines made in MoniBot** (`configVersion` 2, since 2026-12-28) fill the same columns and add their own at the end: connection, adapter, voice and mode of each stage. Earlier sessions have `configVersion` 1.
+- In v2, the request to the LLM carries exactly the recorded temperature and reasoning effort, and an empty column means "not sent". In v1, the LiveKit plugin drops the temperature and adds a reasoning effort for some model names (GPT-5, o1, o3, o4); no session used one of those.
+- Two pipelines may differ in more than the RAG and avatar conditions, and the dashboard groups only by those two: filter by `pipelineVersionId` before comparing.
 - The commit is known when the app starts with `bun run up`, `external.sh start` or `railway.sh deploy`; `-dirty` means the files differed from it. With a plain `bun run dev` it is empty.
 
 ## Testing

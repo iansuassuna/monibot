@@ -80,6 +80,9 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
   { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null, playbackSampleRateHz: 24_000 },
 ]
 
+/** `external`: what the student says leaves the installation. */
+export const CONNECTION_LOCATIONS = ['installation', 'external'] as const
+
 /** `not_verified`: not tested since it was added, which says nothing against it. */
 export const CONNECTION_REACHABILITIES = ['not_verified', 'reachable', 'unreachable'] as const
 
@@ -106,8 +109,7 @@ export const pipelineConnectionSchema = z.object({
   adapterId: pipelineRefSchema,
   stages: z.array(z.enum(CONNECTED_STAGES)).min(1),
   endpoint: endpointSchema,
-  /** `external`: what the student says leaves the installation. */
-  location: z.enum(['installation', 'external']),
+  location: z.enum(CONNECTION_LOCATIONS),
   credential: z.enum(['not_needed', 'missing', 'set']),
   enabled: z.boolean(),
   /** From the API's last test. The worker may be on another network. */

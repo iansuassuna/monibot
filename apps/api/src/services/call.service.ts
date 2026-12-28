@@ -25,7 +25,7 @@ import {
   loginStudentOnNewDevice,
   removeStudentDevices,
 } from './matrix-students.service'
-import { resolvePipeline } from './pipelines.service'
+import { resolvePipeline } from './offered-pipelines.service'
 import { recordParticipant } from './session-participants.service'
 import {
   adoptCallRoom,
