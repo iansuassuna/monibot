@@ -9,7 +9,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { inlineActivityOf, sourceDetail } from '@/lib/labels'
 import { cn } from '@/lib/utils'
-import { useAgentStateStore } from '@/stores/agent-state-store'
+import { conversationOf, useAgentStateStore } from '@/stores/agent-state-store'
 import { AgentMessage } from './agent-message'
 import { useTranscriptScroll } from './transcript-scroll'
 
@@ -72,11 +72,15 @@ interface SidePanelProps {
  */
 export function SidePanel({ arriving }: SidePanelProps) {
   const agentState = useAgentStateStore((state) => state.state)
-  const transcript = useAgentStateStore((state) => state.transcript)
+  const settled = useAgentStateStore((state) => state.transcript)
+  const studentSpeech = useAgentStateStore((state) => state.studentSpeech)
+  const transcript = conversationOf({ transcript: settled, studentSpeech })
   const sources = useAgentStateStore((state) => state.sources)
   const sourcesShown = useAgentStateStore((state) => state.sourcesShown)
   const { content, away, jumpToLatest, followGrowth } = useTranscriptScroll()
-  const isGrowing = agentState === 'speaking' && transcript.at(-1)?.live === true
+  const isGrowing = transcript.some(
+    ({ live, role }) => live && (role === 'student' || agentState === 'speaking')
+  )
   const inlineActivity = useAgentStateStore(inlineActivityOf)
   // Reopening the panel should paint existing history immediately.
   const [history] = useState(() => new Set(transcript.map((entry) => entry.id)))
@@ -119,7 +123,7 @@ export function SidePanel({ arriving }: SidePanelProps) {
                 className="typeset-chat flex flex-1 flex-col gap-3 p-4"
                 aria-live="polite"
                 aria-relevant="additions text"
-                // Read once, when MoniBot finishes, and not again at every word.
+                // Read once, when who is speaking finishes, and not again at every word.
                 aria-busy={isGrowing}
               >
                 {transcript.length === 0 && !inlineActivity ? (
@@ -137,7 +141,7 @@ export function SidePanel({ arriving }: SidePanelProps) {
                 ) : (
                   transcript.map((entry) => {
                     const time = formatTurnTimestamp(entry.at)
-                    const arrival = !history.has(entry.id) && 'transcript-arrival'
+                    const arrival = !history.has(entry.id) && !entry.wasLive && 'transcript-arrival'
                     if (entry.role === 'agent')
                       return (
                         <div
@@ -152,12 +156,17 @@ export function SidePanel({ arriving }: SidePanelProps) {
                         </div>
                       )
                     return (
-                      <div key={entry.id} className={cn('flex flex-col items-end gap-1', arrival)}>
+                      <div
+                        key={entry.id}
+                        className={cn('flex flex-col items-end gap-1', arrival)}
+                        // Read once, when it is final: before that it would talk over the student.
+                        aria-hidden={entry.live}
+                      >
                         <div className="max-w-[88%] break-words rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-[13px] text-primary-foreground leading-[1.6]">
                           {entry.text}
                         </div>
                         <span className="pr-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-                          Você · {time}
+                          Você · {entry.live ? 'falando…' : time}
                         </span>
                       </div>
                     )

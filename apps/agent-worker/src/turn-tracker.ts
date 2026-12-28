@@ -119,6 +119,11 @@ export class TurnTracker {
     if (this.turn && this.turn.agentSpeakingAt === undefined) this.turn.resumed = true
   }
 
+  /** The turn whose question the student is going on with. */
+  get resumedTurnId(): string | undefined {
+    return this.turn?.resumed ? this.turn.id : undefined
+  }
+
   /** Whether the turn still waits for its answer; if not, the agent must not start one. */
   isOpen(turnId: string): boolean {
     return this.turn?.id === turnId && !this.turn.resumed

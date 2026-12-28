@@ -50,6 +50,7 @@ interface AgentEventsListenerProps {
 export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsListenerProps) {
   const applyEvent = useAgentStateStore((state) => state.applyEvent)
   const applySpeech = useAgentStateStore((state) => state.applySpeech)
+  const applyStudentSpeech = useAgentStateStore((state) => state.applyStudentSpeech)
   const applyPresence = useAgentStateStore((state) => state.applyPresence)
   const reset = useAgentStateStore((state) => state.reset)
   const queryClient = useQueryClient()
@@ -99,6 +100,10 @@ export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsLis
       const event = parseEvent('agent-speech', sessionEventSchemas['agent-speech'], message)
       if (event) applySpeech(event)
     })
+    source.addEventListener('student-speech', (message) => {
+      const event = parseEvent('student-speech', sessionEventSchemas['student-speech'], message)
+      if (event) applyStudentSpeech(event)
+    })
     source.addEventListener('ended', finish)
     return () => {
       source.close()
@@ -107,7 +112,7 @@ export function AgentEventsListener({ sessionId, onAgentAbsent }: AgentEventsLis
       // Now, not at the next start: another session's room would render with this one's state.
       reset()
     }
-  }, [sessionId, applyEvent, applySpeech, reset, queryClient])
+  }, [sessionId, applyEvent, applySpeech, applyStudentSpeech, reset, queryClient])
 
   return null
 }

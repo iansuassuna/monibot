@@ -3,8 +3,8 @@ import { createMiddleware } from 'hono/factory'
 
 const logger = createLogger('Http')
 
-/** Called several times a second while MoniBot speaks. */
-const FREQUENT_PATH = /\/agent-speech$/
+/** Called several times a second while someone speaks. */
+const FREQUENT_PATH = /\/(agent|student)-speech$/
 
 export const requestLogger = createMiddleware(async (c, next) => {
   const start = performance.now()

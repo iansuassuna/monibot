@@ -21,6 +21,7 @@ import {
   type SessionConnections,
   type StudentArrival,
   type StudentArrivalResult,
+  type StudentSpeechEvent,
   sessionConnectionsSchema,
   studentArrivalResultSchema,
   type TutoringSession,
@@ -127,6 +128,17 @@ export function sendAgentSpeech(
 ): Promise<AgentEventDelivery> {
   return request(
     `/api/sessions/${sessionId}/agent-speech`,
+    { method: 'POST', body: event },
+    agentEventDeliverySchema
+  )
+}
+
+export function sendStudentSpeech(
+  sessionId: string,
+  event: StudentSpeechEvent
+): Promise<AgentEventDelivery> {
+  return request(
+    `/api/sessions/${sessionId}/student-speech`,
     { method: 'POST', body: event },
     agentEventDeliverySchema
   )

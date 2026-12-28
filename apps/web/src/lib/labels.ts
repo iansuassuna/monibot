@@ -4,6 +4,7 @@ import type {
   KnowledgeCategory,
   KnowledgeDocumentStatus,
   LatencyMetric,
+  StudentSpeechEvent,
   TutoringSessionStatus,
 } from '@monibot/types'
 
@@ -49,10 +50,16 @@ const INLINE_ACTIVITY_LABELS: Partial<Record<AgentState, string>> = {
 export const inlineActivityOf = ({
   state,
   agentPresent,
+  studentSpeech,
 }: {
   state: AgentState
   agentPresent: boolean
-}): string | undefined => (agentPresent ? INLINE_ACTIVITY_LABELS[state] : undefined)
+  studentSpeech: StudentSpeechEvent | null
+}): string | undefined => {
+  // The student's own words already say it.
+  const isShown = studentSpeech && (state === 'listening' || state === 'understanding')
+  return agentPresent && !isShown ? INLINE_ACTIVITY_LABELS[state] : undefined
+}
 
 export const METRIC_LABELS: Record<LatencyMetric, string> = {
   sttLatencyMs: 'STT',

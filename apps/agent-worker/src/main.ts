@@ -28,6 +28,7 @@ import {
   sendDiscardedTurn,
   sendInferenceConfig,
   sendInteractionLog,
+  sendStudentSpeech,
 } from './api-client'
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
@@ -87,6 +88,7 @@ export default defineAgent<ProcessData>({
     const publisher = new AgentStatePublisher({
       sendState: (event) => sendAgentEvent(sessionId, event),
       sendSpeech: (event) => sendAgentSpeech(sessionId, event),
+      sendStudentSpeech: (event) => sendStudentSpeech(sessionId, event),
     })
     const configReporter = new TelemetryReporter(
       (config: WorkerInferenceConfig) => sendInferenceConfig(sessionId, config),
@@ -197,6 +199,7 @@ export default defineAgent<ProcessData>({
         // Only paused, the SDK would play the answer to half a question at the next silence.
         stopAnswer()
       },
+      onCaption: (text) => publisher.publishStudentSpeech({ text, turnId: tracker.resumedTurnId }),
       onPhase: (phase) => {
         // First: an answer that goes on after a noise is `speaking`, not `idle`.
         answerPause.onPhase(phase)

@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { isoDateTimeSchema } from './common'
 import { tutoringSessionStatusSchema } from './sessions'
-import { agentSpeechEventSchema, agentStateEventSchema } from './telemetry'
+import {
+  agentSpeechEventSchema,
+  agentStateEventSchema,
+  studentSpeechEventSchema,
+} from './telemetry'
 
 /**
  * State of a session when its event stream opens. It carries no speech, answer, source or
@@ -36,6 +40,7 @@ export const sessionEventSchemas = {
   'agent-presence': sessionAgentPresenceSchema,
   'agent-state': agentStateEventSchema,
   'agent-speech': agentSpeechEventSchema,
+  'student-speech': studentSpeechEventSchema,
   ended: sessionEndedSchema,
 } as const
 
