@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import type { AgentSource } from '@monibot/types'
+import type { AgentSource, StudentSpeechEvent } from '@monibot/types'
 import { inlineActivityOf } from '@/lib/labels'
 import { conversationOf, useAgentStateStore } from './agent-state-store'
 
@@ -64,7 +64,7 @@ describe('applySpeech', () => {
       agentResponse: 'Pense em um laço.',
     })
     expect(store().transcript).toEqual([
-      { id: id ?? '', role: 'agent', text: 'Pense em um laço.', at: 1 },
+      { id: id ?? '', key: id ?? '', role: 'agent', text: 'Pense em um laço.', at: 1 },
     ])
   })
 
@@ -145,6 +145,8 @@ describe('applyStudentSpeech', () => {
   const TURN = '00000000-0000-4000-8000-0000000000a1'
   const store = () => useAgentStateStore.getState()
   const shown = () => conversationOf(store()).map(({ text, live }) => [text, live ?? false])
+  const hear = (at: number, text: string, more: Partial<StudentSpeechEvent> = {}) =>
+    store().applyStudentSpeech({ at, text, confirmedLength: 0, awaitingWords: false, ...more })
   const ask = (at: number, studentTranscript: string) =>
     store().applyEvent({ state: 'thinking', at, turnId: TURN, studentTranscript })
 
@@ -156,8 +158,8 @@ describe('applyStudentSpeech', () => {
   test('the words change in place and give way to the final question, once', () => {
     store().applyEvent({ state: 'listening', at: 1 })
     expect(inlineActivityOf(store())).toBe('Ouvindo você…')
-    store().applyStudentSpeech({ at: 2, text: 'O que é um lápis' })
-    store().applyStudentSpeech({ at: 3, text: 'O que é um laço' })
+    hear(2, 'O que é um lápis')
+    hear(3, 'O que é um laço')
     expect(shown()).toEqual([['O que é um laço', true]])
     expect(inlineActivityOf(store())).toBeUndefined()
     ask(4, 'O que é um laço?')
@@ -167,20 +169,43 @@ describe('applyStudentSpeech', () => {
 
   test('a question the student goes on with grows where it already is', () => {
     ask(1, 'O que é um laço')
-    store().applyStudentSpeech({ at: 2, turnId: TURN, text: 'O que é um laço que não para' })
+    hear(2, 'O que é um laço que não para', { turnId: TURN })
     expect(shown()).toEqual([['O que é um laço que não para', true]])
     // Only noise: the question stays as it was.
-    store().applyStudentSpeech({ at: 3, turnId: TURN, text: '' })
+    hear(3, '', { turnId: TURN })
     expect(shown()).toEqual([['O que é um laço', false]])
   })
 
   test('late words never come back after the question, and none outlive MoniBot', () => {
-    store().applyStudentSpeech({ at: 2, text: 'O que' })
+    hear(2, 'O que')
     ask(5, 'O que é?')
-    store().applyStudentSpeech({ at: 4, text: 'O que é' })
+    hear(4, 'O que é')
     expect(shown()).toEqual([['O que é?', false]])
-    store().applyStudentSpeech({ at: 6, text: 'E o' })
+    hear(6, 'E o')
     store().applyPresence(false)
     expect(shown()).toEqual([['O que é?', false]])
+  })
+
+  test('the question has its place before the first word, and leaves it if nothing was said', () => {
+    hear(1, '', { awaitingWords: true })
+    store().applyEvent({ state: 'listening', at: 2 })
+    expect(shown()).toEqual([['', true]])
+    expect(inlineActivityOf(store())).toBeUndefined()
+    hear(3, '')
+    expect(shown()).toEqual([])
+  })
+
+  test('it is the same message from the first sign of it to the question that goes on', () => {
+    const keys = () => conversationOf(store()).map(({ key }) => key)
+    hear(1, '', { awaitingWords: true })
+    const [first] = keys()
+    hear(2, 'O que é')
+    ask(3, 'O que é um laço')
+    hear(4, 'O que é um laço', { turnId: TURN, confirmedLength: 15, awaitingWords: true })
+    expect(keys()).toEqual([first ?? ''])
+    ask(5, 'O que é um laço que não para?')
+    hear(6, '', { awaitingWords: true })
+    expect(keys()[0]).toBe(first ?? '')
+    expect(new Set(keys()).size).toBe(2)
   })
 })

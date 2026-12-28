@@ -1638,7 +1638,7 @@ await check(
       const speech = { speechId: crypto.randomUUID(), at: at + 1, text: 'Pense em' }
       await report('agent-speech', speech)
       await first.expectNext({ type: 'agent-speech', data: speech })
-      const words = { at: at + 2, text: 'Mas e' }
+      const words = { at: at + 2, text: 'Mas e', confirmedLength: 3, awaitingWords: false }
       await report('student-speech', words)
       await first.expectNext({ type: 'student-speech', data: words })
 

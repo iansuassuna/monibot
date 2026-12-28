@@ -199,7 +199,8 @@ export default defineAgent<ProcessData>({
         // Only paused, the SDK would play the answer to half a question at the next silence.
         stopAnswer()
       },
-      onCaption: (text) => publisher.publishStudentSpeech({ text, turnId: tracker.resumedTurnId }),
+      onCaption: (caption) =>
+        publisher.publishStudentSpeech({ ...caption, turnId: tracker.resumedTurnId }),
       onPhase: (phase) => {
         // First: an answer that goes on after a noise is `speaking`, not `idle`.
         answerPause.onPhase(phase)

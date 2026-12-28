@@ -55,8 +55,15 @@ export type AgentSpeechEvent = z.infer<typeof agentSpeechEventSchema>
 export const studentSpeechEventSchema = z.object({
   /** Worker wall-clock time (ms since epoch). */
   at: z.number().int().nonnegative(),
-  /** From the beginning of the question, so a lost event loses no words. Empty: nothing to show. */
+  /**
+   * From the beginning of the question, so a lost event loses no words. Empty and not
+   * `awaitingWords`: nothing to show.
+   */
   text: z.string(),
+  /** How much of `text`, from its beginning, is final. The rest may still change. */
+  confirmedLength: z.number().int().nonnegative().default(0),
+  /** The student is saying, or has just said, something whose words have not come yet. */
+  awaitingWords: z.boolean().default(false),
   /** Set when the student goes on with a question that the page already shows. */
   turnId: uuidSchema.optional(),
 })

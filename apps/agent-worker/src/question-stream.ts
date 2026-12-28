@@ -4,6 +4,7 @@ import type { AudioFrame } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
 import type { LiveTranscriber, LiveTranscription } from './live-transcriber'
 import {
+  type Caption,
   type PendingSpeech,
   type Question,
   QuestionAssembler,
@@ -32,7 +33,7 @@ interface QuestionStreamOptions {
   /** See `SpeechPhase`. */
   onPhase: (phase: SpeechPhase) => void
   /** See `QuestionAssembler`. */
-  onCaption?: (text: string) => void
+  onCaption?: (caption: Caption) => void
   transcriptionTimeoutMs?: number
 }
 
@@ -56,7 +57,8 @@ export class QuestionStream {
       onComplete: (question) => this.emit(question),
       onResumed: options.onResumed,
       onPhase: options.onPhase,
-      onCaption: options.onCaption,
+      // Whisper's words come only after the speech, with the question.
+      onCaption: options.recognizer.mode === 'streaming' ? options.onCaption : undefined,
     })
   }
 

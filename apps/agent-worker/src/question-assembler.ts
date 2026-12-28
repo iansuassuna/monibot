@@ -1,3 +1,5 @@
+import type { StudentSpeechEvent } from '@monibot/types'
+
 /** One stretch of speech between two pauses, transcribed. */
 interface Utterance {
   text: string
@@ -32,13 +34,21 @@ export interface PendingSpeech {
   partial: string
 }
 
+/** The question so far, as the page shows it while the student speaks. */
+export type Caption = Pick<StudentSpeechEvent, 'text' | 'confirmedLength' | 'awaitingWords'>
+
+const NO_CAPTION: Caption = { text: '', confirmedLength: 0, awaitingWords: false }
+
 interface QuestionAssemblerOptions {
   onComplete: (question: Question) => void
   /** The student went on speaking after `take`, before the answer started. */
   onResumed: () => void
   onPhase: (phase: SpeechPhase) => void
-  /** Everything said so far of the question, as it is transcribed; empty when nothing is left. */
-  onCaption?: (text: string) => void
+  /**
+   * Live transcription only. Everything said so far of the question, from the moment the student
+   * starts to speak; empty when nothing is left.
+   */
+  onCaption?: (caption: Caption) => void
   /** Wall-clock ms. */
   now?: () => number
 }
@@ -63,7 +73,7 @@ export class QuestionAssembler {
   private speechIsStale = false
   /** From the oldest to the one being spoken. */
   private pending: PendingSpeech[] = []
-  private caption = ''
+  private caption = NO_CAPTION
   /** Wall-clock ms when the last transcription arrived. */
   private settledAt = 0
 
@@ -75,10 +85,14 @@ export class QuestionAssembler {
     this.pending.push(speech)
     this.speaking = true
     this.speechIsStale = false
+    // Before the phase, so that the page never shows its line about the speech for an instant.
+    if (!this.taken) this.showCaption()
     this.options.onPhase('speaking')
     if (this.taken) {
       this.taken = false
       this.options.onResumed()
+      // Only now is it known which question goes on.
+      this.showCaption()
     }
     return speech
   }
@@ -117,7 +131,7 @@ export class QuestionAssembler {
     const question = this.complete()
     if (question) {
       // The page gets the final text with the question.
-      this.caption = ''
+      this.caption = NO_CAPTION
       this.options.onPhase('asked')
       this.options.onComplete(question)
       return
@@ -163,14 +177,16 @@ export class QuestionAssembler {
   }
 
   private showCaption(): void {
-    // Without words before the end there is nothing to follow: the question comes whole.
-    const isLive = this.caption !== '' || this.pending.some(({ partial }) => partial)
-    const text = [...this.utterances, ...this.pending.map(({ partial }) => ({ text: partial }))]
-      .flatMap(({ text }) => text || [])
-      .join(' ')
-    if (!isLive || text === this.caption) return
-    this.caption = text
-    this.options.onCaption?.(text)
+    const confirmed = this.utterances.map(({ text }) => text).join(' ')
+    const partials = this.pending.flatMap(({ partial }) => partial || [])
+    const caption: Caption = {
+      text: [confirmed, ...partials].filter(Boolean).join(' '),
+      confirmedLength: confirmed.length,
+      awaitingWords: this.pending.some(({ partial }) => !partial),
+    }
+    if (Bun.deepEquals(caption, this.caption)) return
+    this.caption = caption
+    this.options.onCaption?.(caption)
   }
 
   private complete(): Question | undefined {

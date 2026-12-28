@@ -426,6 +426,14 @@ const checks = [
       : 'the question came whole, after the speech',
     ok: isLive ? studentWords.some(Boolean) : studentWords.length === 0,
   },
+  ...(isLive
+    ? [
+        {
+          name: "the place of the student's words showed before the first one",
+          ok: studentWords[0] === '',
+        },
+      ]
+    : []),
   {
     name: 'the transcription is measured by its own mode',
     ok: isLive

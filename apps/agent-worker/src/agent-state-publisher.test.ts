@@ -29,6 +29,8 @@ function createPublisher() {
   return { publisher, sent, settle }
 }
 
+const HEARD = { confirmedLength: 0, awaitingWords: false }
+
 describe('AgentStatePublisher', () => {
   test('words wait together behind a slow request, and only the newest are sent', async () => {
     const { publisher, sent, settle } = createPublisher()
@@ -52,8 +54,8 @@ describe('AgentStatePublisher', () => {
     const { publisher, sent, settle } = createPublisher()
     publisher.publish({ state: 'speaking' })
     publisher.publishSpeech({ speechId: FIRST, text: 'Pense' })
-    publisher.publishStudentSpeech({ text: 'Mas' })
-    publisher.publishStudentSpeech({ text: 'Mas e' })
+    publisher.publishStudentSpeech({ ...HEARD, text: 'Mas' })
+    publisher.publishStudentSpeech({ ...HEARD, text: 'Mas e' })
     publisher.publishSpeech({ speechId: FIRST, text: 'Pense em' })
     for (let i = 0; i < 4; i++) await settle(({ resolve }) => resolve())
     expect(sent).toEqual(['speaking', '…Pense', 'aluno: Mas e', '…Pense em'])
