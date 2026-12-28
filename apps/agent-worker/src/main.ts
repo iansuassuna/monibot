@@ -9,7 +9,6 @@ import {
   type VAD,
   voice,
 } from '@livekit/agents'
-import * as openai from '@livekit/agents-plugin-openai'
 import * as silero from '@livekit/agents-plugin-silero'
 import { createLogger } from '@monibot/logger'
 import {
@@ -42,6 +41,7 @@ import {
 import { LiveSpeech } from './live-speech'
 import { QuestionStream } from './question-stream'
 import { RepeatRequest } from './repeat-request'
+import { resolveInference } from './resolved-inference'
 import { redactSdkTranscripts } from './sdk-log-redaction'
 import { SpeechPace } from './speech-pace'
 import { SpeechStatus } from './speech-status'
@@ -50,8 +50,7 @@ import { watchStudentPresence } from './student-presence'
 import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
-import { createTutorLlm } from './tutor-llm'
-import { TutorTts } from './tutor-tts'
+import { createVoiceModels } from './voice-models'
 
 const logger = createLogger('AgentWorker')
 
@@ -81,7 +80,8 @@ export default defineAgent<ProcessData>({
       logger.warn('Dispatched to an ended session; leaving', { sessionId })
       return
     }
-    const unsupported = unsupportedPipelineFields(session, { env, hosted: hostedLlm })
+    const inference = resolveInference(session.llmModel, { env, hosted: hostedLlm })
+    const unsupported = unsupportedPipelineFields(session.pipeline, inference.config)
     if (unsupported.length > 0) {
       logger.error('This worker does not run the pipeline of the session; leaving', {
         sessionId,
@@ -110,7 +110,7 @@ export default defineAgent<ProcessData>({
           logger.error('Session configuration not recorded yet', { sessionId, error }),
       }
     )
-    configReporter.report(describeInference(session.llmModel, { env, hosted: hostedLlm }))
+    configReporter.report(describeInference(inference.config, env.APP_COMMIT))
     const onUploadFailure = {
       onDropped: (_turn: unknown, error: TelemetryRejectedError) =>
         logger.error('Telemetry rejected by the API; turn dropped', {
@@ -138,20 +138,15 @@ export default defineAgent<ProcessData>({
     const mouth = session.avatarEnabled ? new MouthEnvelope() : undefined
 
     const { vad } = ctx.proc.userData
-    const speechToText = new openai.STT({
-      baseURL: `${env.SPEACHES_BASE_URL}/v1`,
-      apiKey: 'local',
-      model: env.WHISPER_MODEL,
-      language: env.STT_LANGUAGE,
-      // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
-      useRealtime: false,
-    })
+    const models = createVoiceModels(inference)
+    // Before the session starts: a failed start ends the job, which runs this too.
+    ctx.addShutdownCallback(models.close)
 
     const agentSession = new voice.AgentSession({
       vad,
-      stt: speechToText,
-      llm: createTutorLlm(session.llmModel, { hosted: hostedLlm, ollamaUrl: env.OLLAMA_BASE_URL }),
-      tts: new TutorTts({ baseURL: `${env.SPEACHES_BASE_URL}/v1`, model: env.TTS_MODEL }),
+      stt: models.stt,
+      llm: models.llm,
+      tts: models.tts,
       // Locally, on a small GPU, llama3.1:8b runs mostly on the CPU, so a long prompt can take more
       // than the SDK's default 10 s to its first token; the abort and retry then add seconds to the
       // turn, and three in a row fail it.
@@ -203,8 +198,8 @@ export default defineAgent<ProcessData>({
     let studentSpeaking = false
     const questions = new QuestionStream({
       vad,
-      stt: speechToText,
-      language: env.STT_LANGUAGE,
+      stt: models.stt,
+      language: inference.config.sttLanguage,
       onResumed: () => {
         tracker.onQuestionResumed()
         tutor.onQuestionResumed()
