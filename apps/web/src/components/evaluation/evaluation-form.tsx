@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { type createUserEvaluationSchema, evaluationSchemaFor, LIKERT_MIN } from '@monibot/types'
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { type MouseEvent, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Controller, type FieldPath, useForm } from 'react-hook-form'
 import type { z } from 'zod'
@@ -31,6 +31,7 @@ import {
   TAM_EASE_OF_USE_ITEMS,
   TAM_USEFULNESS_ITEMS,
 } from '@/lib/questionnaires'
+import { isRepeatedTap, type Tap } from '@/lib/repeated-tap'
 import { cn } from '@/lib/utils'
 
 type FormInput = z.input<typeof createUserEvaluationSchema>
@@ -144,6 +145,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const [navigated, setNavigated] = useState(false)
   const [validationAttempt, setValidationAttempt] = useState(0)
   const errorSummaryRef = useRef<HTMLDivElement>(null)
+  const stepTapRef = useRef<Tap | null>(null)
   const sendingRef = useRef(false)
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
 
@@ -274,6 +276,23 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const isLast = stepIndex === steps.length - 1
   const progressPercent = Math.round(((stepIndex + 1) / steps.length) * 100)
 
+  // Changing the step, or showing its errors, puts other controls under the finger. The second half
+  // of a double tap on "Continuar" would then record an answer that the student did not choose.
+  function dropRepeatedTap(event: MouseEvent) {
+    if (!stepTapRef.current || !isRepeatedTap(stepTapRef.current, event.nativeEvent)) return
+    stepTapRef.current = event.nativeEvent
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  // Counted from when the page changed: on a slow phone that can be long after the tap.
+  function restartTapWindow() {
+    if (stepTapRef.current) {
+      const { clientX, clientY, detail } = stepTapRef.current
+      stepTapRef.current = { clientX, clientY, detail, timeStamp: performance.now() }
+    }
+  }
+
   /** The new step opens like a page: at its top, with its heading focused. */
   function goToStep(index: number) {
     // Rendered here, so that the heading being focused is the new step's.
@@ -284,20 +303,23 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
     // Instant for everyone: a smooth scroll would run past questions nobody has read yet.
     window.scrollTo({ top: 0, behavior: 'instant' })
     stepHeadingRef.current?.focus({ preventScroll: true })
+    restartTapWindow()
   }
 
-  async function next() {
+  async function next(event: MouseEvent) {
     if (!step) return
+    stepTapRef.current = event.nativeEvent
     const valid = await form.trigger(step.fields)
     if (valid) {
       goToStep(stepIndex + 1)
       return
     }
-    setValidationAttempt((count) => count + 1)
+    flushSync(() => setValidationAttempt((count) => count + 1))
+    restartTapWindow()
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" onClickCapture={dropRepeatedTap}>
       <section aria-label="Progresso da avaliação" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 text-[13px]">
           <span className="font-semibold text-foreground">
@@ -476,7 +498,10 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
               variant="outline"
               size="lg"
               disabled={stepIndex === 0}
-              onClick={() => goToStep(stepIndex - 1)}
+              onClick={(event) => {
+                stepTapRef.current = event.nativeEvent
+                goToStep(stepIndex - 1)
+              }}
               className="h-10 rounded-lg px-4"
             >
               <ArrowLeft aria-hidden="true" className="size-4" />
