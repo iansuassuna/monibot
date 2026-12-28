@@ -199,7 +199,7 @@ typography:
 
 ### Movimento em avaliação · 27/12/2026
 
-O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. As fases 1 e 2, abaixo, levam a mesma direção ao painel do pesquisador, e a fase 3, às telas do aluno. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
+O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. As fases 1 e 2, abaixo, levam a mesma direção ao painel do pesquisador, e as fases 3 e 4, às telas do aluno. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
 
 | Superfície | Gesto | Limite |
 | --- | --- | --- |
@@ -290,6 +290,22 @@ Cada estado do MoniBot tem **um** indicador em movimento:
 - **O esqueleto tem a altura do conteúdo**, na lista de monitorias e na entrada, para que nada salte quando os dados chegam.
 
 **Ficam parados:** o vídeo e o iframe do Element Call; o painel que já abre com a chamada; os cartões de sessão, o selo "Em andamento" e o aviso de que o MoniBot saiu; e os erros, que aparecem na hora.
+
+#### Fase 4: avaliação · 28/12/2026
+
+A avaliação mede a opinião do aluno: nenhum movimento pode sugerir uma resposta.
+
+| Superfície | Gesto | Tempo |
+| --- | --- | --- |
+| Opção da escala | Muda de cor no lugar (`likert-option`), igual nos cinco pontos, ao marcar e ao desmarcar. A moldura de 2 px fica sobre a borda, e nada muda de tamanho. | 100 ms |
+| Barra de progresso | Avança ou volta até a etapa nova. O número troca na hora. | 180 ms |
+| Troca de etapa | A página já abre no topo. Título e perguntas vão de 40% a 100% de opacidade (`step-arrival`), sem deslocamento. | 140 ms |
+| Link do resumo de erros | A página rola até a pergunta, que já tem o foco. | rolagem do navegador |
+
+- **Aqui o fundo não desliza.** Entre a opção 2 e a 5, ele passaria pela 3 e pela 4.
+- **O foco aparece na hora** e segue a navegação: título da etapa, resumo de erros, pergunta do link e agradecimento.
+- **Sem avanço automático, comemoração ou destaque por valor.**
+- Com movimento reduzido, a rolagem por JavaScript também é imediata.
 
 #### Qual tecnologia usar
 

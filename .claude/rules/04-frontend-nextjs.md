@@ -137,6 +137,7 @@ export function useSessions() {
   - Values that change on every frame go straight to the DOM through a subscription, never through React state (`MicrophoneMeter`). Only measured audio may look like audio: the state pill's cues come from the state.
   - `AgentStatePill` shows one moving cue per state, the same in every condition. The panel's `panel-arrival` runs only when the student opens the panel, never when the call opens with it.
   - Skeletons have the height of what they stand for.
+  - In the evaluation, every point of a scale reacts exactly alike: same color, time and size, and no surface sliding between options. Choosing an answer never moves the page or the focus.
   - Use `CollapsibleReveal` for expanding content: Radix zeroes the duration of its own node while measuring, so the transition sits on an inner element.
 - Respect `prefers-reduced-motion` per interaction: the global rule zeroes CSS durations, but not delays, JavaScript scrolling or the Web Animations API. Keep keyboard focus, data updates and screen-reader announcements immediate.
 - **Before declaring it done**, compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.
