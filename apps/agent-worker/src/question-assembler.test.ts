@@ -29,6 +29,31 @@ describe('QuestionAssembler', () => {
     expect(assembler.take()).toEqual({ transcript: 'O que é um laço?', endedAt: 1_000 })
   })
 
+  test('live transcription: the wait ends with the last text, and the first words count once', () => {
+    let now = 0
+    const complete: Question[] = []
+    const assembler = new QuestionAssembler({
+      onComplete: (question) => complete.push(question),
+      onResumed: () => {},
+      onPhase: () => {},
+      now: () => now,
+    })
+    const say = (endedAt: number, settledAt: number, firstPartialMs: number | null, text = 'a') => {
+      assembler.onSpeechStart()
+      assembler.onSpeechEnd()
+      now = settledAt
+      assembler.onTranscribed(text ? { text, endedAt, live: { firstPartialMs } } : undefined)
+    }
+    say(1_000, 1_700, null)
+    expect(complete.at(-1)?.live).toEqual({ firstPartialMs: null, finalizationMs: 700 })
+    // Taken back and completed: both measurements are of the whole question.
+    assembler.take()
+    say(3_000, 3_900, 450)
+    say(5_000, 5_600, 300)
+    now = 9_000
+    expect(assembler.take()?.live).toEqual({ firstPartialMs: 450, finalizationMs: 600 })
+  })
+
   test('slow transcription: pieces still queued hold the question, which ends with the last one', () => {
     const { assembler, complete, speak } = createAssembler()
     speak()

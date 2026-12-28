@@ -38,7 +38,9 @@ export function ConditionCards({ cells, statistic }: ConditionCardsProps) {
               <div>
                 <dt className="text-muted-foreground text-xs">E2E ({statistic.shortLabel})</dt>
                 <dd className="whitespace-nowrap font-semibold text-2xl tabular-nums">
-                  {data?.latency ? formatMs(data.latency.totalE2eLatencyMs[statistic.key]) : '—'}
+                  {data?.latency?.totalE2eLatencyMs
+                    ? formatMs(data.latency.totalE2eLatencyMs[statistic.key])
+                    : '—'}
                 </dd>
               </div>
             </dl>

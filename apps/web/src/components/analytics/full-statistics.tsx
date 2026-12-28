@@ -1,4 +1,4 @@
-import { LATENCY_METRICS, type MetricSummary } from '@monibot/types'
+import type { LatencyMetric, MetricSummary } from '@monibot/types'
 import { ChevronDown } from 'lucide-react'
 import { CollapsibleReveal } from '@/components/domain/collapsible-reveal'
 import { Card } from '@/components/ui/card'
@@ -19,7 +19,12 @@ import { type ConditionCell, formatMs, formatScore } from './conditions'
 const COLUMNS = ['n', 'Média', 'p50', 'p95', 'DP'] as const
 
 /** Every number behind the charts, as text: some bar colors are too faint to rely on alone. */
-export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
+interface FullStatisticsProps {
+  cells: readonly ConditionCell[]
+  metrics: readonly LatencyMetric[]
+}
+
+export function FullStatistics({ cells, metrics }: FullStatisticsProps) {
   return (
     <Collapsible asChild>
       <Card className="gap-0 py-0">
@@ -53,7 +58,7 @@ export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
                 ))}
               </TableRow>
             </TableHeader>
-            <TableBody>{cells.flatMap(conditionRows)}</TableBody>
+            <TableBody>{cells.flatMap((cell) => conditionRows(cell, metrics))}</TableBody>
           </Table>
         </CollapsibleReveal>
       </Card>
@@ -69,13 +74,13 @@ interface StatisticsRow {
   format: (value: number) => string
 }
 
-function conditionRows({ series, data }: ConditionCell) {
-  const latencyRows = LATENCY_METRICS.map((metric): StatisticsRow => {
+function conditionRows({ series, data }: ConditionCell, metrics: readonly LatencyMetric[]) {
+  const latencyRows = metrics.map((metric): StatisticsRow => {
     const summary = data?.latency?.[metric]
     return {
       metric: METRIC_LABELS[metric],
       summary,
-      count: data?.turnCount,
+      count: metric === 'sttFirstPartialMs' ? data?.firstPartialCount : data?.turnCount,
       format: formatMs,
     }
   })

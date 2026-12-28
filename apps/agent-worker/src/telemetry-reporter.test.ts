@@ -10,6 +10,8 @@ const log = (n: number): InteractionLogCreate => ({
   answerEnding: 'complete',
   retrievedChunks: [],
   sttLatencyMs: 1,
+  sttFirstPartialMs: null,
+  sttFinalizationMs: null,
   ragLatencyMs: 0,
   llmTtftMs: 1,
   llmTotalLatencyMs: 1,

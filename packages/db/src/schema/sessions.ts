@@ -8,8 +8,10 @@ import {
   TURN_DISCARD_REASONS,
   TUTORING_SESSION_STATUSES,
 } from '@monibot/types'
+import { sql } from 'drizzle-orm'
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -121,7 +123,12 @@ export const interactionLogs = pgTable(
     agentResponse: text('agent_response').notNull(),
     /** Null only for turns recorded before endings were: how they ended is unknown. */
     answerEnding: answerEndingEnum('answer_ending'),
-    sttLatencyMs: integer('stt_latency_ms').notNull(),
+    /** Null only with live transcription, which has the two measurements below instead. */
+    sttLatencyMs: integer('stt_latency_ms'),
+    /** Null without live transcription, or when the first words came with the final text. */
+    sttFirstPartialMs: integer('stt_first_partial_ms'),
+    /** Null without live transcription. */
+    sttFinalizationMs: integer('stt_finalization_ms'),
     ragLatencyMs: integer('rag_latency_ms').notNull(),
     llmTtftMs: integer('llm_ttft_ms').notNull(),
     llmTotalLatencyMs: integer('llm_total_latency_ms').notNull(),
@@ -132,12 +139,16 @@ export const interactionLogs = pgTable(
   (table) => [
     index('interaction_logs_session_id_idx').on(table.sessionId, table.createdAt),
     unique('interaction_logs_session_turn_unique').on(table.sessionId, table.turnId),
+    check(
+      'interaction_logs_stt_measured',
+      sql`num_nonnulls(${table.sttLatencyMs}, ${table.sttFinalizationMs}) = 1`
+    ),
   ]
 )
 
 /**
- * Voice turns that could not be measured, with the reason. Apart from `interaction_logs`, whose
- * latencies are never null: here `null` means "not measured".
+ * Voice turns that could not be measured, with the reason. Apart from `interaction_logs`, where a
+ * null latency does not exist in that session's mode: here `null` means "not measured".
  */
 export const discardedTurns = pgTable(
   'discarded_turns',
@@ -152,6 +163,8 @@ export const discardedTurns = pgTable(
     studentTranscript: text('student_transcript').notNull(),
     agentResponse: text('agent_response'),
     sttLatencyMs: integer('stt_latency_ms'),
+    sttFirstPartialMs: integer('stt_first_partial_ms'),
+    sttFinalizationMs: integer('stt_finalization_ms'),
     ragLatencyMs: integer('rag_latency_ms'),
     llmTtftMs: integer('llm_ttft_ms'),
     llmTotalLatencyMs: integer('llm_total_latency_ms'),

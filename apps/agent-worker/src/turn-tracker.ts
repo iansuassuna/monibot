@@ -26,6 +26,8 @@ interface TurnState {
   transcript: string
   /** Unknown when part of the question was lost: its turn then never counts as valid. */
   sttMs?: number
+  /** In place of `sttMs` when the question was transcribed as it was spoken. */
+  live?: Question['live']
   ragMs?: number
   chunks: RetrievedChunkRef[]
   /** Wall-clock ms when the student stopped speaking. */
@@ -37,6 +39,14 @@ interface TurnState {
   /** The student went on speaking before the answer started: the question is incomplete. */
   resumed?: boolean
 }
+
+const measured = (ms: number | null | undefined) => (typeof ms === 'number' ? Math.round(ms) : null)
+
+const sttMeasurements = ({ sttMs, live }: TurnState) => ({
+  sttLatencyMs: measured(sttMs),
+  sttFirstPartialMs: measured(live?.firstPartialMs),
+  sttFinalizationMs: measured(live?.finalizationMs),
+})
 
 /**
  * Assembles the per-turn latency telemetry from AgentSession events, which arrive in this order:
@@ -68,7 +78,7 @@ export class TurnTracker {
    * Returns the id of the turn that starts, or continues when its question was resumed. It is
    * closed already (see `isOpen`) when the student left before their last words were transcribed.
    */
-  onUserTurnCompleted({ transcript, endedAt, incomplete }: Question): string {
+  onUserTurnCompleted({ transcript, endedAt, incomplete, live }: Question): string {
     const resumed = this.turn?.resumed ? this.turn : undefined
     if (!resumed) {
       this.discardInterrupted()
@@ -76,8 +86,15 @@ export class TurnTracker {
       else if (this.turn) this.discard(this.turn, 'superseded', null)
     }
     const id = resumed?.id ?? crypto.randomUUID()
-    const sttMs = incomplete ? undefined : (resumed?.sttMs ?? 0) + this.pendingSttMs
-    this.turn = { id, transcript, endedAt, sttMs, chunks: [], answer: {} }
+    const heard = live ? { live } : { sttMs: (resumed?.sttMs ?? 0) + this.pendingSttMs }
+    this.turn = {
+      id,
+      transcript,
+      endedAt,
+      ...(incomplete ? {} : heard),
+      chunks: [],
+      answer: {},
+    }
     this.pendingSttMs = 0
     if (!this.studentPresent) this.onStudentLeft()
     return id
@@ -232,9 +249,9 @@ export class TurnTracker {
   }
 
   private close(turn: TurnState, agentResponse: string, answerEnding: AnswerEnding): void {
-    const { agentSpeakingAt, endedAt, sttMs } = turn
+    const { agentSpeakingAt, endedAt, sttMs, live } = turn
     const { llmTtftMs, llmTotalMs, ttsTtfbMs } = turn.answer
-    if (sttMs === undefined) {
+    if (sttMs === undefined && !live) {
       this.discard(turn, 'transcription_failed', agentResponse)
       return
     }
@@ -260,7 +277,7 @@ export class TurnTracker {
       agentResponse,
       answerEnding,
       retrievedChunks: this.options.ragEnabled ? turn.chunks : [],
-      sttLatencyMs: Math.round(sttMs),
+      ...sttMeasurements(turn),
       ragLatencyMs: this.options.ragEnabled ? Math.round(turn.ragMs ?? 0) : 0,
       llmTtftMs: Math.round(llmTtftMs),
       llmTotalLatencyMs: Math.round(llmTotalMs),
@@ -270,14 +287,13 @@ export class TurnTracker {
   }
 
   private discard(turn: TurnState, reason: TurnDiscardReason, agentResponse: string | null): void {
-    const measured = (ms: number | undefined) => (ms === undefined ? null : Math.round(ms))
     this.options.onDiscarded({
       turnId: turn.id,
       sessionId: this.options.sessionId,
       reason,
       studentTranscript: turn.transcript,
       agentResponse,
-      sttLatencyMs: measured(turn.sttMs),
+      ...sttMeasurements(turn),
       ragLatencyMs: this.options.ragEnabled ? measured(turn.ragMs) : 0,
       llmTtftMs: measured(turn.answer.llmTtftMs),
       llmTotalLatencyMs: measured(turn.answer.llmTotalMs),

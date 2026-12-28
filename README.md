@@ -188,11 +188,15 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 | Field | Starts | Ends |
 |---|---|---|
 | `sttLatencyMs` | the worker sends the recorded speech to Whisper | the transcript arrives; adds up when the turn had several stretches of speech, including those transcribed while the student was still speaking, so it can exceed the total |
+| `sttFirstPartialMs` | the student starts a stretch of speech | its first words arrive. Empty when they came only with the final text. The first stretch that had them counts |
+| `sttFinalizationMs` | the student stops speaking for the last time in the question, according to the VAD | the final text of the whole question is there |
 | `ragLatencyMs` | the API gets the question | the passages are found (embedding + `pgvector`). It leaves out the trip between worker and API |
 | `llmTtftMs` | the request goes to the LLM | its first token arrives |
 | `llmTotalLatencyMs` | the request goes to the LLM | its last token arrives |
 | `ttsLatencyMs` | the **first sentence** goes to Piper | all of that sentence's audio has arrived. It is not the synthesis of the whole answer |
 | `totalE2eLatencyMs` | the student stops speaking for the last time in the question, according to the VAD | the first audio of the answer starts playing into the call |
+
+**Transcription has two modes, and each one its own measurements.** `batch` transcribes speech that has ended and fills `sttLatencyMs`; `streaming` transcribes while the student speaks and fills the other two, leaving `sttLatencyMs` empty. They must not be compared with each other: the first is the duration of requests, the second a wait that includes the VAD's silence. `totalE2eLatencyMs` has the same definition in both. The session's pipeline sets the mode, so it never changes during a call: it is `sttMode` in the exports, and empty there means `batch`. Students of the two modes also see different things, so the dashboard and the analysis keep them apart. Only `batch` existed until 2026-12-28.
 
 **The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer.
 

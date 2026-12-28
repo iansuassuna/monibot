@@ -28,7 +28,7 @@ export function useCreateEvaluation() {
   return useMutation({
     mutationFn: async (input: CreateUserEvaluation) =>
       unwrap(await rpc.api.evaluations.$post({ json: input })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: telemetryKeys.analytics() }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: telemetryKeys.all }),
   })
 }
 

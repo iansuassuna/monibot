@@ -1,9 +1,10 @@
 import { discardedTurns, getDb, interactionLogs } from '@monibot/db'
-import type {
-  DiscardedTurn,
-  DiscardedTurnCreate,
-  InteractionLog,
-  InteractionLogCreate,
+import {
+  type DiscardedTurn,
+  type DiscardedTurnCreate,
+  type InteractionLog,
+  type InteractionLogCreate,
+  sttModeOf,
 } from '@monibot/types'
 import { and, eq } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
@@ -20,6 +21,15 @@ export async function recordInteraction(input: InteractionLogCreate): Promise<In
       422,
       'VALIDATION_ERROR',
       'Session has ragEnabled = false: ragLatencyMs must be 0 and retrievedChunks empty'
+    )
+  }
+
+  const mode = sttModeOf(session.pipeline)
+  if ((input.sttFinalizationMs !== null) !== (mode === 'streaming')) {
+    throw new HttpError(
+      422,
+      'VALIDATION_ERROR',
+      `The session's transcription mode is ${mode}: the turn has the measurements of the other`
     )
   }
 

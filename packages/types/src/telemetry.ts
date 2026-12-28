@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isoDateTimeSchema, latencyMsSchema, uuidSchema } from './common'
 import { AGENT_STATES, ANSWER_ENDINGS, TURN_DISCARD_REASONS } from './constants'
 import { chunkMetadataSchema, knowledgeCategorySchema, retrievedChunkRefSchema } from './knowledge'
+import { STT_MODES, type SttMode } from './pipeline-adapters'
 
 export const agentStateSchema = z.enum(AGENT_STATES)
 export type AgentState = z.infer<typeof agentStateSchema>
@@ -56,7 +57,18 @@ export type AgentEventDelivery = z.infer<typeof agentEventDeliverySchema>
 
 /** Millisecond durations measured for one voice turn. */
 export const turnLatencySchema = z.object({
-  sttLatencyMs: latencyMsSchema,
+  /** Requests to transcribe speech that had ended, added up. `null` with live transcription. */
+  sttLatencyMs: latencyMsSchema.nullable(),
+  /**
+   * Live transcription: start of the speech → its first words. `null` when they came only with the
+   * final text, and in every other session.
+   */
+  sttFirstPartialMs: latencyMsSchema.nullable().default(null),
+  /**
+   * Live transcription: the student stops speaking → the final text of the whole question. Starts
+   * with `totalE2eLatencyMs` and is part of it. `null` in every other session.
+   */
+  sttFinalizationMs: latencyMsSchema.nullable().default(null),
   /** `0` when the session has `ragEnabled = false`. */
   ragLatencyMs: latencyMsSchema,
   llmTtftMs: latencyMsSchema,
@@ -71,7 +83,7 @@ export type TurnLatency = z.infer<typeof turnLatencySchema>
 export const answerEndingSchema = z.enum(ANSWER_ENDINGS)
 export type AnswerEnding = z.infer<typeof answerEndingSchema>
 
-export const interactionLogCreateSchema = turnLatencySchema.extend({
+const interactionLogFieldsSchema = turnLatencySchema.extend({
   /** Chosen by the worker when the turn starts: a resent turn is recorded only once. */
   turnId: uuidSchema,
   sessionId: uuidSchema,
@@ -81,9 +93,18 @@ export const interactionLogCreateSchema = turnLatencySchema.extend({
   agentResponse: z.string(),
   answerEnding: answerEndingSchema,
 })
+
+/** Each way of transcribing has its own measurement: a turn has one of them, never both. */
+export const interactionLogCreateSchema = interactionLogFieldsSchema.refine(
+  ({ sttLatencyMs, sttFinalizationMs, sttFirstPartialMs }) =>
+    sttFinalizationMs === null
+      ? sttLatencyMs !== null && sttFirstPartialMs === null
+      : sttLatencyMs === null,
+  { path: ['sttLatencyMs'], message: 'A turn has the measurements of one transcription mode' }
+)
 export type InteractionLogCreate = z.infer<typeof interactionLogCreateSchema>
 
-export const interactionLogSchema = interactionLogCreateSchema.extend({
+export const interactionLogSchema = interactionLogFieldsSchema.extend({
   id: uuidSchema,
   /** `null` for turns recorded before turns had an id. */
   turnId: uuidSchema.nullable(),
@@ -108,6 +129,8 @@ export const discardedTurnCreateSchema = z.object({
   studentTranscript: z.string(),
   agentResponse: z.string().nullable(),
   sttLatencyMs: latencyMsSchema.nullable(),
+  sttFirstPartialMs: latencyMsSchema.nullable().default(null),
+  sttFinalizationMs: latencyMsSchema.nullable().default(null),
   ragLatencyMs: latencyMsSchema.nullable(),
   llmTtftMs: latencyMsSchema.nullable(),
   llmTotalLatencyMs: latencyMsSchema.nullable(),
@@ -124,6 +147,8 @@ export type DiscardedTurn = z.infer<typeof discardedTurnSchema>
 
 export const LATENCY_METRICS = [
   'sttLatencyMs',
+  'sttFirstPartialMs',
+  'sttFinalizationMs',
   'ragLatencyMs',
   'llmTtftMs',
   'llmTotalLatencyMs',
@@ -133,6 +158,15 @@ export const LATENCY_METRICS = [
 
 export const latencyMetricSchema = z.enum(LATENCY_METRICS)
 export type LatencyMetric = z.infer<typeof latencyMetricSchema>
+
+const isLiveMetric = (metric: LatencyMetric) =>
+  metric === 'sttFirstPartialMs' || metric === 'sttFinalizationMs'
+
+/** What turns of one transcription mode measure. The two modes are never averaged together. */
+export const latencyMetricsOf = (mode: SttMode): LatencyMetric[] =>
+  LATENCY_METRICS.filter((metric) =>
+    mode === 'streaming' ? metric !== 'sttLatencyMs' : !isLiveMetric(metric)
+  )
 
 export const metricSummarySchema = z.object({
   mean: z.number(),
@@ -151,7 +185,9 @@ export const conditionAnalyticsSchema = z.object({
   /** Turns lost to the statistics below; see `TURN_DISCARD_REASONS`. */
   discardedTurnCount: z.number().int().nonnegative(),
   /** `null` when the cell has no recorded turns yet. */
-  latency: z.record(latencyMetricSchema, metricSummarySchema).nullable(),
+  latency: z.partialRecord(latencyMetricSchema, metricSummarySchema).nullable(),
+  /** Turns behind `sttFirstPartialMs`, which not every turn has. */
+  firstPartialCount: z.number().int().nonnegative(),
   /** Evaluations behind the questionnaire scores below, which are `null` without any. */
   evaluationCount: z.number().int().nonnegative(),
   susScore: metricSummarySchema.nullable(),
@@ -160,7 +196,12 @@ export const conditionAnalyticsSchema = z.object({
 })
 export type ConditionAnalytics = z.infer<typeof conditionAnalyticsSchema>
 
+export const analyticsQuerySchema = z.object({ sttMode: z.enum(STT_MODES).default('batch') })
+export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>
+
 export const analyticsResponseSchema = z.object({
+  /** Only sessions of this transcription mode are counted. */
+  sttMode: z.enum(STT_MODES),
   conditions: z.array(conditionAnalyticsSchema),
   generatedAt: isoDateTimeSchema,
 })

@@ -1,4 +1,4 @@
-import { LATENCY_METRICS, type LatencyMetric } from '@monibot/types'
+import type { LatencyMetric } from '@monibot/types'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Table,
@@ -16,10 +16,14 @@ import { type ConditionCell, msFormatter } from './conditions'
 
 interface LatencyTableProps {
   cells: readonly ConditionCell[]
+  metrics: readonly LatencyMetric[]
   statistic: Statistic
 }
 
-export function LatencyTable({ cells, statistic }: LatencyTableProps) {
+const formatCell = (value: number | undefined) =>
+  value === undefined ? '—' : msFormatter.format(value)
+
+export function LatencyTable({ cells, metrics, statistic }: LatencyTableProps) {
   return (
     <Card className="gap-0 py-0">
       <CardHeader className="py-3">
@@ -33,7 +37,7 @@ export function LatencyTable({ cells, statistic }: LatencyTableProps) {
             <TableHead scope="col" className="h-9 px-4">
               Condição
             </TableHead>
-            {LATENCY_METRICS.map((metric) => (
+            {metrics.map((metric) => (
               <TableHead key={metric} scope="col" className="h-9 px-4 text-right">
                 {METRIC_LABELS[metric]}
               </TableHead>
@@ -50,7 +54,7 @@ export function LatencyTable({ cells, statistic }: LatencyTableProps) {
                 <TableCell className="px-4 py-0 font-medium">
                   <ConditionName series={series} />
                 </TableCell>
-                {LATENCY_METRICS.map((metric) => (
+                {metrics.map((metric) => (
                   <TableCell
                     key={metric}
                     className={cn(
@@ -59,7 +63,7 @@ export function LatencyTable({ cells, statistic }: LatencyTableProps) {
                       isZeroByDefinition(metric) && 'text-muted-foreground'
                     )}
                   >
-                    {data?.latency ? msFormatter.format(data.latency[metric][statistic.key]) : '—'}
+                    {formatCell(data?.latency?.[metric]?.[statistic.key])}
                   </TableCell>
                 ))}
               </TableRow>

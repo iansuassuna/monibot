@@ -134,6 +134,13 @@
       "when": 1798486321321,
       "tag": "0018_little_argent",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798496012429,
+      "tag": "0019_lumpy_master_mold",
+      "breakpoints": true
     }
   ]
 }

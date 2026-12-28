@@ -1,5 +1,6 @@
 'use client'
 
+import { latencyMetricsOf, type SttMode } from '@monibot/types'
 import { useEffect, useState } from 'react'
 import { Alert } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -16,11 +17,13 @@ import { LatencyChartCard } from './latency-chart-card'
 import { LatencyTable } from './latency-table'
 import { SusCard, TamCard } from './score-cards'
 import { StatisticSelector } from './statistic-selector'
+import { SttModeSelector } from './stt-mode-selector'
 
 const timeFormatter = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'short' })
 
 export function AnalyticsDashboard() {
-  const analytics = useAnalytics()
+  const [sttMode, setSttMode] = useState<SttMode>('batch')
+  const analytics = useAnalytics(sttMode)
   const participants = useSessionParticipants()
   const [statistic, setStatistic] = useState<Statistic>(STATISTICS[1])
 
@@ -39,6 +42,7 @@ export function AnalyticsDashboard() {
       }))
     : null
 
+  const metrics = latencyMetricsOf(sttMode)
   const counts = [describeCallAccounts(participants.data), ...(cells ? describeTotals(cells) : [])]
 
   return (
@@ -50,7 +54,10 @@ export function AnalyticsDashboard() {
             Latência do pipeline de voz e escores SUS/TAM nos quatro grupos do desenho RAG × Avatar.
           </p>
         </div>
-        <StatisticSelector statistic={statistic} onChange={setStatistic} />
+        <div className="flex flex-wrap items-center gap-2">
+          <SttModeSelector mode={sttMode} onChange={setSttMode} />
+          <StatisticSelector statistic={statistic} onChange={setStatistic} />
+        </div>
         {/* Out of the flow, so that a failed refresh does not move the page. */}
         <p
           role="status"
@@ -70,14 +77,14 @@ export function AnalyticsDashboard() {
           <>
             <ConditionCards cells={cells} statistic={statistic} />
             <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
-              <LatencyChartCard cells={cells} statistic={statistic} />
+              <LatencyChartCard cells={cells} metrics={metrics} statistic={statistic} />
               <div className="flex min-w-0 flex-col gap-4">
                 <SusCard cells={cells} />
                 <TamCard cells={cells} />
               </div>
             </div>
-            <LatencyTable cells={cells} statistic={statistic} />
-            <FullStatistics cells={cells} />
+            <LatencyTable cells={cells} metrics={metrics} statistic={statistic} />
+            <FullStatistics cells={cells} metrics={metrics} />
           </>
         ) : analytics.error ? (
           <Alert variant="destructive">{describeError(analytics.error)}</Alert>

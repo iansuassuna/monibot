@@ -1,4 +1,8 @@
-import { discardedTurnCreateSchema, interactionLogCreateSchema } from '@monibot/types'
+import {
+  analyticsQuerySchema,
+  discardedTurnCreateSchema,
+  interactionLogCreateSchema,
+} from '@monibot/types'
 import { Hono } from 'hono'
 import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
@@ -17,4 +21,6 @@ export const telemetryRoutes = new Hono()
     validate('json', discardedTurnCreateSchema),
     async (c) => c.json(success(await recordDiscardedTurn(c.req.valid('json'))), 201)
   )
-  .get('/analytics', requireResearcher, async (c) => c.json(success(await getAnalytics()), 200))
+  .get('/analytics', requireResearcher, validate('query', analyticsQuerySchema), async (c) =>
+    c.json(success(await getAnalytics(c.req.valid('query'))), 200)
+  )

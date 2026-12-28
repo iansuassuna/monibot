@@ -63,6 +63,8 @@ describe('TurnTracker', () => {
         agentResponse: 'O que acontece com a variável de controle a cada volta?',
         retrievedChunks: [CHUNK],
         sttLatencyMs: 312,
+        sttFirstPartialMs: null,
+        sttFinalizationMs: null,
         ragLatencyMs: 48,
         llmTtftMs: 420,
         llmTotalLatencyMs: 1800,
@@ -70,6 +72,45 @@ describe('TurnTracker', () => {
         totalE2eLatencyMs: 980,
         answerEnding: 'complete',
       },
+    ])
+  })
+
+  test('live transcription has its own measurements and never a request time', () => {
+    const { tracker, valid, discarded } = createTracker({ ragEnabled: false })
+    const answer = () => {
+      tracker.onLlmMetrics({ ttftMs: 420, durationMs: 1800, cancelled: false })
+      tracker.onTtsMetrics({ ttfbMs: 150 })
+      tracker.onAgentSpeaking(12_000)
+      tracker.onAgentResponse('O que muda a cada volta?', COMPLETE)
+    }
+    const question = { transcript: 'E o while?', endedAt: 10_000 }
+    tracker.onUserTurnCompleted({
+      ...question,
+      live: { firstPartialMs: 640.4, finalizationMs: 700 },
+    })
+    answer()
+    // The words came only at the end: that is an absent partial, not a missing measurement.
+    tracker.onUserTurnCompleted({
+      ...question,
+      live: { firstPartialMs: null, finalizationMs: 810 },
+    })
+    answer()
+    expect(
+      valid.map((log) => [log.sttLatencyMs, log.sttFirstPartialMs, log.sttFinalizationMs])
+    ).toEqual([
+      [null, 640, 700],
+      [null, null, 810],
+    ])
+
+    tracker.onUserTurnCompleted({
+      ...question,
+      incomplete: true,
+      live: { firstPartialMs: 600, finalizationMs: 900 },
+    })
+    answer()
+    expect(valid).toHaveLength(2)
+    expect(discarded).toMatchObject([
+      { reason: 'transcription_failed', sttLatencyMs: null, sttFinalizationMs: null },
     ])
   })
 
@@ -252,6 +293,8 @@ describe('TurnTracker', () => {
         studentTranscript: 'pergunta',
         agentResponse: 'resposta parcial',
         sttLatencyMs: 300,
+        sttFirstPartialMs: null,
+        sttFinalizationMs: null,
         ragLatencyMs: null,
         llmTtftMs: 400,
         llmTotalLatencyMs: 1500,
@@ -378,6 +421,8 @@ describe('TurnTracker', () => {
         studentTranscript: 'Tenho uma dúvida sobre o while',
         retrievedChunks: [],
         sttLatencyMs: 500,
+        sttFirstPartialMs: null,
+        sttFinalizationMs: null,
         ragLatencyMs: 40,
         llmTtftMs: 400,
         totalE2eLatencyMs: 1500,
@@ -436,6 +481,8 @@ describe('TurnTracker', () => {
         studentTranscript: '',
         agentResponse: null,
         sttLatencyMs: null,
+        sttFirstPartialMs: null,
+        sttFinalizationMs: null,
         ragLatencyMs: null,
         llmTtftMs: null,
         llmTotalLatencyMs: null,

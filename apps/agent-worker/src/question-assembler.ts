@@ -3,6 +3,11 @@ interface Utterance {
   text: string
   /** Wall-clock ms when the student stopped speaking. */
   endedAt: number
+  /**
+   * Set when it was transcribed during the speech: from its start to its first words, `null` when
+   * they came only with the final text.
+   */
+  live?: { firstPartialMs: number | null }
 }
 
 export interface Question {
@@ -11,6 +16,8 @@ export interface Question {
   endedAt: number
   /** Part of what the student said could not be transcribed. */
   incomplete?: true
+  /** Live transcription only: see `sttFirstPartialMs` and `sttFinalizationMs`. */
+  live?: { firstPartialMs: number | null; finalizationMs: number }
 }
 
 /**
@@ -25,6 +32,8 @@ interface QuestionAssemblerOptions {
   /** The student went on speaking after `take`, before the answer started. */
   onResumed: () => void
   onPhase: (phase: SpeechPhase) => void
+  /** Wall-clock ms. */
+  now?: () => number
 }
 
 /**
@@ -45,6 +54,8 @@ export class QuestionAssembler {
   /** Transcriptions queued from before `reset`: their words are dropped. */
   private stale = 0
   private speechIsStale = false
+  /** Wall-clock ms when the last transcription arrived. */
+  private settledAt = 0
 
   constructor(private readonly options: QuestionAssemblerOptions) {}
 
@@ -69,6 +80,7 @@ export class QuestionAssembler {
   /** Without an utterance, the speech was noise; `lost` when its transcription failed. */
   onTranscribed(utterance?: Utterance | 'lost'): void {
     this.transcribing--
+    this.settledAt = (this.options.now ?? Date.now)()
     if (this.stale > 0) this.stale--
     else if (utterance === 'lost') this.incomplete = true
     else if (utterance) this.utterances.push(utterance)
@@ -123,6 +135,14 @@ export class QuestionAssembler {
       transcript: this.utterances.map(({ text }) => text).join(' '),
       endedAt: last.endedAt,
       ...(this.incomplete && { incomplete: true }),
+      ...(last.live && {
+        live: {
+          firstPartialMs:
+            this.utterances.find(({ live }) => typeof live?.firstPartialMs === 'number')?.live
+              ?.firstPartialMs ?? null,
+          finalizationMs: this.settledAt - last.endedAt,
+        },
+      }),
     }
   }
 }
