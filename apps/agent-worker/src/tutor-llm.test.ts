@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { initializeLogger, llm } from '@livekit/agents'
+import { resolveInference } from './resolved-inference'
 import { createTutorLlm } from './tutor-llm'
 
 initializeLogger({ pretty: false, level: 'silent' })
@@ -33,8 +34,14 @@ beforeEach(() => {
   refuse = false
 })
 
-const options = {
-  ollamaUrl: `${server.url}ollama`,
+const sources = {
+  env: {
+    OLLAMA_BASE_URL: `${server.url}ollama`,
+    SPEACHES_BASE_URL: `${server.url}speech`,
+    WHISPER_MODEL: 'whisper',
+    STT_LANGUAGE: 'pt',
+    TTS_MODEL: 'piper',
+  },
   hosted: {
     baseUrl: `${server.url}hosted/v1`,
     apiKey: 'secret-key',
@@ -44,7 +51,7 @@ const options = {
 }
 
 async function ask(model: string) {
-  const tutor = createTutorLlm(model, options)
+  const tutor = createTutorLlm(resolveInference(model, sources).llm)
   const errors: unknown[] = []
   tutor.on('error', (event) => errors.push(event))
   const chatCtx = llm.ChatContext.empty()

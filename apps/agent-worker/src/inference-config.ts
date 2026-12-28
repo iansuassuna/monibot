@@ -3,14 +3,12 @@ import { version as agentsVersion } from '@livekit/agents'
 import {
   buildTutorContextMessage,
   buildTutorSystemPrompt,
-  type HostedLlm,
   type PipelineConfig,
   pipelineMismatches,
   type TutoringSession,
   type WorkerInferenceConfig,
-  workerPipelineConfig,
+  type WorkerPipelineConfig,
 } from '@monibot/types'
-import type { WorkerEnv } from './env'
 
 /**
  * Off, unlike the SDK's default: it asks the LLM before the turn is confirmed. With RAG that early
@@ -28,19 +26,13 @@ const promptVersion = () =>
     .digest('hex')
     .slice(0, 12)
 
-interface InferenceSources {
-  env: Pick<WorkerEnv, 'WHISPER_MODEL' | 'STT_LANGUAGE' | 'TTS_MODEL' | 'APP_COMMIT'>
-  hosted: HostedLlm | undefined
-}
-
 /** Everything that shapes this worker's answers to a session, to be recorded with it. */
 export function describeInference(
-  llmModel: string,
-  { env, hosted }: InferenceSources
+  config: WorkerPipelineConfig,
+  codeVersion: string | undefined
 ): WorkerInferenceConfig {
-  const config = workerPipelineConfig(llmModel, { speech: env, hosted })
   return {
-    codeVersion: env.APP_COMMIT ?? null,
+    codeVersion: codeVersion ?? null,
     agentsVersion,
     promptVersion: promptVersion(),
     llmProvider: config.llmProvider,
@@ -60,12 +52,8 @@ export function describeInference(
  * embedding model is not here: the API, which retrieves, checks it when it hands the session over.
  */
 export function unsupportedPipelineFields(
-  { llmModel, pipeline }: Pick<TutoringSession, 'llmModel' | 'pipeline'>,
-  { env, hosted }: InferenceSources
+  pipeline: TutoringSession['pipeline'],
+  config: WorkerPipelineConfig
 ): (keyof PipelineConfig)[] {
-  if (!pipeline) return []
-  return pipelineMismatches(
-    pipeline.config,
-    workerPipelineConfig(llmModel, { speech: env, hosted })
-  )
+  return pipeline ? pipelineMismatches(pipeline.config, config) : []
 }

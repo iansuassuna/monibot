@@ -1,0 +1,33 @@
+import type { llm, stt, tts } from '@livekit/agents'
+import * as openai from '@livekit/agents-plugin-openai'
+import type { ResolvedInference } from './resolved-inference'
+import { createTutorLlm } from './tutor-llm'
+import { TutorTts } from './tutor-tts'
+
+/** The models of one job, never shared with another. */
+export interface VoiceModels {
+  stt: stt.STT
+  llm: llm.LLM
+  tts: tts.TTS
+  /** The voice session does not close the models it is given. */
+  close: () => Promise<void>
+}
+
+export function createVoiceModels(inference: ResolvedInference): VoiceModels {
+  const speechToText = new openai.STT({
+    ...inference.stt,
+    apiKey: 'local',
+    // speaches serves Whisper on /v1/audio/transcriptions; utterances are cut by Silero VAD.
+    useRealtime: false,
+  })
+  const tutorLlm = createTutorLlm(inference.llm)
+  const textToSpeech = new TutorTts(inference.tts)
+  return {
+    stt: speechToText,
+    llm: tutorLlm,
+    tts: textToSpeech,
+    close: async () => {
+      await Promise.all([speechToText.close(), tutorLlm.aclose(), textToSpeech.close()])
+    },
+  }
+}

@@ -1,5 +1,5 @@
 import * as openai from '@livekit/agents-plugin-openai'
-import { type HostedLlm, hostedLlmFor, TUTOR_TEMPERATURE } from '@monibot/types'
+import type { WorkerPipelineConfig } from '@monibot/types'
 import OpenAI from 'openai'
 
 /**
@@ -19,24 +19,35 @@ async function fetchWithoutErrorDetails(
   )
 }
 
-interface TutorLlmOptions {
-  hosted: HostedLlm | undefined
-  ollamaUrl: string
+export interface TutorLlmSettings {
+  baseURL: string
+  apiKey: string
+  model: string
+  temperature: number
+  /** `null`: the parameter is not sent, as models without reasoning may reject it. */
+  reasoningEffort: WorkerPipelineConfig['reasoningEffort']
+  /** Outside this installation, whose errors may quote what was sent. */
+  isHosted: boolean
 }
 
-/** The session's LLM: hosted when the session was recorded with the hosted model, else Ollama. */
-export function createTutorLlm(model: string, { hosted, ollamaUrl }: TutorLlmOptions): openai.LLM {
-  const target = hostedLlmFor(model, hosted)
+export function createTutorLlm({
+  baseURL,
+  apiKey,
+  model,
+  temperature,
+  reasoningEffort,
+  isHosted,
+}: TutorLlmSettings): openai.LLM {
   return new openai.LLM({
     client: new OpenAI({
-      baseURL: target?.baseUrl ?? `${ollamaUrl}/v1`,
-      apiKey: target?.apiKey ?? 'ollama',
+      baseURL,
+      apiKey,
       // The agent session retries, so that each attempt is measured.
       maxRetries: 0,
-      ...(target ? { fetch: fetchWithoutErrorDetails } : {}),
+      ...(isHosted ? { fetch: fetchWithoutErrorDetails } : {}),
     }),
     model,
-    temperature: TUTOR_TEMPERATURE,
-    ...(target?.reasoningEffort ? { reasoningEffort: target.reasoningEffort } : {}),
+    temperature,
+    ...(reasoningEffort ? { reasoningEffort } : {}),
   })
 }
