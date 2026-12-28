@@ -171,6 +171,8 @@ export default defineRailway(() => {
       LLM_API_KEY: preserve(),
       LLM_MODEL: preserve(),
       LLM_REASONING_EFFORT: preserve(),
+      // Set by hand, and never given to the worker: it unseals the keys of every connection.
+      CONNECTIONS_KEYS: preserve(),
     },
   })
 

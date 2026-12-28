@@ -24,6 +24,7 @@ packages/db/
     ├── schema/
     │   ├── index.ts          # re-exports every table + relations
     │   ├── auth.ts           # users, authSessions, accounts, verifications (Better Auth)
+    │   ├── connections.ts    # connections, connectionRevisions, connectionCredentials (sealed)
     │   ├── knowledge.ts      # knowledgeDocuments, knowledgeChunks
     │   ├── sessions.ts       # tutoringSessions, sessionParticipants, interactionLogs, discardedTurns
     │   └── evaluations.ts    # userEvaluations (SUS + TAM)
@@ -45,6 +46,11 @@ packages/db/
 
 - `tutoring_sessions.rag_enabled` and `avatar_enabled` are `boolean NOT NULL` with defaults — never nullable, never derived. They are the independent variables of the experiment.
 - `interaction_logs` stores every latency as `integer NOT NULL` milliseconds: `stt_latency_ms`, `rag_latency_ms` (0 when RAG is disabled), `llm_ttft_ms`, `llm_total_latency_ms`, `tts_latency_ms`, `total_e2e_latency_ms`. Never store seconds or floats; never allow `NULL` to mean "not measured". Turns that could not be measured go to `discarded_turns`, with a `reason`; only there `NULL` means "not measured". `answer_ending` is null only in turns recorded before 2026-12-23, whose ending is unknown.
+
+## Connections
+
+- A revision's endpoint and adapter never change, and nothing here is deleted: recorded pipelines name revisions. Another endpoint is the next revision, without the previous one's credential.
+- `connection_credentials.sealed` is written and read only through `credential-vault.ts` in the API. Never select it into anything that leaves a service.
 
 ## Evaluations
 
