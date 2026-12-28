@@ -1,0 +1,298 @@
+import { describe, expect, test } from 'bun:test'
+import {
+  type ModelOption,
+  PIPELINE_ADAPTERS,
+  type PipelineConnection,
+  pipelineConnectionSchema,
+} from './pipeline-adapters'
+import {
+  type PipelineCatalog,
+  type PipelineConfigV2,
+  pipelineConfigV2Schema,
+  storedPipelineConfigSchema,
+  validatePipelineConfig,
+} from './pipeline-config'
+
+const V1 = {
+  llmProvider: 'openrouter.ai',
+  temperature: 0.4,
+  reasoningEffort: null,
+  embeddingModel: 'nomic-embed-text-v2-moe',
+  retrievalTopK: 4,
+  retrievalMinScore: 0.35,
+  sttModel: 'whisper',
+  sttLanguage: 'pt',
+  ttsModel: 'piper',
+  llmModel: 'llama',
+  speechService: 'speaches',
+  vadModel: 'silero',
+} as const
+
+const V2: PipelineConfigV2 = {
+  schemaVersion: 2,
+  vad: { adapterId: 'silero' },
+  stt: {
+    adapterId: 'speaches',
+    connectionRevisionId: 'speech-r1',
+    model: 'whisper',
+    language: 'pt',
+    mode: 'batch',
+  },
+  retrieval: {
+    embeddings: { adapterId: 'ollama', connectionRevisionId: 'ollama-r1', model: 'nomic' },
+    topK: 4,
+    minScore: 0.35,
+  },
+  llm: {
+    adapterId: 'openai-compatible',
+    connectionRevisionId: 'hosted-r2',
+    model: 'llama',
+    temperature: 0.4,
+    reasoningEffort: null,
+  },
+  tts: {
+    adapterId: 'speaches',
+    connectionRevisionId: 'speech-r1',
+    model: 'piper',
+    voice: 'alloy',
+  },
+}
+
+const connection = (changes: Partial<PipelineConnection>): PipelineConnection => ({
+  id: 'speech',
+  revisionId: 'speech-r1',
+  name: 'Fala',
+  source: 'environment',
+  adapterId: 'speaches',
+  stages: ['stt', 'tts'],
+  endpoint: 'http://speaches:8000/v1',
+  location: 'installation',
+  credential: 'not_needed',
+  enabled: true,
+  reachability: 'not_verified',
+  checkedAt: null,
+  ...changes,
+})
+
+const SPEECH = connection({})
+const OLLAMA = connection({
+  id: 'ollama',
+  revisionId: 'ollama-r1',
+  adapterId: 'ollama',
+  stages: ['llm', 'embeddings'],
+})
+const HOSTED = connection({
+  id: 'hosted',
+  revisionId: 'hosted-r2',
+  adapterId: 'openai-compatible',
+  stages: ['llm'],
+  endpoint: 'https://openrouter.ai/api/v1',
+  location: 'external',
+  credential: 'set',
+})
+
+const model = (
+  stage: ModelOption['stage'],
+  id: string,
+  connectionRevisionId: string,
+  changes: Partial<ModelOption> = {}
+): ModelOption => ({
+  stage,
+  model: id,
+  connectionRevisionId,
+  languages: null,
+  modes: null,
+  interimText: null,
+  voices: null,
+  sampleRateHz: null,
+  ...changes,
+})
+
+const CATALOG: PipelineCatalog = {
+  adapters: PIPELINE_ADAPTERS,
+  connections: [SPEECH, OLLAMA, HOSTED],
+  models: [
+    model('stt', 'whisper', 'speech-r1'),
+    model('tts', 'piper', 'speech-r1'),
+    model('embeddings', 'nomic', 'ollama-r1'),
+    model('llm', 'llama', 'hosted-r2'),
+  ],
+  indexedEmbeddingModel: 'nomic',
+}
+
+const issuesOf = (config: PipelineConfigV2, catalog: Partial<PipelineCatalog> = {}) =>
+  validatePipelineConfig(config, { ...CATALOG, ...catalog }).map(
+    ({ path, code, severity }) => `${severity} ${path} ${code}`
+  )
+
+describe('storedPipelineConfigSchema', () => {
+  test('a configuration without a schema version is v1 and comes back as it was stored', () => {
+    const stored = storedPipelineConfigSchema.parse(V1)
+    expect(stored).toStrictEqual(V1)
+    expect(stored.schemaVersion).toBeUndefined()
+  })
+
+  test('v1 fields under another schema version are not read as v1', () => {
+    for (const schemaVersion of [1, 2, 3, null, '2']) {
+      expect(storedPipelineConfigSchema.safeParse({ ...V1, schemaVersion }).success).toBe(false)
+    }
+  })
+
+  test('a v2 configuration of a later format is refused, not cut down to what is known', () => {
+    expect(storedPipelineConfigSchema.safeParse({ ...V2, schemaVersion: 3 }).success).toBe(false)
+    expect(storedPipelineConfigSchema.safeParse({ ...V2, avatar: {} }).success).toBe(false)
+  })
+})
+
+describe('what a v2 configuration cannot hold', () => {
+  test('an address or a key, in a field of its own', () => {
+    for (const extra of [{ apiKey: 'sk-1' }, { baseUrl: 'https://api.example.com' }]) {
+      const llm = { ...V2.llm, ...extra }
+      expect(pipelineConfigV2Schema.safeParse({ ...V2, llm }).success).toBe(false)
+    }
+  })
+
+  test('an address in place of a connection', () => {
+    const llm = { ...V2.llm, connectionRevisionId: 'https://user:key@api.example.com' }
+    expect(pipelineConfigV2Schema.safeParse({ ...V2, llm }).success).toBe(false)
+  })
+})
+
+describe('pipelineConnectionSchema', () => {
+  test('refuses an endpoint that carries a credential, and drops any secret beside it', () => {
+    for (const endpoint of [
+      'https://user:key@api.example.com/v1',
+      'https://api.example.com/v1?key=abc',
+      'https://api.example.com/v1#abc',
+      'file:///etc/passwd',
+    ]) {
+      expect(pipelineConnectionSchema.safeParse({ ...HOSTED, endpoint }).success).toBe(false)
+    }
+    expect(pipelineConnectionSchema.parse({ ...HOSTED, apiKey: 'sk-1' })).toStrictEqual(HOSTED)
+  })
+})
+
+describe('validatePipelineConfig', () => {
+  test('finds nothing in a configuration this installation can run', () => {
+    expect(issuesOf(V2)).toEqual([])
+  })
+
+  test('names the stage whose adapter does not exist or does another job', () => {
+    expect(issuesOf({ ...V2, stt: { ...V2.stt, adapterId: 'outro' } })).toEqual([
+      'error stt.adapterId adapter_unknown',
+    ])
+    expect(issuesOf({ ...V2, vad: { adapterId: 'speaches' } })).toEqual([
+      'error vad.adapterId adapter_wrong_stage',
+    ])
+  })
+
+  test('names the connection that is missing, of another protocol, or for other stages', () => {
+    const using = (connectionRevisionId: string) => ({
+      ...V2,
+      llm: { ...V2.llm, connectionRevisionId },
+    })
+    const path = 'error llm.connectionRevisionId'
+    expect(issuesOf(using('hosted-r1'))).toEqual([`${path} connection_unknown`])
+    expect(issuesOf(using('ollama-r1'))).toEqual([`${path} connection_wrong_adapter`])
+    const embeddingsOnly = { ...OLLAMA, stages: ['embeddings' as const] }
+    expect(
+      issuesOf(
+        { ...V2, llm: { ...V2.llm, adapterId: 'ollama', connectionRevisionId: 'ollama-r1' } },
+        { connections: [SPEECH, embeddingsOnly, HOSTED] }
+      )
+    ).toEqual([`${path} connection_wrong_stage`])
+  })
+
+  test('tells a disabled connection from one without its credential', () => {
+    const path = 'error llm.connectionRevisionId'
+    const having = (changes: Partial<PipelineConnection>) =>
+      issuesOf(V2, { connections: [SPEECH, OLLAMA, { ...HOSTED, ...changes }] })
+    expect(having({ enabled: false })).toEqual([`${path} connection_disabled`])
+    expect(having({ credential: 'missing' })).toEqual([`${path} credential_missing`])
+  })
+
+  test('a connection that does not answer is not an invalid configuration', () => {
+    const down = { ...HOSTED, reachability: 'unreachable' as const }
+    expect(issuesOf(V2, { connections: [SPEECH, OLLAMA, down] })).toEqual([])
+  })
+
+  test('refuses streaming where the adapter only transcribes finished speech', () => {
+    expect(issuesOf({ ...V2, stt: { ...V2.stt, mode: 'streaming' } })).toEqual([
+      'error stt.mode mode_unsupported',
+    ])
+  })
+
+  test('a model can narrow what its adapter does, never widen it', () => {
+    const withStt = (changes: Partial<ModelOption>) => ({
+      models: [...CATALOG.models.slice(1), model('stt', 'whisper', 'speech-r1', changes)],
+    })
+    const streaming = { ...V2, stt: { ...V2.stt, mode: 'streaming' as const } }
+    expect(issuesOf(streaming, withStt({ modes: ['batch', 'streaming'] }))).toEqual([
+      'error stt.mode mode_unsupported',
+    ])
+    expect(issuesOf(V2, withStt({ languages: ['en'] }))).toEqual([
+      'error stt.language language_unsupported',
+    ])
+  })
+
+  test('a language with its region is served by the language alone', () => {
+    const models = [
+      ...CATALOG.models.slice(1),
+      model('stt', 'whisper', 'speech-r1', { languages: ['pt'] }),
+    ]
+    expect(issuesOf({ ...V2, stt: { ...V2.stt, language: 'pt-BR' } }, { models })).toEqual([])
+  })
+
+  test('refuses a reasoning setting the adapter would drop in silence', () => {
+    const llm = {
+      ...V2.llm,
+      adapterId: 'ollama',
+      connectionRevisionId: 'ollama-r1',
+      reasoningEffort: 'low' as const,
+    }
+    const models = [...CATALOG.models, model('llm', 'llama', 'ollama-r1')]
+    expect(issuesOf({ ...V2, llm }, { models })).toEqual([
+      'error llm.reasoningEffort reasoning_unsupported',
+    ])
+  })
+
+  test('only accepts the embedding model the material is indexed with', () => {
+    expect(issuesOf(V2, { indexedEmbeddingModel: 'outro' })).toEqual([
+      'error retrieval.embeddings.model embedding_model_not_indexed',
+    ])
+  })
+
+  test('a model typed by hand is a warning, also when it exists in another connection', () => {
+    const models = [...CATALOG.models.slice(0, 3), model('llm', 'llama', 'ollama-r1')]
+    expect(issuesOf(V2, { models })).toEqual(['warning llm.model model_unverified'])
+  })
+
+  test('warns of a voice that would play at the wrong speed, and refuses one that is missing', () => {
+    const withTts = (changes: Partial<ModelOption>) => ({
+      models: [
+        ...CATALOG.models.filter(({ stage }) => stage !== 'tts'),
+        model('tts', 'piper', 'speech-r1', changes),
+      ],
+    })
+    expect(issuesOf(V2, withTts({ sampleRateHz: 24_000 }))).toEqual([])
+    expect(issuesOf(V2, withTts({ sampleRateHz: 22_050 }))).toEqual([
+      'warning tts.model sample_rate_mismatch',
+    ])
+    expect(issuesOf(V2, withTts({ voices: ['faber'] }))).toEqual([
+      'error tts.voice voice_unsupported',
+    ])
+  })
+
+  test('reports every stage at once, in the order the call runs them', () => {
+    const broken = {
+      ...V2,
+      stt: { ...V2.stt, mode: 'streaming' as const },
+      llm: { ...V2.llm, connectionRevisionId: 'x' },
+    }
+    expect(issuesOf(broken, { indexedEmbeddingModel: 'outro' })).toEqual([
+      'error stt.mode mode_unsupported',
+      'error retrieval.embeddings.model embedding_model_not_indexed',
+      'error llm.connectionRevisionId connection_unknown',
+    ])
+  })
+})
