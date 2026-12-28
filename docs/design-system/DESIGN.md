@@ -1,6 +1,6 @@
 ---
 name: "MoniBot Design System · shadcn/ui v4"
-description: "Interface de monitoria por voz e painel de pesquisa. Movimento curto no painel do pesquisador, no seletor de estatística e na transcrição."
+description: "Interface de monitoria por voz e painel de pesquisa. Movimento curto no painel do pesquisador, nas telas do aluno, no seletor de estatística e na transcrição."
 ---
 
 # Design System · MoniBot
@@ -199,7 +199,7 @@ typography:
 
 ### Movimento em avaliação · 27/12/2026
 
-O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. As fases 1 e 2, abaixo, levam a mesma direção ao painel do pesquisador. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
+O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos nativos do navegador, cobre o seletor de estatística e a transcrição. As fases 1 e 2, abaixo, levam a mesma direção ao painel do pesquisador, e a fase 3, às telas do aluno. Animate UI e Motion continuam como referências, sem instalação. A instalação dos primitivos em `src/components/ui/` continua pela CLI do shadcn, com `--diff` antes de sobrescrever arquivos.
 
 | Superfície | Gesto | Limite |
 | --- | --- | --- |
@@ -264,15 +264,42 @@ O gesto de chegada é um só, a classe `arrival`: o conteúdo novo sobe 4 px e v
 
 **Ficam parados:** a linha escolhida na lista de pipelines, porque a lista rola e um fundo que viaja atravessaria nomes; a abertura do diálogo, sem animar valores; e a atualização do catálogo, quando os valores são os mesmos.
 
+#### Fase 3: telas do aluno · 28/12/2026
+
+| Superfície | Gesto | Entrada | Saída |
+| --- | --- | --- | --- |
+| Botão principal | Cede para 98,5% ao ser pressionado (`primary-press`). Só o botão primário: os outros já mudam de fundo. | 80 ms | 140 ms |
+| Medidor do microfone | As barras seguem o áudio medido, com subida rápida e queda mais lenta (`followLevel`). A última barra acende em parte. Pausar o teste apaga tudo na hora. | constante de 35 ms | constante de 120 ms |
+| Selo do microfone | Só a cor viaja. | 100 ms | — |
+| `AgentStatePill` | O rótulo troca na hora e o fundo desliza até a largura nova, a partir da que estava na tela. O centro não se move. | 180 ms | — |
+| Painel da chamada, aberto pelo aluno | O vídeo assume o tamanho final no primeiro quadro. Só o conteúdo do painel vem 6 px, da direita quando está ao lado e de baixo quando está empilhado (`panel-arrival`). | 200 ms | imediato |
+
+Cada estado do MoniBot tem **um** indicador em movimento:
+
+| Estado | Indicador |
+| --- | --- |
+| Aguardando | Parado |
+| Ouvindo | As quatro barras clareiam juntas, a cada 2,4 s |
+| Entendendo e Pensando | `Spinner` |
+| Consultando o material | Um realce percorre as barras, a cada 1,6 s |
+| Falando | As barras mudam de altura, a cada 0,9 s |
+
+- **O indicador vem do estado, nunca de um volume.** Só o medidor do microfone responde a áudio, e só ao áudio medido.
+- **Uma atividade, um movimento.** Os três pontos da transcrição ficam parados em telas largas, onde a pílula já mostra a mesma atividade; no celular, onde a pílula só tem ícone e texto, eles se movem.
+- **O painel fecha sem animação.** Ele não pode sair devagar sem cobrir o vídeo ou redimensioná-lo quadro a quadro.
+- **O esqueleto tem a altura do conteúdo**, na lista de monitorias e na entrada, para que nada salte quando os dados chegam.
+
+**Ficam parados:** o vídeo e o iframe do Element Call; o painel que já abre com a chamada; os cartões de sessão, o selo "Em andamento" e o aviso de que o MoniBot saiu; e os erros, que aparecem na hora.
+
 #### Qual tecnologia usar
 
 1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.
-2. **Web Animations API:** quando a distância precisa ser medida, como no seletor de estatística.
+2. **Web Animations API:** quando a distância precisa ser medida, como no seletor de estatística e no `AgentStatePill`.
 3. **Animate UI ou Motion:** só com uma necessidade que as duas primeiras não resolvam, e com aprovação, por ser dependência nova.
 
 #### Limites
 
-- Animar `translate`, `scale`, `rotate` e `opacity`. Largura e altura só na barra lateral e no `CollapsibleReveal`.
+- Animar `translate`, `scale`, `rotate` e `opacity`. Largura e altura só na barra lateral, no `CollapsibleReveal` e no fundo do `AgentStatePill`, que não empurra nada.
 - Nenhuma transição em `all`, nenhum atraso artificial, nenhuma mola e nenhuma animação no primeiro carregamento.
 - A regra global de movimento reduzido zera durações, mas não atrasos, rolagem por JavaScript nem a Web Animations API. Esses três precisam de tratamento próprio.
 
@@ -371,6 +398,7 @@ O espaçamento segue uma grade de 4 e 8 px nas três densidades de uso.
 
 ```yaml
 motion:
+  press: "80ms"
   hover-out: "100ms"
   menu: "110ms"
   short: "140ms"
