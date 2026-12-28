@@ -1,5 +1,6 @@
 import {
   agentPresenceSchema,
+  agentSpeechEventSchema,
   agentStateEventSchema,
   createTutoringSessionSchema,
   idParamsSchema,
@@ -11,7 +12,7 @@ import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
 import { requireResearcher, requireSession } from '../middlewares/auth.middleware'
 import { requireAgentSecret } from '../middlewares/internal-auth.middleware'
-import { publishAgentEvent } from '../services/agent-events.service'
+import { publishAgentEvent, publishAgentSpeech } from '../services/agent-events.service'
 import { createSession, endSession } from '../services/call.service'
 import { reportAgentPresence } from '../services/session-events.service'
 import { listParticipants } from '../services/session-participants.service'
@@ -51,6 +52,13 @@ export const sessionsRoutes = new Hono()
     validate('param', idParamsSchema),
     validate('json', agentStateEventSchema),
     (c) => c.json(success(publishAgentEvent(c.req.valid('param').id, c.req.valid('json'))), 202)
+  )
+  .post(
+    '/:id/agent-speech',
+    requireAgentSecret,
+    validate('param', idParamsSchema),
+    validate('json', agentSpeechEventSchema),
+    (c) => c.json(success(publishAgentSpeech(c.req.valid('param').id, c.req.valid('json'))), 202)
   )
   .post(
     '/:id/inference-config',

@@ -132,6 +132,13 @@ function recordEvent(json: string) {
   logger.info(`agent state: ${parsed.data.state}`)
 }
 
+/** How many times each speech grew before its final text. */
+const speechUpdates = new Map<string, number>()
+function noteSpeech(json: string) {
+  const { speechId } = sessionEventSchemas['agent-speech'].parse(JSON.parse(json))
+  speechUpdates.set(speechId, (speechUpdates.get(speechId) ?? 0) + 1)
+}
+
 /** The page lets the student in once MoniBot is in the call. */
 const agentPresence = new AgentPresence()
 function noteAgentPresence(event: 'agent-presence' | 'snapshot', json: string) {
@@ -160,6 +167,7 @@ async function followSessionEvents(signal: AbortSignal): Promise<void> {
       const data = lines.find((line) => line.startsWith('data: '))?.slice('data: '.length)
       if (!data) continue
       if (event === 'agent-state') recordEvent(data)
+      if (event === 'agent-speech') noteSpeech(data)
       if (event === 'agent-presence' || event === 'snapshot') noteAgentPresence(event, data)
     }
   }
@@ -382,6 +390,10 @@ const checks = [
   },
   { name: 'no agent data readable on the LiveKit data channel', ok: readableDataPackets === 0 },
   { name: 'agent spoke an answer', ok: Boolean(answer?.agentResponse) },
+  {
+    name: 'the answer reached the page while it was spoken',
+    ok: (speechUpdates.get(answer?.speechId ?? '') ?? 0) > 1,
+  },
   {
     name: 'telemetry row persisted under the id its events carry, heard in full',
     ok: row?.answerEnding === 'complete',

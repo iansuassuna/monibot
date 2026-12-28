@@ -25,6 +25,7 @@ import { AnswerPause } from './answer-pause'
 import {
   fetchSession,
   sendAgentEvent,
+  sendAgentSpeech,
   sendDiscardedTurn,
   sendInferenceConfig,
   sendInteractionLog,
@@ -38,10 +39,13 @@ import {
   PREEMPTIVE_GENERATION,
   unsupportedPipelineFields,
 } from './inference-config'
+import { LiveSpeech } from './live-speech'
 import { QuestionStream } from './question-stream'
 import { RepeatRequest } from './repeat-request'
 import { redactSdkTranscripts } from './sdk-log-redaction'
+import { SpeechPace } from './speech-pace'
 import { SpeechStatus } from './speech-status'
+import { tapSpokenText } from './spoken-text-tap'
 import { watchStudentPresence } from './student-presence'
 import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-reporter'
 import { TurnTracker } from './turn-tracker'
@@ -89,7 +93,10 @@ export default defineAgent<ProcessData>({
 
     await call.connect()
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
-    const publisher = new AgentStatePublisher((event) => sendAgentEvent(sessionId, event))
+    const publisher = new AgentStatePublisher({
+      sendState: (event) => sendAgentEvent(sessionId, event),
+      sendSpeech: (event) => sendAgentSpeech(sessionId, event),
+    })
     const configReporter = new TelemetryReporter(
       (config: WorkerInferenceConfig) => sendInferenceConfig(sessionId, config),
       {
@@ -169,9 +176,17 @@ export default defineAgent<ProcessData>({
     const repeatRequest = new RepeatRequest((text) =>
       agentSession.say(text, { addToChatCtx: false })
     )
+    const speechPace = new SpeechPace()
+    const liveSpeech = new LiveSpeech({
+      isUnreported: () => repeatRequest.isCurrent,
+      onWords: (spoken) => publisher.publishSpeech(spoken),
+      onUnreportedEnd: ({ speechId, text }) =>
+        publisher.publish({ state: publisher.state, speechId, agentResponse: text }),
+    })
     const showAnswerPlaying = () => {
       mouth?.startPlayback(Date.now())
-      publisher.publish({ state: 'speaking', sources, agentResponse: repeatRequest.takeText() })
+      repeatRequest.onPlaying()
+      publisher.publish({ state: 'speaking', sources })
     }
     const answerPause = new AnswerPause({
       output: () => agentSession.output.audio,
@@ -227,6 +242,7 @@ export default defineAgent<ProcessData>({
           })
           break
         case 'tts_metrics':
+          if (!metrics.cancelled) speechPace.onSentence(metrics)
           tracker.onTtsMetrics({ ttfbMs: metrics.ttfbMs, speechId: metrics.speechId })
           break
       }
@@ -270,7 +286,14 @@ export default defineAgent<ProcessData>({
         : tracker.onAgentResponse(agentResponse, { interrupted: item.interrupted })
       // An interrupted answer is reported after the next question starts, whose status stays.
       const state = publisher.state === 'speaking' ? 'idle' : publisher.state
-      publisher.publish({ state, turnId, agentResponse })
+      const heard = liveSpeech.finish()
+      publisher.publish({
+        state,
+        turnId,
+        speechId: heard?.speechId,
+        // The SDK reports an interrupted greeting whole, unlike an answer.
+        agentResponse: isGreeting && item.interrupted ? heard?.text : agentResponse,
+      })
     })
 
     agentSession.on(
@@ -288,6 +311,7 @@ export default defineAgent<ProcessData>({
       questions.release()
       // The part generated before the failure must not play: its turn is closed.
       stopAnswer()
+      liveSpeech.finish()
       publisher.publish({ state: 'idle' })
     })
 
@@ -328,6 +352,12 @@ export default defineAgent<ProcessData>({
       // transcripts are uploaded there.
       record: false,
     })
+    const isTapped = tapSpokenText(agentSession._roomIO, speechPace, {
+      onWords: (words) => liveSpeech.onWords(words),
+      onEnd: () => liveSpeech.onEnd(),
+    })
+    if (!isTapped)
+      logger.error('The SDK changed: answers reach the page only when they end', { sessionId })
     // After `start`: linking the first student before RoomIO's own listener sees them would leave
     // it waiting for one, without ever publishing the agent's voice.
     watchStudentPresence(ctx.room, {
