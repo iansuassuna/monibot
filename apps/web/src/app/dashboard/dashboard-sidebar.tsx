@@ -1,6 +1,6 @@
 'use client'
 
-import { BarChart3, BookOpen, CalendarClock, LogOut, Workflow } from 'lucide-react'
+import { BarChart3, BookOpen, Cable, CalendarClock, LogOut, Workflow } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 import { BrandLink } from '@/components/layout/brand-link'
@@ -40,6 +40,11 @@ export const NAV_ITEMS = [
   ...(PIPELINE_MANAGEMENT_ENABLED
     ? [{ href: PIPELINE_MANAGEMENT_HREF, label: 'Pipelines', icon: Workflow }]
     : []),
+  {
+    href: '/dashboard/connections',
+    label: 'Conexões',
+    icon: Cable,
+  },
   {
     href: '/dashboard/analytics',
     label: 'Métricas',
