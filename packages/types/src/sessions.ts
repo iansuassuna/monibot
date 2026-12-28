@@ -127,6 +127,11 @@ export const agentDispatchMetadataSchema = z.object({
    * with the identity derived from this account and a `member.id` new to each job.
    */
   callAccountUserId: matrixUserIdSchema,
+  /**
+   * Lets the worker ask for the credentials of this session's connections, for a few minutes and
+   * together with the agent secret. Absent when the API has no connections of its own.
+   */
+  grant: z.string().max(200).optional(),
 })
 export type AgentDispatchMetadata = z.infer<typeof agentDispatchMetadataSchema>
 

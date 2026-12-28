@@ -123,6 +123,26 @@ export type SetConnectionCredential = z.infer<typeof setConnectionCredentialSche
 /** Also names the environment's connections, whose ids are not UUIDs. */
 export const connectionParamsSchema = z.object({ id: pipelineRefSchema })
 
+/** Worker → API, with the grant of its dispatch. */
+export const sessionConnectionsRequestSchema = z.object({ grant: z.string().min(1).max(200) })
+export type SessionConnectionsRequest = z.infer<typeof sessionConnectionsRequestSchema>
+
+/**
+ * API → worker only. The one contract that has a credential: never part of another schema, never
+ * logged, never sent to a browser.
+ */
+export const sessionConnectionsSchema = z.object({
+  connections: z.array(
+    z.object({
+      revisionId: uuidSchema,
+      adapterId: pipelineRefSchema,
+      endpoint: z.url(),
+      credential: z.string().nullable(),
+    })
+  ),
+})
+export type SessionConnections = z.infer<typeof sessionConnectionsSchema>
+
 /** FNV-1a. Tells addresses apart; it protects nothing. */
 function shortHash(text: string): string {
   let hash = 0xcbf29ce484222325n

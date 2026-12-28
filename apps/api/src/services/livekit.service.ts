@@ -1,7 +1,7 @@
 import { createLogger } from '@monibot/logger'
 import type { AgentDispatchMetadata } from '@monibot/types'
 import { AgentDispatchClient, RoomServiceClient } from 'livekit-server-sdk'
-import { env } from '../env'
+import { env, sessionGrants } from '../env'
 import {
   AGENT_PARTICIPANT_KIND,
   DISPATCH_JOIN_GRACE_MS,
@@ -110,7 +110,11 @@ async function dispatchMissingAgent(
     }
     await retireAgents(roomName, (existing) => !isSameDispatch(existing, metadata))
     await dispatchClient.createDispatch(roomName, env.LIVEKIT_AGENT_NAME, {
-      metadata: JSON.stringify(metadata),
+      // Signed for each dispatch: one that is repeated later would carry an expired one.
+      metadata: JSON.stringify({
+        ...metadata,
+        grant: sessionGrants?.issue(metadata.sessionId, Date.now()),
+      } satisfies AgentDispatchMetadata),
     })
     logger.info('Agent dispatched', { roomName, sessionId: metadata.sessionId, attempt })
     watchAgentArrival(roomName, metadata, attempt)

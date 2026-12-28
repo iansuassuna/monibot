@@ -47,6 +47,14 @@ export const pipelineConfigV2Schema = z.strictObject({
 })
 export type PipelineConfigV2 = z.infer<typeof pipelineConfigV2Schema>
 
+/**
+ * The connections the worker talks to. Retrieval's is not one of them: the API embeds the question
+ * itself.
+ */
+export const workerConnectionsOf = ({ stt, llm, tts }: PipelineConfigV2): string[] => [
+  ...new Set([stt, llm, tts].map(({ connectionRevisionId }) => connectionRevisionId)),
+]
+
 /** A configuration from the database: without `schemaVersion` it is from before v2. */
 export const storedPipelineConfigSchema = z.union([
   pipelineConfigV2Schema,

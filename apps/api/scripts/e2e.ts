@@ -27,12 +27,14 @@ import {
 } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import {
+  agentDispatchMetadataSchema,
   pipelineConfigSchema,
+  pipelineConfigV2Schema,
   type SessionEvent,
   type SessionEventType,
   sessionEventSchemas,
 } from '@monibot/types'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { AccessToken, AgentDispatchClient } from 'livekit-server-sdk'
 import { callAccountUserId } from '../src/lib/matrix-rtc'
 
@@ -1851,13 +1853,15 @@ await check('MoniBot is called once however many students enter an encrypted cal
   assert(session.status === 'scheduled', `nobody is in the call, but it is ${session.status}`)
   const dispatches = await sessionDispatches(session.livekitRoomName, encryptedCall.id)
   assert(dispatches.length === 1, `${dispatches.length} dispatches`)
+  const { grant, ...metadata } = JSON.parse(dispatches[0]?.metadata ?? '')
   assert(
-    isDeepStrictEqual(JSON.parse(dispatches[0]?.metadata ?? ''), {
+    isDeepStrictEqual(metadata, {
       sessionId: encryptedCall.id,
       callAccountUserId: callAccountUserId(botUserId),
     }),
-    `metadata ${dispatches[0]?.metadata}`
+    `metadata ${Object.keys(metadata)}`
   )
+  assert(canAddConnections === (grant !== undefined), 'a grant goes with stored credentials')
 
   // LiveKit drops a job no worker took; the page is still waiting, with no student in the call.
   const page = await openSessionEvents(encryptedCall.id)
@@ -1878,6 +1882,102 @@ await check('MoniBot is called once however many students enter an encrypted cal
   assert(other === 200, 'a reload revoked the login of someone else')
   return 200
 })
+
+if (canAddConnections) {
+  await check('only the worker sent to a session gets its credentials, and no others', async () => {
+    const { connections } = await listConnections()
+    const environment = (name: string) =>
+      connections.find(({ id }) => id === name)?.revisionId ?? ''
+    const add = async (name: string, credential: string) =>
+      dataOf<E2EConnection>(
+        (
+          await call('/api/connections', {
+            cookie: researcher,
+            body: { ...NEW_CONNECTION, name, credential },
+          })
+        ).json
+      )
+    const used = await add('E2E usada', 'sk-e2e-usada')
+    const unused = await add('E2E sem uso', 'sk-e2e-sem-uso')
+    const speech = { adapterId: 'speaches', connectionRevisionId: environment('env-speaches') }
+    const config = pipelineConfigV2Schema.parse({
+      schemaVersion: 2,
+      vad: { adapterId: 'silero' },
+      stt: { ...speech, model: 'whisper', language: 'pt', mode: 'batch' },
+      retrieval: {
+        embeddings: {
+          adapterId: 'ollama',
+          connectionRevisionId: environment('env-ollama'),
+          model: 'nomic',
+        },
+        topK: 4,
+        minScore: 0.35,
+      },
+      llm: {
+        adapterId: 'openai-compatible',
+        connectionRevisionId: used.revisionId,
+        model: 'e2e-model',
+        temperature: 0.4,
+        reasoningEffort: null,
+      },
+      tts: { ...speech, model: 'piper', voice: 'faber' },
+    })
+    const snapshot = { versionId: crypto.randomUUID(), name: 'E2E v2', version: 1, config }
+    const setPipeline = (value: unknown) =>
+      db
+        .update(tutoringSessions)
+        .set({ pipeline: sql`${JSON.stringify(value)}::jsonb` })
+        .where(eq(tutoringSessions.id, encryptedCall.id))
+
+    const session = await callSessionRow(encryptedCall.id)
+    const [dispatch] = await sessionDispatches(session.livekitRoomName, encryptedCall.id)
+    const grant = agentDispatchMetadataSchema.parse(JSON.parse(dispatch?.metadata ?? '{}')).grant
+    assert(grant, 'the dispatch has no grant')
+    const ask = (id: string, body: unknown, headers = { 'x-agent-secret': agentSecret }) =>
+      call(`/api/sessions/${id}/connections`, { body, headers })
+
+    await setPipeline(snapshot)
+    try {
+      const allowed = await ask(encryptedCall.id, { grant })
+      const opened = dataOf<{ connections: { revisionId: string; credential: string }[] }>(
+        allowed.json
+      ).connections
+      assert(opened.length === 1, `${opened.length} connections for one managed stage`)
+      assert(opened[0]?.revisionId === used.revisionId, 'another connection was opened')
+      assert(opened[0].credential === 'sk-e2e-usada', 'the credential did not open')
+      assert(!allowed.text.includes(unused.revisionId), 'an unused connection was opened')
+      const cache = allowed.response.headers.get('cache-control')
+      assert(cache === 'no-store', `cache-control ${cache}`)
+
+      const withoutSecret = await call(`/api/sessions/${encryptedCall.id}/connections`, {
+        body: { grant },
+        cookie: researcher,
+      })
+      assert(withoutSecret.status === 401, `without the secret: ${withoutSecret.status}`)
+      const secretAlone = await ask(encryptedCall.id, {})
+      assert(secretAlone.status === 400, `without a grant: ${secretAlone.status}`)
+      const otherSession = await ask(ragSessionId, { grant })
+      assert(otherSession.status === 403, `for another session: ${otherSession.status}`)
+      const forged = await ask(encryptedCall.id, { grant: `${grant.slice(0, -4)}AAAA` })
+      assert(forged.status === 403, `with a forged grant: ${forged.status}`)
+
+      const enable = (enabled: boolean) =>
+        call(`/api/connections/${used.id}`, {
+          method: 'PUT',
+          cookie: researcher,
+          body: { enabled },
+        })
+      await enable(false)
+      const disabled = await ask(encryptedCall.id, { grant })
+      assert(disabled.status === 409, `disabled: ${disabled.status}`)
+      assert(!disabled.text.includes('sk-e2e'), 'a credential came with the refusal')
+      await enable(true)
+      return allowed.status
+    } finally {
+      await setPipeline(null)
+    }
+  })
+}
 
 await check('the room of an encrypted call is the one its students are sent to', async () => {
   const response = await homeserverCallToken(
