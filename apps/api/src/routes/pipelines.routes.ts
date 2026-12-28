@@ -21,6 +21,7 @@ import {
   setArchived,
 } from '../services/managed-pipelines.service'
 import { listPipelines } from '../services/offered-pipelines.service'
+import { testPipeline } from '../services/pipeline-test.service'
 
 export const pipelinesRoutes = new Hono()
   /** What a new session can be created with. The others manage the pipelines themselves. */
@@ -46,6 +47,15 @@ export const pipelinesRoutes = new Hono()
     validate('json', publishPipelineSchema),
     async (c) =>
       c.json(success(await publishPipeline(c.req.valid('param').id, c.req.valid('json'))), 200)
+  )
+  /** Reaches the services of the draft, which may charge for it. */
+  .post(
+    '/managed/:id/test',
+    requireResearcher,
+    validate('param', idParamsSchema),
+    validate('json', publishPipelineSchema),
+    async (c) =>
+      c.json(success(await testPipeline(c.req.valid('param').id, c.req.valid('json'))), 200)
   )
   .get('/managed/:id/versions', requireResearcher, validate('param', idParamsSchema), async (c) =>
     c.json(success(await listPipelineVersions(c.req.valid('param').id)), 200)

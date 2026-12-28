@@ -104,7 +104,7 @@ export async function listManagedPipelines(known?: PipelineCatalog): Promise<Man
   return rows.map(({ row, version }) => describe(row, version, catalog))
 }
 
-async function getManagedPipeline(id: string): Promise<ManagedPipeline> {
+export async function getManagedPipeline(id: string): Promise<ManagedPipeline> {
   const [[found], catalog] = await Promise.all([
     selectPipelines().where(eq(pipelines.id, id)),
     readPipelineCatalog(),

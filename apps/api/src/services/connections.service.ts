@@ -13,6 +13,7 @@ import { checkEndpoint, createPinnedFetch, EndpointRefusedError } from '@monibot
 import {
   type Connection,
   type ConnectionList,
+  type ConnectionProblem,
   type CreateConnection,
   type CreateConnectionRevision,
   environmentConnections,
@@ -29,6 +30,7 @@ import { credentialVault, env, hostedLlm, sessionGrants, trustedEndpoints } from
 import { type ProbeResult, probeConnection } from '../lib/connection-probe'
 import type { CredentialVault } from '../lib/credential-vault'
 import { HttpError, notFound } from '../lib/http-error'
+import type { StageService } from '../lib/stage-check'
 
 const logger = createLogger('ConnectionsService')
 
@@ -350,6 +352,41 @@ async function openCredential(revisionId: string): Promise<{ credential: string;
     .where(eq(connectionCredentials.revisionId, revisionId))
   if (!row) throw new Error('The connection has no credential')
   return { credential: requireVault().open(row.sealed, revisionId), sealed: row.sealed }
+}
+
+/**
+ * A service as this API reaches it, credential included, for the test of a pipeline. The result
+ * stays in this process: it is never logged nor sent to a browser.
+ */
+export async function openService(
+  revisionId: string
+): Promise<StageService | { problem: ConnectionProblem }> {
+  const own = ENVIRONMENT.find((connection) => connection.revisionId === revisionId)
+  if (own) {
+    return {
+      adapterId: own.adapterId,
+      endpoint: own.endpoint,
+      credential: own.id === 'env-hosted-llm' ? hostedLlm?.apiKey : undefined,
+      // Set by whoever deploys, as every other service in the environment.
+      fetch: (input, init) => fetch(input, init),
+    }
+  }
+  const connection = (await readRevisions())
+    .map(describeManaged)
+    .find((known) => known.revisionId === revisionId)
+  if (!connection) throw notFound('Connection')
+  if (connection.credential === 'missing') return { problem: 'credential_missing' }
+  const { adapterId, endpoint } = connection
+  if (connection.credential !== 'set') {
+    return { adapterId, endpoint, credential: undefined, fetch: pinnedFetch }
+  }
+  try {
+    const { credential } = await openCredential(revisionId)
+    return { adapterId, endpoint, credential, fetch: pinnedFetch }
+  } catch (error) {
+    logger.error('Could not open a connection credential', { revisionId, error })
+    return { problem: 'credential_unreadable' }
+  }
 }
 
 async function probeManaged(connection: Connection): Promise<ProbeResult & { sealed?: string }> {

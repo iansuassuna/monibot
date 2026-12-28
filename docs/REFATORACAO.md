@@ -557,7 +557,10 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
   - **Antes de entrar na chamada**, o worker compara o que vai rodar com o que foi pedido e espera a API registrar. Se algo diferir, ele não entra.
   - **Parâmetros do LLM:** na v2, o pedido leva exatamente a temperatura e o esforço de raciocínio gravados. O plugin do LiveKit os mudava em silêncio para alguns modelos.
   - **Disponibilidade:** a Nova sessão confere os serviços da instalação na hora. Uma conexão cadastrada só bloqueia se estiver desativada ou sem credencial, porque o último teste pode ser antigo.
-- [ ] **5a. Página Pipelines** com dados reais, a partir do protótipo aprovado.
+- [x] **5a. Página Pipelines** com dados reais, a partir do protótipo aprovado. Feito em 2026-12-28. Decisões:
+  - **Teste de uma pipeline:** a API faz um pedido curto e fixo a cada serviço do rascunho, com os parâmetros exatos, sem dados de alunos nem do material. Nada é gravado, e o teste não é uma medida.
+  - **Custo:** a tela diz quem pode cobrar, e só testa depois de confirmado. A resposta do LLM é interrompida no primeiro trecho.
+  - **Limite do teste:** ele parte da API. O worker pode estar em outra rede e não é consultado.
 - [ ] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada.
 - [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.
 

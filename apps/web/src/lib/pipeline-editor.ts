@@ -5,9 +5,12 @@ import {
   type PipelineConfigV2,
   type PipelineEditorCatalog,
   type PipelineIssue,
+  type PipelineTest,
+  type StageProblem,
   validatePipelineConfig,
   voiceOfModel,
 } from '@monibot/types'
+import { PROBLEM_MESSAGES } from './connections'
 import type { PipelineEntry } from './pipelines'
 
 /** What is wrong and what to do about it. */
@@ -34,6 +37,19 @@ const STAGE_NAMES: Record<string, string> = {
   retrieval: 'Busca no material',
   llm: 'Modelo LLM',
   tts: 'Síntese',
+}
+
+export const TEST_STAGE_LABELS: Record<PipelineTest['stages'][number]['stage'], string> = {
+  stt: 'Transcrição',
+  embeddings: 'Busca no material',
+  llm: 'Modelo LLM',
+  tts: 'Síntese',
+}
+
+export const STAGE_PROBLEM_MESSAGES: Record<StageProblem, string> = {
+  ...PROBLEM_MESSAGES,
+  request_refused: 'O serviço recusou o pedido. Confira o modelo e os parâmetros desta etapa.',
+  limit_reached: 'O serviço recusou por limite de uso ou falta de crédito.',
 }
 
 /** Name of the stage an issue is in, for lists of issues away from their fields. */

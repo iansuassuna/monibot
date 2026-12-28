@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, uuidSchema } from './common'
-import { connectionSchema } from './connections'
+import { CONNECTION_PROBLEMS, connectionSchema } from './connections'
 import { pipelineConfigV2Schema, pipelineIssueSchema } from './pipeline-config'
 
 const pipelineNameSchema = z.string().trim().min(1).max(80)
@@ -67,3 +67,27 @@ export type RestorePipelineVersion = z.infer<typeof restorePipelineVersionSchema
 
 export const archivePipelineSchema = z.object({ archived: z.boolean() })
 export type ArchivePipeline = z.infer<typeof archivePipelineSchema>
+
+/** What stopped a stage from working in a test, besides what stops its connection. */
+export const STAGE_PROBLEMS = [
+  ...CONNECTION_PROBLEMS,
+  /** It understood the request and refused it: usually the model's name or a parameter. */
+  'request_refused',
+  /** No credit left, or too many requests. */
+  'limit_reached',
+] as const
+export type StageProblem = (typeof STAGE_PROBLEMS)[number]
+
+/**
+ * One short request to each service of a draft. Nothing that a service answered is in here, and
+ * nothing is stored: it is a check, not a measurement.
+ */
+export const pipelineTestSchema = z.object({
+  stages: z.array(
+    z.object({
+      stage: z.enum(['stt', 'embeddings', 'llm', 'tts']),
+      problem: z.enum(STAGE_PROBLEMS).nullable(),
+    })
+  ),
+})
+export type PipelineTest = z.infer<typeof pipelineTestSchema>

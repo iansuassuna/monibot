@@ -583,6 +583,7 @@ await check('only researchers manage pipelines (403)', async () => {
     ['POST', '', { name: 'x', config: baseConfig }],
     ['PUT', `/${id}/draft`, { name: 'x', config: baseConfig, draftRevision: 1 }],
     ['POST', `/${id}/publish`, { draftRevision: 1 }],
+    ['POST', `/${id}/test`, { draftRevision: 1 }],
     ['GET', `/${id}/versions`],
     ['POST', `/${id}/restore`, { draftRevision: 1, versionId: id }],
     ['PUT', `/${id}/archived`, { archived: true }],
@@ -618,6 +619,8 @@ await check('a draft with problems is saved and never published', async () => {
   assert(status === 422, `status ${status}`)
   expectEnvelopeError(json, 'VALIDATION_ERROR')
   assert(text.includes('embedding_model_not_indexed'), `issues ${text}`)
+  const test = await managed(`/${added.id}/test`, 'POST', { draftRevision: added.draftRevision })
+  assert(test.status === 422, `test of a draft with problems: ${test.status}`)
   return status
 })
 
