@@ -32,17 +32,13 @@ import {
 import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { newCallIdentity, openEncryptedCall } from './encrypted-call'
-import { env, hostedLlm } from './env'
-import {
-  describeInference,
-  PREEMPTIVE_GENERATION,
-  unsupportedPipelineFields,
-} from './inference-config'
+import { env } from './env'
+import { PREEMPTIVE_GENERATION } from './inference-config'
 import { LiveSpeech } from './live-speech'
 import { QuestionStream } from './question-stream'
 import { RepeatRequest } from './repeat-request'
-import { resolveInference } from './resolved-inference'
 import { redactSdkTranscripts } from './sdk-log-redaction'
+import { prepareInference } from './session-inference'
 import { SpeechPace } from './speech-pace'
 import { SpeechStatus } from './speech-status'
 import { tapSpokenText } from './spoken-text-tap'
@@ -72,7 +68,9 @@ export default defineAgent<ProcessData>({
     // Here, not in `prewarm`: starting the job replaced the SDK's logger, and the session's
     // loggers are created from this one.
     redactSdkTranscripts()
-    const { sessionId } = agentDispatchMetadataSchema.parse(JSON.parse(ctx.job.metadata || '{}'))
+    const { sessionId, grant } = agentDispatchMetadataSchema.parse(
+      JSON.parse(ctx.job.metadata || '{}')
+    )
     const call = openEncryptedCall(ctx, { sessionId })
     // Experimental flags are read once and stay fixed for the whole session.
     const session = await fetchSession(sessionId)
@@ -80,16 +78,9 @@ export default defineAgent<ProcessData>({
       logger.warn('Dispatched to an ended session; leaving', { sessionId })
       return
     }
-    const inference = resolveInference(session.llmModel, { env, hosted: hostedLlm })
-    const unsupported = unsupportedPipelineFields(session.pipeline, inference.config)
-    if (unsupported.length > 0) {
-      logger.error('This worker does not run the pipeline of the session; leaving', {
-        sessionId,
-        pipelineVersionId: session.pipeline?.versionId,
-        unsupported,
-      })
-      return
-    }
+    const inference = await prepareInference(session, grant)
+    if (!inference) return
+    const { settings } = inference
 
     await call.connect()
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.
@@ -110,7 +101,7 @@ export default defineAgent<ProcessData>({
           logger.error('Session configuration not recorded yet', { sessionId, error }),
       }
     )
-    configReporter.report(describeInference(inference.config, env.APP_COMMIT))
+    if (inference.pendingReport) configReporter.report(inference.pendingReport)
     const onUploadFailure = {
       onDropped: (_turn: unknown, error: TelemetryRejectedError) =>
         logger.error('Telemetry rejected by the API; turn dropped', {
@@ -138,7 +129,7 @@ export default defineAgent<ProcessData>({
     const mouth = session.avatarEnabled ? new MouthEnvelope() : undefined
 
     const { vad } = ctx.proc.userData
-    const models = createVoiceModels(inference)
+    const models = createVoiceModels(settings)
     // Before the session starts: a failed start ends the job, which runs this too.
     ctx.addShutdownCallback(models.close)
 
@@ -199,7 +190,7 @@ export default defineAgent<ProcessData>({
     const questions = new QuestionStream({
       vad,
       stt: models.stt,
-      language: inference.config.sttLanguage,
+      language: settings.stt.language,
       onResumed: () => {
         tracker.onQuestionResumed()
         tutor.onQuestionResumed()
@@ -327,6 +318,7 @@ export default defineAgent<ProcessData>({
 
     const tutor = new TutorAgent({
       session,
+      retrieval: settings.retrieval,
       publisher,
       tracker,
       questions,

@@ -51,7 +51,7 @@ const sources = {
 }
 
 async function ask(model: string) {
-  const tutor = createTutorLlm(resolveInference(model, sources).llm)
+  const tutor = createTutorLlm(resolveInference(model, sources).settings.llm)
   const errors: unknown[] = []
   tutor.on('error', (event) => errors.push(event))
   const chatCtx = llm.ChatContext.empty()

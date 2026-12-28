@@ -22,6 +22,7 @@ packages/types/src/
 ├── pipeline-adapters.ts # stages, adapters that exist in code, connections and models (public part)
 ├── connections.ts    # what researchers may see and change of a connection; the environment's own
 ├── pipeline-config.ts   # v2 configuration, reader of stored v1/v2, validation issues
+├── session-pipeline.ts  # the version a session was created with (v1 or v2), versions on offer
 ├── managed-pipelines.ts # what researchers edit: draft, published version, editor catalog
 ├── sessions.ts       # tutoring sessions, call credentials, agent dispatch and presence
 ├── telemetry.ts      # interaction logs, agent state, analytics
@@ -49,6 +50,7 @@ packages/types/src/
 
 - A stored configuration without `schemaVersion` is v1. Read it with `storedPipelineConfigSchema`; never rewrite it or add the field to it.
 - v2 objects are strict and hold neither addresses nor keys, only the connection's revision.
+- What ran is recorded in the same shape as what was asked: `reportedInferenceSchema` (worker) and `recordedInferenceSchema` (with the API's part). A new v2 setting also gets a column in `inferenceColumns`, after the existing ones.
 - `PIPELINE_ADAPTERS` lists what the code can run: add a descriptor in the same change as its implementation, with limits that are true today.
 
 Changing a schema is a contract change: update every consumer in the same change and run `bun run typecheck` at the root.

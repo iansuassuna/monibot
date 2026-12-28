@@ -10,13 +10,12 @@ import {
 import {
   type CreateUserEvaluation,
   evaluationSchemaFor,
-  type InferenceConfig,
-  inferenceConfigSchema,
   type Questionnaire,
   type UserEvaluation,
 } from '@monibot/types'
 import { asc, eq, sql } from 'drizzle-orm'
 import { HttpError } from '../lib/http-error'
+import { INFERENCE_COLUMNS, inferenceColumns } from '../lib/inference-columns'
 import { getSessionRow } from './sessions.service'
 import { calculateSusScore, meanLikert } from './sus-scoring.service'
 
@@ -70,25 +69,6 @@ const PIPELINE_SELECTION = {
 }
 const PIPELINE_COLUMNS = ['pipelineName', 'pipelineVersion', 'pipelineVersionId'] as const
 
-const INFERENCE_COLUMNS = inferenceConfigSchema.keyof().options
-
-/** For sessions without a recorded configuration: the columns are there, empty. */
-const UNKNOWN_INFERENCE: Record<keyof InferenceConfig, null> = {
-  codeVersion: null,
-  agentsVersion: null,
-  promptVersion: null,
-  llmProvider: null,
-  temperature: null,
-  reasoningEffort: null,
-  preemptiveGeneration: null,
-  sttModel: null,
-  sttLanguage: null,
-  ttsModel: null,
-  retrievalTopK: null,
-  retrievalMinScore: null,
-  embeddingModel: null,
-}
-
 /** Every session without an id: Drizzle leaves out an undefined condition. */
 const inSession = (sessionId: string | undefined) =>
   sessionId === undefined ? undefined : eq(tutoringSessions.id, sessionId)
@@ -133,7 +113,7 @@ export async function exportEvaluationRows(sessionId?: string) {
       ...row
     }) => ({
       ...row,
-      ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+      ...inferenceColumns(inferenceConfig),
       sus1: susAnswers[0] ?? null,
       sus2: susAnswers[1] ?? null,
       sus3: susAnswers[2] ?? null,
@@ -228,7 +208,7 @@ export async function exportInteractionRows(sessionId?: string) {
 
   return rows.map(({ retrievedChunks, inferenceConfig, createdAt, ...row }) => ({
     ...row,
-    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    ...inferenceColumns(inferenceConfig),
     retrievedChunkCount: retrievedChunks.length,
     topChunkScore: retrievedChunks[0]?.score ?? null,
     createdAt: createdAt.toISOString(),
@@ -291,7 +271,7 @@ export async function exportDiscardedTurnRows(sessionId?: string) {
 
   return rows.map(({ inferenceConfig, createdAt, ...row }) => ({
     ...row,
-    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    ...inferenceColumns(inferenceConfig),
     createdAt: createdAt.toISOString(),
   }))
 }
@@ -347,7 +327,7 @@ export async function exportParticipantRows(sessionId?: string) {
 
   return rows.map(({ inferenceConfig, joinedAt, ...row }) => ({
     ...row,
-    ...(inferenceConfig ?? UNKNOWN_INFERENCE),
+    ...inferenceColumns(inferenceConfig),
     joinedAt: joinedAt.toISOString(),
   }))
 }

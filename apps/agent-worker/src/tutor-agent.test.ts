@@ -19,6 +19,7 @@ function createCall() {
     onDiscarded: () => {},
   })
   const tutor = new TutorAgent({
+    retrieval: { topK: 4, minScore: 0.5 },
     session: { id: 's', ragEnabled: false } as TutoringSession,
     publisher: { state: 'idle', publish: () => {} } as unknown as AgentStatePublisher,
     tracker,

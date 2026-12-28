@@ -46,7 +46,7 @@ const connOptions = { maxRetry: 0, retryIntervalMs: 0, timeoutMs: 5_000 }
 /** Uses every model once, as a turn does, and returns what is recorded of them. */
 async function runTurn(llmModel: string) {
   const inference = resolveInference(llmModel, { env, hosted: HOSTED })
-  const models = createVoiceModels(inference)
+  const models = createVoiceModels(inference.settings)
   const speech = new AudioFrame(new Int16Array(1_600), 16_000, 1, 1_600)
   await models.stt.recognize([speech], AbortSignal.timeout(5_000))
   const chatCtx = llm.ChatContext.empty()

@@ -16,6 +16,7 @@ import {
   type CreateConnection,
   type CreateConnectionRevision,
   environmentConnections,
+  LOCAL_LLM_PROVIDER,
   type SessionConnections,
   type SetConnectionCredential,
   stagesOfConnection,
@@ -38,6 +39,16 @@ export const ENVIRONMENT = environmentConnections({
   speachesUrl: env.SPEACHES_BASE_URL,
   hosted: hostedLlm,
 })
+
+/** What this API embeds a question with, in the terms of a pipeline. */
+export const EMBEDDINGS = embeddingsOf(ENVIRONMENT)
+
+function embeddingsOf(environment: typeof ENVIRONMENT) {
+  const connection = environment.find(({ stages }) => stages.includes('embeddings'))
+  if (!connection) throw new Error('The environment has no connection for embeddings')
+  const { adapterId, revisionId: connectionRevisionId } = connection
+  return { adapterId, connectionRevisionId, model: env.OLLAMA_EMBED_MODEL }
+}
 
 /** Reading the screen again does not ask the services again; the test button does. */
 const ENVIRONMENT_PROBE_TTL_MS = 60_000
@@ -122,6 +133,17 @@ function describeManaged({
     credentialProved: revision.credentialProved,
     models: withRevision(revision.models, revision.id),
   }
+}
+
+/** Where a revision leads, as v1 named it: `ollama` for the installation's own, or the host. */
+export async function providerOfRevision(revisionId: string): Promise<string> {
+  const own = ENVIRONMENT.find((connection) => connection.revisionId === revisionId)
+  if (own?.id === 'env-ollama') return LOCAL_LLM_PROVIDER
+  const endpoint =
+    own?.endpoint ??
+    (await readRevisions()).find(({ revision }) => revision.id === revisionId)?.revision.endpoint
+  if (!endpoint) throw unavailable('connection_unknown')
+  return new URL(endpoint).host
 }
 
 /** Every revision a saved pipeline may name, the old ones included. */

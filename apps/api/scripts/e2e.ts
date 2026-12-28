@@ -26,6 +26,7 @@ import {
   interactionLogs,
   pipelines,
   pipelineVersions,
+  sessionParticipants,
   tutoringSessions,
   users,
 } from '@monibot/db'
@@ -2036,6 +2037,9 @@ if (canAddConnections) {
     const used = await add('E2E usada', 'sk-e2e-usada')
     const unused = await add('E2E sem uso', 'sk-e2e-sem-uso')
     const speech = { adapterId: 'speaches', connectionRevisionId: environment('env-speaches') }
+    const { indexedEmbeddingModel } = dataOf<{ indexedEmbeddingModel: string }>(
+      (await call('/api/pipelines/catalog', { cookie: researcher })).json
+    )
     const config = pipelineConfigV2Schema.parse({
       schemaVersion: 2,
       vad: { adapterId: 'silero' },
@@ -2044,7 +2048,7 @@ if (canAddConnections) {
         embeddings: {
           adapterId: 'ollama',
           connectionRevisionId: environment('env-ollama'),
-          model: 'nomic',
+          model: indexedEmbeddingModel,
         },
         topK: 4,
         minScore: 0.35,
@@ -2062,7 +2066,10 @@ if (canAddConnections) {
     const setPipeline = (value: unknown) =>
       db
         .update(tutoringSessions)
-        .set({ pipeline: sql`${JSON.stringify(value)}::jsonb` })
+        .set({
+          pipeline: value ? sql`${JSON.stringify(value)}::jsonb` : null,
+          inferenceConfig: null,
+        })
         .where(eq(tutoringSessions.id, encryptedCall.id))
 
     const session = await callSessionRow(encryptedCall.id)
@@ -2096,6 +2103,51 @@ if (canAddConnections) {
       assert(otherSession.status === 403, `for another session: ${otherSession.status}`)
       const forged = await ask(encryptedCall.id, { grant: `${grant.slice(0, -4)}AAAA` })
       assert(forged.status === 403, `with a forged grant: ${forged.status}`)
+
+      const asAgent = { headers: { 'x-agent-secret': agentSecret } }
+      const read = await call(`/api/sessions/${encryptedCall.id}`, asAgent)
+      assert(read.status === 200, `the worker reads a v2 session: ${read.status}`)
+      const report = (body: object) =>
+        call(`/api/sessions/${encryptedCall.id}/inference-config`, { ...asAgent, body })
+      const { topK, minScore } = config.retrieval
+      const { llm } = config
+      const ran = (changes: object = {}) => ({
+        codeVersion: 'abc1234',
+        agentsVersion: '1.9.3',
+        promptVersion: 'e2e',
+        preemptiveGeneration: false,
+        config: { ...config, retrieval: { topK, minScore }, ...changes },
+      })
+      const flat = await report(inferenceConfig)
+      assert(flat.status === 409, `a v1 report for a v2 session: ${flat.status}`)
+      const drifted = await report(ran({ llm: { ...llm, temperature: 0.5 } }))
+      assert(drifted.status === 409, `another temperature: ${drifted.status}`)
+      assert(drifted.text.includes('llm.temperature'), 'the refusal does not name the setting')
+      const [first, again] = [await report(ran()), await report(ran())]
+      assert(first.status === 200 && again.status === 200, `${first.status}, ${again.status}`)
+      const [participant] = await db
+        .insert(sessionParticipants)
+        .values({ sessionId: encryptedCall.id, joinedAt: new Date() })
+        .returning({ id: sessionParticipants.id })
+      assert(participant, 'the participant was not inserted')
+      const participants = `/api/evaluations/export?dataset=participants&format=json&sessionId=${encryptedCall.id}`
+      const [row] = dataOf<Record<string, unknown>[]>(
+        (await call(participants, { cookie: researcher })).json
+      )
+      await db.delete(sessionParticipants).where(eq(sessionParticipants.id, participant.id))
+      assert(row, 'the session has no exported row')
+      const provider = new URL(NEW_CONNECTION.endpoint).host
+      const exported = {
+        configVersion: 2,
+        llmProvider: provider,
+        llmConnection: used.revisionId,
+        sttModel: 'whisper',
+        ttsVoice: 'faber',
+        embeddingModel: indexedEmbeddingModel,
+      }
+      for (const [column, value] of Object.entries(exported)) {
+        assert(row[column] === value, `exported ${column}: ${row[column]}`)
+      }
 
       const enable = (enabled: boolean) =>
         call(`/api/connections/${used.id}`, {

@@ -1,5 +1,6 @@
 import type { APIConnectOptions } from '@livekit/agents'
 import * as openai from '@livekit/agents-plugin-openai'
+import type { PinnedFetch } from '@monibot/outbound'
 import OpenAI, { APIUserAbortError } from 'openai'
 
 class SentenceSpeech extends openai.ChunkedStream {
@@ -12,6 +13,14 @@ class SentenceSpeech extends openai.ChunkedStream {
   }
 }
 
+export interface TutorTtsSettings {
+  baseURL: string
+  apiKey: string
+  model: string
+  voice: string
+  fetch?: PinnedFetch
+}
+
 /**
  * The plugin's TTS, except that an aborted synthesis is a cancellation and not a failure.
  *
@@ -21,18 +30,21 @@ class SentenceSpeech extends openai.ChunkedStream {
  */
 export class TutorTts extends openai.TTS {
   private readonly client: OpenAI
+  private readonly voice: string
 
-  constructor({ baseURL, model }: { baseURL: string; model: string }) {
+  constructor({ baseURL, apiKey, model, voice, fetch: send }: TutorTtsSettings) {
     const client = new OpenAI({
       baseURL,
-      apiKey: 'local',
+      apiKey,
       maxRetries: 0,
       // Bun shares idle connections between clients, and speaches closes one without notice after
       // a failed transcription: a sentence sent on it, the request to repeat above all, is lost.
       fetchOptions: { keepalive: false },
+      ...(send ? { fetch: send } : {}),
     })
     super({ client, model })
     this.client = client
+    this.voice = voice
   }
 
   override synthesize(
@@ -42,7 +54,7 @@ export class TutorTts extends openai.TTS {
   ): openai.ChunkedStream {
     const request = this.client.audio.speech.create(
       // What the plugin sends by default: its request is built from private options.
-      { input: text, model: this.model, voice: 'alloy', response_format: 'pcm', speed: 1 },
+      { input: text, model: this.model, voice: this.voice, response_format: 'pcm', speed: 1 },
       { signal: abortSignal }
     )
     return new SentenceSpeech(this, text, request, connOptions, abortSignal)

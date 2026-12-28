@@ -1,0 +1,197 @@
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { initializeLogger, llm } from '@livekit/agents'
+import { AudioFrame } from '@livekit/rtc-node'
+import {
+  environmentConnections,
+  type HostedLlm,
+  type PipelineConfigV2,
+  type SessionConnections,
+} from '@monibot/types'
+import { type PipelineSources, resolvePipeline } from './resolved-pipeline'
+import { createVoiceModels } from './voice-models'
+
+initializeLogger({ pretty: false, level: 'silent' })
+
+interface Received {
+  path: string
+  auth: string | null
+  body: Record<string, unknown>
+}
+const received: Received[] = []
+let refuse = false
+
+const server = Bun.serve({
+  port: 0,
+  async fetch(request) {
+    const path = new URL(request.url).pathname
+    const isUpload = path.endsWith('/audio/transcriptions')
+    const body = isUpload ? Object.fromEntries(await request.formData()) : await request.json()
+    received.push({ path, auth: request.headers.get('authorization'), body })
+    if (refuse)
+      return Response.json({ error: { message: 'chave sk-uma, o que é' } }, { status: 401 })
+    if (isUpload) return Response.json({ text: 'o que é um laço?' })
+    if (path.endsWith('/audio/speech')) return new Response(new Uint8Array(4_800))
+    return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+  },
+})
+afterAll(() => server.stop(true))
+beforeEach(() => {
+  received.length = 0
+  refuse = false
+})
+
+const { origin } = server.url
+const env = { SPEACHES_BASE_URL: `${origin}/speech`, OLLAMA_BASE_URL: `${origin}/ollama` }
+const HOSTED: HostedLlm = { baseUrl: `${origin}/env/v1`, apiKey: 'sk-ambiente', model: 'qualquer' }
+const MANAGED = '7b0c9b0e-6d0f-4c62-9a52-0d6f3a1f4c11'
+
+const [speaches, ollama, hosted] = environmentConnections({
+  ollamaUrl: env.OLLAMA_BASE_URL,
+  speachesUrl: env.SPEACHES_BASE_URL,
+  hosted: HOSTED,
+}).map(({ adapterId, revisionId }) => ({ adapterId, connectionRevisionId: revisionId }))
+if (!speaches || !ollama || !hosted) throw new Error('The environment has three connections')
+const managed = { adapterId: 'openai-compatible', connectionRevisionId: MANAGED }
+
+const pipeline = (llm: Partial<PipelineConfigV2['llm']> = {}): PipelineConfigV2 => ({
+  schemaVersion: 2,
+  vad: { adapterId: 'silero' },
+  stt: { ...speaches, model: 'whisper', language: 'pt', mode: 'batch' },
+  retrieval: { embeddings: { ...ollama, model: 'nomic' }, topK: 7, minScore: 0.25 },
+  llm: { ...ollama, model: 'llama', temperature: 0.4, reasoningEffort: null, ...llm },
+  tts: { ...speaches, model: 'piper', voice: 'faber' },
+})
+
+const sources = (
+  connections: SessionConnections['connections'] = [],
+  changes: Partial<PipelineSources> = {}
+): PipelineSources => ({
+  env,
+  hosted: HOSTED,
+  trusted: new Set([origin]),
+  fetchConnections: async () => ({ connections }),
+  ...changes,
+})
+
+const connection = (path: string, credential: string) => ({
+  revisionId: MANAGED,
+  adapterId: 'openai-compatible',
+  endpoint: `${origin}/${path}`,
+  credential,
+})
+
+const connOptions = { maxRetry: 0, retryIntervalMs: 0, timeoutMs: 5_000 }
+
+/** Uses every model once, as a turn does. */
+async function runTurn(config: PipelineConfigV2, from: PipelineSources) {
+  const resolved = await resolvePipeline(config, from)
+  const models = createVoiceModels(resolved.settings)
+  const errors: unknown[] = []
+  models.llm.on('error', ({ error }) => errors.push(error))
+  const chatCtx = llm.ChatContext.empty()
+  chatCtx.addMessage({ role: 'user', content: 'o que é um laço?' })
+  const chat = Array.fromAsync(models.llm.chat({ chatCtx, connOptions })).catch(() => [])
+  await chat
+  if (!refuse) {
+    const speech = new AudioFrame(new Int16Array(1_600), 16_000, 1, 1_600)
+    await models.stt.recognize([speech], AbortSignal.timeout(5_000))
+    await Array.fromAsync(models.tts.synthesize('Pense no problema.', connOptions))
+  }
+  await models.close()
+  return { ...resolved, errors }
+}
+
+const chatOf = (prefix: string) =>
+  received.find(({ path }) => path === `/${prefix}/chat/completions`)
+
+const refusal = (config: PipelineConfigV2, from = sources()) =>
+  resolvePipeline(config, from).then(
+    () => 'accepted',
+    (error: { settings?: string[] }) => error.settings
+  )
+
+describe('resolvePipeline', () => {
+  test('what is recorded is what each service is asked for', async () => {
+    const requested = pipeline()
+    const { config } = await runTurn(requested, sources())
+    const { embeddings: byTheApi, ...retrieval } = requested.retrieval
+    expect(byTheApi.model).toBe('nomic')
+    expect(config).toEqual({ ...requested, retrieval })
+    expect(chatOf('ollama/v1')?.body).toMatchObject({ model: 'llama', temperature: 0.4 })
+    const speech = received.find(({ path }) => path === '/speech/v1/audio/speech')
+    expect(speech?.body).toMatchObject({ model: 'piper', voice: 'faber' })
+    const heard = received.find(({ path }) => path === '/speech/v1/audio/transcriptions')
+    expect(heard?.body).toMatchObject({ model: 'whisper', language: 'pt' })
+  })
+
+  test('the plugin neither adds nor drops a parameter of the LLM', async () => {
+    const on = (config: Partial<PipelineConfigV2['llm']>) =>
+      runTurn(pipeline({ ...hosted, ...config }), sources())
+    await on({ model: 'gpt-5.1', temperature: 0.4, reasoningEffort: null })
+    expect(chatOf('env/v1')?.body.temperature).toBe(0.4)
+    expect(chatOf('env/v1')?.body).not.toHaveProperty('reasoning_effort')
+
+    received.length = 0
+    await on({ model: 'gpt-5.1', temperature: null, reasoningEffort: 'low' })
+    expect(chatOf('env/v1')?.body.reasoning_effort).toBe('low')
+    expect(chatOf('env/v1')?.body).not.toHaveProperty('temperature')
+
+    received.length = 0
+    await on({ model: 'llama', temperature: 0 })
+    expect(chatOf('env/v1')?.body.temperature).toBe(0)
+  })
+
+  test('two sessions at once never use each other’s service or key', async () => {
+    const [one, two] = await Promise.all([
+      runTurn(pipeline({ ...managed, model: 'um' }), sources([connection('a/v1', 'sk-um')])),
+      runTurn(pipeline({ ...managed, model: 'dois' }), sources([connection('b/v1', 'sk-dois')])),
+    ])
+    expect(chatOf('a/v1')).toMatchObject({ auth: 'Bearer sk-um', body: { model: 'um' } })
+    expect(chatOf('b/v1')).toMatchObject({ auth: 'Bearer sk-dois', body: { model: 'dois' } })
+    expect(received.filter(({ path }) => path.endsWith('/chat/completions'))).toHaveLength(2)
+    expect(JSON.stringify([one.config, two.config])).not.toMatch(/sk-|http/)
+  })
+
+  test('the key of a connection goes to its own service only', async () => {
+    await runTurn(pipeline(managed), sources([connection('a/v1', 'sk-um')]))
+    const others = received.filter(({ path }) => !path.startsWith('/a/'))
+    expect(others).toHaveLength(2)
+    expect(JSON.stringify(others)).not.toContain('sk-um')
+  })
+
+  test('a refused request is not answered by another service, nor quoted', async () => {
+    refuse = true
+    const { errors } = await runTurn(pipeline(managed), sources([connection('a/v1', 'sk-um')]))
+    expect(received.map(({ path }) => path)).toEqual(['/a/v1/chat/completions'])
+    expect(errors).toHaveLength(1)
+    expect(Bun.inspect(errors)).not.toMatch(/sk-um|o que é/)
+  })
+
+  test('an address that is no longer trusted gets nothing', async () => {
+    const untrusted = sources([connection('a/v1', 'sk-um')], { trusted: new Set() })
+    const { settings } = await resolvePipeline(pipeline(managed), untrusted)
+    const send = settings.llm.fetch
+    await expect(send?.(`${settings.llm.baseURL}/x`)).rejects.toThrow('refused')
+    expect(received).toEqual([])
+  })
+
+  test('the API is only asked for connections this worker does not have', async () => {
+    const fetchConnections = () => Promise.reject(new Error('Not needed'))
+    expect(await refusal(pipeline(), sources([], { fetchConnections }))).toBe('accepted')
+  })
+
+  test('refuses what it would run differently, and names it', async () => {
+    const elsewhere = { ...env, SPEACHES_BASE_URL: `${origin}/outro` }
+    expect(await refusal(pipeline(), sources([], { env: elsewhere }))).toEqual([
+      'stt.connectionRevisionId',
+    ])
+    expect(await refusal(pipeline(managed))).toEqual(['llm.connectionRevisionId'])
+    expect(await refusal(pipeline({ ...ollama, adapterId: 'openai-compatible' }))).toEqual([
+      'llm.adapterId',
+    ])
+    expect(await refusal(pipeline({ ...speaches }))).toEqual(['llm.adapterId'])
+    const streaming = pipeline()
+    streaming.stt.mode = 'streaming'
+    expect(await refusal(streaming)).toEqual(['stt.mode'])
+  })
+})

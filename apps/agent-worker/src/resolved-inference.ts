@@ -1,3 +1,4 @@
+import type { PinnedFetch } from '@monibot/outbound'
 import {
   type HostedLlm,
   hostedLlmFor,
@@ -6,6 +7,7 @@ import {
 } from '@monibot/types'
 import type { WorkerEnv } from './env'
 import type { TutorLlmSettings } from './tutor-llm'
+import type { TutorTtsSettings } from './tutor-tts'
 
 export interface InferenceSources {
   env: Pick<
@@ -15,19 +17,23 @@ export interface InferenceSources {
   hosted: HostedLlm | undefined
 }
 
-/**
- * What one session's models are built with. It holds the LLM's key: only `config` may be compared,
- * logged or recorded.
- */
+/** What one session's clients are built with. It holds keys: never log, compare or record it. */
+export interface ModelSettings {
+  stt: { baseURL: string; apiKey: string; model: string; language: string; fetch?: PinnedFetch }
+  llm: TutorLlmSettings
+  tts: TutorTtsSettings
+  retrieval: { topK: number; minScore: number }
+}
+
+/** A session without a v2 pipeline. Only `config` may be compared, logged or recorded. */
 export interface ResolvedInference {
   config: WorkerPipelineConfig
-  stt: { baseURL: string; model: string; language: string }
-  llm: TutorLlmSettings
-  tts: { baseURL: string; model: string }
+  settings: ModelSettings
 }
 
 /**
- * The only place that turns the worker's environment into a session's models, so that what is
+ * The only place that turns the worker's environment into the models of a session without a v2
+ * pipeline, so that what is
  * recorded is what runs.
  */
 export function resolveInference(
@@ -39,15 +45,24 @@ export function resolveInference(
   const speechURL = `${env.SPEACHES_BASE_URL}/v1`
   return {
     config,
-    stt: { baseURL: speechURL, model: config.sttModel, language: config.sttLanguage },
-    llm: {
-      baseURL: target?.baseUrl ?? `${env.OLLAMA_BASE_URL}/v1`,
-      apiKey: target?.apiKey ?? 'ollama',
-      model: config.llmModel,
-      temperature: config.temperature,
-      reasoningEffort: config.reasoningEffort,
-      isHosted: target !== undefined,
+    settings: {
+      stt: {
+        baseURL: speechURL,
+        apiKey: 'local',
+        model: config.sttModel,
+        language: config.sttLanguage,
+      },
+      llm: {
+        baseURL: target?.baseUrl ?? `${env.OLLAMA_BASE_URL}/v1`,
+        apiKey: target?.apiKey ?? 'ollama',
+        model: config.llmModel,
+        temperature: config.temperature,
+        reasoningEffort: config.reasoningEffort,
+        isHosted: target !== undefined,
+      },
+      // Piper has one voice per model and ignores the name.
+      tts: { baseURL: speechURL, apiKey: 'local', model: config.ttsModel, voice: 'alloy' },
+      retrieval: { topK: config.retrievalTopK, minScore: config.retrievalMinScore },
     },
-    tts: { baseURL: speechURL, model: config.ttsModel },
   }
 }

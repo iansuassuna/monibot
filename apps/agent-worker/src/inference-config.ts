@@ -5,9 +5,10 @@ import {
   buildTutorSystemPrompt,
   type PipelineConfig,
   pipelineMismatches,
-  type TutoringSession,
   type WorkerInferenceConfig,
+  type WorkerInferenceV2,
   type WorkerPipelineConfig,
+  type WorkerPipelineConfigV2,
 } from '@monibot/types'
 
 /**
@@ -26,19 +27,29 @@ const promptVersion = () =>
     .digest('hex')
     .slice(0, 12)
 
+const describeRun = (codeVersion: string | undefined) => ({
+  codeVersion: codeVersion ?? null,
+  agentsVersion,
+  promptVersion: promptVersion(),
+  preemptiveGeneration: PREEMPTIVE_GENERATION,
+})
+
+/** The same for a session with a v2 pipeline. */
+export const describeInferenceV2 = (
+  config: WorkerPipelineConfigV2,
+  codeVersion: string | undefined
+): WorkerInferenceV2 => ({ ...describeRun(codeVersion), config })
+
 /** Everything that shapes this worker's answers to a session, to be recorded with it. */
 export function describeInference(
   config: WorkerPipelineConfig,
   codeVersion: string | undefined
 ): WorkerInferenceConfig {
   return {
-    codeVersion: codeVersion ?? null,
-    agentsVersion,
-    promptVersion: promptVersion(),
+    ...describeRun(codeVersion),
     llmProvider: config.llmProvider,
     temperature: config.temperature,
     reasoningEffort: config.reasoningEffort,
-    preemptiveGeneration: PREEMPTIVE_GENERATION,
     sttModel: config.sttModel,
     sttLanguage: config.sttLanguage,
     ttsModel: config.ttsModel,
@@ -48,12 +59,12 @@ export function describeInference(
 }
 
 /**
- * What this worker would run differently from the pipeline the session was created with. The
+ * What this worker would run differently from the v1 pipeline a session was created with. The
  * embedding model is not here: the API, which retrieves, checks it when it hands the session over.
  */
 export function unsupportedPipelineFields(
-  pipeline: TutoringSession['pipeline'],
+  requested: PipelineConfig | undefined,
   config: WorkerPipelineConfig
 ): (keyof PipelineConfig)[] {
-  return pipeline ? pipelineMismatches(pipeline.config, config) : []
+  return requested ? pipelineMismatches(requested, config) : []
 }

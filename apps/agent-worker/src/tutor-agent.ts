@@ -6,8 +6,6 @@ import {
   type AgentSource,
   buildTutorContextMessage,
   buildTutorSystemPrompt,
-  RETRIEVAL_DEFAULT_MIN_SCORE,
-  RETRIEVAL_DEFAULT_TOP_K,
   type TutoringSession,
 } from '@monibot/types'
 import type { AgentStatePublisher } from './agent-state-publisher'
@@ -22,6 +20,7 @@ const EXCERPT_CHARS = 600
 
 interface TutorAgentOptions {
   session: TutoringSession
+  retrieval: { topK: number; minScore: number }
   publisher: AgentStatePublisher
   tracker: TurnTracker
   questions: QuestionStream
@@ -108,8 +107,7 @@ export class TutorAgent extends voice.Agent {
     try {
       const retrieval = await retrieveChunks({
         query: transcript,
-        topK: RETRIEVAL_DEFAULT_TOP_K,
-        minScore: RETRIEVAL_DEFAULT_MIN_SCORE,
+        ...this.options.retrieval,
       })
       tracker.onRetrieval({
         ragLatencyMs: retrieval.ragLatencyMs,

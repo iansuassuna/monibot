@@ -60,7 +60,12 @@ beforeEach(async () => {
   closed = false
   session = new voice.AgentSession({
     vad: null,
-    tts: new TutorTts({ baseURL: `${server.url}v1`, model: 'piper' }),
+    tts: new TutorTts({
+      apiKey: 'local',
+      voice: 'alloy',
+      baseURL: `${server.url}v1`,
+      model: 'piper',
+    }),
   })
   session.on(voice.AgentSessionEventTypes.Error, ({ error }) => {
     if (error.type === 'tts_error') errors.push(error)
@@ -139,7 +144,7 @@ describe('TutorTts', () => {
     const address = speaches.address()
     if (address === null || typeof address === 'string') throw new Error('No port')
     const baseURL = `http://127.0.0.1:${address.port}/v1`
-    const tts = new TutorTts({ baseURL, model: 'piper' })
+    const tts = new TutorTts({ apiKey: 'local', voice: 'alloy', baseURL, model: 'piper' })
     const failures: unknown[] = []
     tts.on('error', ({ error }) => failures.push(error))
 
