@@ -42,7 +42,14 @@ import { type DemoPipeline, useDemoPipelinesStore } from './demo-pipelines'
 import { PipelineEditor } from './pipeline-editor'
 import { PipelinePath } from './pipeline-path'
 
-const toEntry = ({ id, versions: [current] }: DemoPipeline): PipelineEntry => ({ id, ...current })
+/** The prototype only knows the configurations of the installation. */
+type PrototypeEntry = PipelineEntry & { config: PipelineConfig }
+
+const toEntry = ({ id, versions: [current] }: DemoPipeline): PrototypeEntry => ({
+  id,
+  services: {},
+  ...current,
+})
 
 /** `new` starts from a copy: `base` has the configuration and, when duplicating, a name. */
 type Editing = { kind: 'edit' } | { kind: 'new'; base: { name: string; config: PipelineConfig } }
@@ -71,15 +78,17 @@ export function PipelinesPrototype() {
   const [confirmingRemoval, setConfirmingRemoval] = useState(false)
 
   const demoEntries = pipelines.map(toEntry)
-  const serverEntries = server.data ?? []
-  const entries: PipelineEntry[] = [...serverEntries, ...demoEntries]
+  const serverEntries = (server.data ?? []).flatMap(({ config, ...entry }) =>
+    'schemaVersion' in config ? [] : [{ ...entry, config }]
+  )
+  const entries: PrototypeEntry[] = [...serverEntries, ...demoEntries]
   const selected = entries.find(({ id }) => id === requestedId) ?? entries[0]
   const demo = pipelines.find(({ id }) => id === selected?.id)
   const serverVersion = serverEntries.find(({ id }) => id === selected?.id)
   const shown = demo?.versions.find(({ version }) => version === requestedVersion) ?? selected
   const isOlder = Boolean(demo && shown && shown.version !== demo.versions[0].version)
   const groups = [
-    { label: 'Desta instalação', entries: filterPipelines<PipelineEntry>(serverEntries, search) },
+    { label: 'Desta instalação', entries: filterPipelines<PrototypeEntry>(serverEntries, search) },
     { label: 'De demonstração', entries: filterPipelines(demoEntries, search) },
   ]
   const found = groups.reduce((total, group) => total + group.entries.length, 0)

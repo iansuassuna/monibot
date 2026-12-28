@@ -1,10 +1,8 @@
 import { type DbExecutor, getDb, type PipelineVersionRow, pipelineVersions } from '@monibot/db'
-import type { PipelineVersion, SessionPipeline, StoredPipelineConfig } from '@monibot/types'
+import type { StoredPipelineConfig } from '@monibot/types'
 import { and, eq, max, sql } from 'drizzle-orm'
 import { env, hostedLlm } from '../env'
-import { HttpError } from '../lib/http-error'
-import { availabilityOf, offeredPipelines, pipelineFingerprint } from '../lib/pipeline-catalog'
-import { listInstalledModels } from './ollama.service'
+import { offeredPipelines, pipelineFingerprint } from '../lib/pipeline-catalog'
 
 export const OFFERED = offeredPipelines({
   speech: env,
@@ -43,45 +41,4 @@ export async function versionOf(
     if (!row) throw new Error('Insert into pipeline_versions returned no row')
     return row
   })
-}
-
-/** What new sessions can choose from: the current version of each pipeline, the default first. */
-export async function listPipelines(): Promise<PipelineVersion[]> {
-  const installed = await listInstalledModels()
-  const offered = OFFERED.map((pipeline) => ({
-    pipeline,
-    availability: availabilityOf(pipeline.config, installed),
-  }))
-    // An alternative that was never installed is not an outage worth showing.
-    .filter(({ pipeline, availability }) => pipeline.isDefault || availability !== 'model_missing')
-  return Promise.all(
-    offered.map(async ({ pipeline, availability }) => {
-      const { id, name, version } = await versionOf(pipeline)
-      return {
-        id,
-        name,
-        version,
-        config: pipeline.config,
-        isDefault: pipeline.isDefault,
-        availability,
-      }
-    })
-  )
-}
-
-/** The version as a session keeps it, or a 409 when a session could not run with it now. */
-export async function resolvePipeline(versionId: string): Promise<SessionPipeline> {
-  const pipeline = (await listPipelines()).find(({ id }) => id === versionId)
-  if (!pipeline) {
-    throw new HttpError(409, 'PIPELINE_UNAVAILABLE', 'This pipeline version is no longer offered', {
-      reason: 'not_offered',
-    })
-  }
-  const { name, version, config, availability } = pipeline
-  if (availability !== 'available') {
-    throw new HttpError(409, 'PIPELINE_UNAVAILABLE', 'This pipeline version cannot run now', {
-      reason: availability,
-    })
-  }
-  return { versionId, name, version, config }
 }

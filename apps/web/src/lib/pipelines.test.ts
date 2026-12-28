@@ -1,10 +1,20 @@
 import { describe, expect, test } from 'bun:test'
-import { filterPipelines, languageLabel, modelLabel, ttsLabel, voiceOf } from './pipelines'
+import {
+  describeDestinations,
+  filterPipelines,
+  languageLabel,
+  modelLabel,
+  type PipelineEntry,
+  summarize,
+  ttsLabel,
+  voiceOf,
+} from './pipelines'
 
 const entry = (name: string, llmModel: string, llmProvider = 'ollama') => ({
   id: name,
   name,
   version: 1,
+  services: {},
   config: {
     llmModel,
     llmProvider,
@@ -41,6 +51,44 @@ describe('filterPipelines', () => {
   })
   test('blank searches show everything', () => {
     expect(names('  ')).toHaveLength(2)
+  })
+})
+
+describe('describeDestinations', () => {
+  const at = (location: 'installation' | 'external', name: string) => ({
+    name,
+    host: `${name.toLowerCase()}.example`,
+    location,
+  })
+  const entryOn = (stt: string, llm: string, tts: string): PipelineEntry => ({
+    id: 'v2',
+    name: 'v2',
+    version: 1,
+    services: { local: at('installation', 'Speaches'), a: at('external', 'Alfa') },
+    config: {
+      schemaVersion: 2,
+      vad: { adapterId: 'silero' },
+      stt: { ...stage(stt), language: 'pt', mode: 'batch' },
+      retrieval: { embeddings: stage('local'), topK: 4, minScore: 0.3 },
+      llm: { ...stage(llm), temperature: 0.4, reasoningEffort: null },
+      tts: { ...stage(tts), voice: 'faber' },
+    },
+  })
+  const stage = (connectionRevisionId: string) => ({
+    adapterId: 'speaches',
+    connectionRevisionId,
+    model: 'm',
+  })
+  const textOf = (...stages: [string, string, string]) =>
+    describeDestinations(summarize(entryOn(...stages)), true)
+
+  test('says that the student’s voice leaves, even when the LLM is local', () => {
+    expect(textOf('a', 'local', 'local')).toBe('O áudio do aluno vai para Alfa (alfa.example).')
+  })
+  test('only claims that nothing leaves when nothing does', () => {
+    expect(textOf('local', 'local', 'local')).toContain('sem provedor externo')
+    expect(textOf('local', 'local', 'a')).toContain('O texto das respostas vai para Alfa')
+    expect(textOf('local', 'a', 'local')).toContain('O áudio não sai')
   })
 })
 

@@ -553,7 +553,10 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
   - **Entrega ao worker:** a API assina, a cada envio do MoniBot a uma sessão, uma autorização de 5 minutos. Com ela e o `AGENT_SECRET`, o worker recebe só as credenciais da pipeline daquela sessão. Nenhum dos dois basta sozinho.
   - **Endereços:** fora da instalação, só HTTPS público. Os internos precisam estar em `TRUSTED_ENDPOINTS`. A ligação é feita ao mesmo endereço IP que foi conferido.
   - **Limite:** o teste sai da API; o worker pode estar em outra rede. Um serviço que lista os modelos sem conferir a credencial aparece como "Responde", não "Funciona".
-- [ ] **4. Uma versão publicada por sessão:** rascunho, publicação, histórico e arquivamento; duas chamadas simultâneas com pipelines diferentes.
+- [x] **4. Uma versão publicada por sessão:** rascunho, publicação, histórico e arquivamento; duas chamadas simultâneas com pipelines diferentes. Feito em 2026-12-28. Decisões:
+  - **Antes de entrar na chamada**, o worker compara o que vai rodar com o que foi pedido e espera a API registrar. Se algo diferir, ele não entra.
+  - **Parâmetros do LLM:** na v2, o pedido leva exatamente a temperatura e o esforço de raciocínio gravados. O plugin do LiveKit os mudava em silêncio para alguns modelos.
+  - **Disponibilidade:** a Nova sessão confere os serviços da instalação na hora. Uma conexão cadastrada só bloqueia se estiver desativada ou sem credencial, porque o último teste pode ser antigo.
 - [ ] **5a. Página Pipelines** com dados reais, a partir do protótipo aprovado.
 - [ ] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada.
 - [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.

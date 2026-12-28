@@ -3,12 +3,14 @@ import {
   canonicalJson,
   type HostedLlm,
   LOCAL_LLM_PROVIDER,
+  type PipelineCatalog,
   type PipelineConfig,
   type PipelineConfigV2,
   type PipelineConnection,
   type PipelineVersion,
   type SpeechEnv,
   type StoredPipelineConfig,
+  validatePipelineConfig,
   voiceOfModel,
   workerPipelineConfig,
 } from '@monibot/types'
@@ -110,6 +112,35 @@ export function pipelineFingerprint({
   if (config.schemaVersion === 2) return sha256(canonicalJson([name, config]))
   const entries = Object.entries(config).sort(([a], [b]) => (a < b ? -1 : 1))
   return sha256(JSON.stringify([name, entries]))
+}
+
+/**
+ * Whether a published version can run now. A managed connection is not blocked by its last test,
+ * which may be old: only what this API has just seen of the environment's own services counts.
+ */
+export function availabilityOfV2(
+  config: PipelineConfigV2,
+  catalog: PipelineCatalog
+): PipelineVersion['availability'] {
+  const issues = validatePipelineConfig(config, catalog)
+  if (issues.some(({ severity }) => severity === 'error')) return 'needs_attention'
+  const { stt, retrieval, llm, tts } = config
+  const local = Object.entries({ stt, 'retrieval.embeddings': retrieval.embeddings, llm, tts })
+    .map(([path, { connectionRevisionId }]) => ({
+      path,
+      connection: catalog.connections.find((known) => known.revisionId === connectionRevisionId),
+    }))
+    .filter(
+      ({ connection }) =>
+        connection?.source === 'environment' && connection.location === 'installation'
+    )
+  if (local.some(({ connection }) => connection?.reachability === 'unreachable')) {
+    return 'service_unavailable'
+  }
+  const isMissing = local.some(({ path }) =>
+    issues.some((issue) => issue.code === 'model_unverified' && issue.path === `${path}.model`)
+  )
+  return isMissing ? 'model_missing' : 'available'
 }
 
 /** Ollama lists a model without a tag as `name:latest`. */

@@ -9,7 +9,7 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react'
-import { modelLabel, type PipelineEntry, serviceLabel } from '@/lib/pipelines'
+import { modelLabel, type PipelineEntry, summarize } from '@/lib/pipelines'
 import { cn } from '@/lib/utils'
 
 /** The list's `p-1`, kept between its edge and the row brought into view. */
@@ -123,6 +123,7 @@ export function PipelineListbox<Entry extends PipelineEntry>({
             {group.entries.map((entry) => {
               const selected = entry.id === selectedId
               const note = noteOf?.(entry)
+              const { llm } = summarize(entry)
               return (
                 // biome-ignore lint/a11y/useFocusableInteractive: the list has the focus and names the option.
                 // biome-ignore lint/a11y/useKeyWithClickEvents: the keys are handled by the list.
@@ -150,7 +151,7 @@ export function PipelineListbox<Entry extends PipelineEntry>({
                         !selected && 'text-muted-foreground'
                       )}
                     >
-                      {modelLabel(entry.config.llmModel)} · {serviceLabel(entry.config.llmProvider)}
+                      {modelLabel(llm.model)} · {llm.service}
                       {note && ` · ${note}`}
                     </span>
                   </span>
