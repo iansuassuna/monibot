@@ -20,6 +20,8 @@ interface QuestionStreamOptions {
   onResumed: () => void
   /** See `SpeechPhase`. */
   onPhase: (phase: SpeechPhase) => void
+  /** See `QuestionAssembler`. */
+  onCaption?: (text: string) => void
   transcriptionTimeoutMs?: number
 }
 
@@ -36,6 +38,7 @@ export class QuestionStream {
       onComplete: (question) => this.emit(question),
       onResumed: options.onResumed,
       onPhase: options.onPhase,
+      onCaption: options.onCaption,
     })
   }
 

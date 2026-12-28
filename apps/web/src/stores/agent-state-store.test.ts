@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 import type { AgentSource } from '@monibot/types'
 import { inlineActivityOf } from '@/lib/labels'
-import { useAgentStateStore } from './agent-state-store'
+import { conversationOf, useAgentStateStore } from './agent-state-store'
 
 const SOURCE: AgentSource = {
   documentTitle: 'Aula 04',
@@ -138,5 +138,49 @@ describe('while the student speaks', () => {
     store().applyEvent({ state: 'listening', at: 1 })
     store().applyPresence(false)
     expect(activity()).toBeUndefined()
+  })
+})
+
+describe('applyStudentSpeech', () => {
+  const TURN = '00000000-0000-4000-8000-0000000000a1'
+  const store = () => useAgentStateStore.getState()
+  const shown = () => conversationOf(store()).map(({ text, live }) => [text, live ?? false])
+  const ask = (at: number, studentTranscript: string) =>
+    store().applyEvent({ state: 'thinking', at, turnId: TURN, studentTranscript })
+
+  beforeEach(() => {
+    store().reset()
+    store().applyPresence(true)
+  })
+
+  test('the words change in place and give way to the final question, once', () => {
+    store().applyEvent({ state: 'listening', at: 1 })
+    expect(inlineActivityOf(store())).toBe('Ouvindo você…')
+    store().applyStudentSpeech({ at: 2, text: 'O que é um lápis' })
+    store().applyStudentSpeech({ at: 3, text: 'O que é um laço' })
+    expect(shown()).toEqual([['O que é um laço', true]])
+    expect(inlineActivityOf(store())).toBeUndefined()
+    ask(4, 'O que é um laço?')
+    expect(shown()).toEqual([['O que é um laço?', false]])
+    expect(inlineActivityOf(store())).toBe('Pensando na explicação…')
+  })
+
+  test('a question the student goes on with grows where it already is', () => {
+    ask(1, 'O que é um laço')
+    store().applyStudentSpeech({ at: 2, turnId: TURN, text: 'O que é um laço que não para' })
+    expect(shown()).toEqual([['O que é um laço que não para', true]])
+    // Only noise: the question stays as it was.
+    store().applyStudentSpeech({ at: 3, turnId: TURN, text: '' })
+    expect(shown()).toEqual([['O que é um laço', false]])
+  })
+
+  test('late words never come back after the question, and none outlive MoniBot', () => {
+    store().applyStudentSpeech({ at: 2, text: 'O que' })
+    ask(5, 'O que é?')
+    store().applyStudentSpeech({ at: 4, text: 'O que é' })
+    expect(shown()).toEqual([['O que é?', false]])
+    store().applyStudentSpeech({ at: 6, text: 'E o' })
+    store().applyPresence(false)
+    expect(shown()).toEqual([['O que é?', false]])
   })
 })

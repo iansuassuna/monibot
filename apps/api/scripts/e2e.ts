@@ -1500,6 +1500,15 @@ await check('agent speech relay rejects a caller without the agent secret (401)'
   return status
 })
 
+await check('student speech relay rejects a caller without the agent secret (401)', async () => {
+  const { status, json } = await call(`/api/sessions/${ragSessionId}/student-speech`, {
+    body: { at: Date.now(), text: 'Olá' },
+  })
+  assert(status === 401, `status ${status}`)
+  expectEnvelopeError(json, 'UNAUTHORIZED')
+  return status
+})
+
 await check('agent events relay accepts the agent and reports open viewers (202)', async () => {
   const { status, json } = await call(`/api/sessions/${ragSessionId}/agent-events`, {
     headers: { 'x-agent-secret': agentSecret },
@@ -1629,6 +1638,9 @@ await check(
       const speech = { speechId: crypto.randomUUID(), at: at + 1, text: 'Pense em' }
       await report('agent-speech', speech)
       await first.expectNext({ type: 'agent-speech', data: speech })
+      const words = { at: at + 2, text: 'Mas e' }
+      await report('student-speech', words)
+      await first.expectNext({ type: 'student-speech', data: words })
 
       const joinedAt = new Date().toISOString()
       await report('student-arrival', { matrixUserId: userId, joinedAt })

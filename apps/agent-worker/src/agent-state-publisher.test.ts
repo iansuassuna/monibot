@@ -18,6 +18,7 @@ function createPublisher() {
   const publisher = new AgentStatePublisher({
     sendState: ({ state, agentResponse }: AgentStateEvent) => send(agentResponse ?? state),
     sendSpeech: ({ text }: AgentSpeechEvent) => send(`…${text}`),
+    sendStudentSpeech: ({ text }) => send(`aluno: ${text}`),
   })
   const settle = async (finish: (request: Request) => void) => {
     await Bun.sleep(0)
@@ -45,6 +46,17 @@ describe('AgentStatePublisher', () => {
     publisher.publishSpeech({ speechId: FIRST, text: 'Pense em' })
     for (let i = 0; i < 3; i++) await settle(({ resolve }) => resolve())
     expect(sent).toEqual(['…Pense', 'listening', '…Pense em'])
+  })
+
+  test('the student’s words never replace MoniBot’s, nor the end of a caption its start', async () => {
+    const { publisher, sent, settle } = createPublisher()
+    publisher.publish({ state: 'speaking' })
+    publisher.publishSpeech({ speechId: FIRST, text: 'Pense' })
+    publisher.publishStudentSpeech({ text: 'Mas' })
+    publisher.publishStudentSpeech({ text: 'Mas e' })
+    publisher.publishSpeech({ speechId: FIRST, text: 'Pense em' })
+    for (let i = 0; i < 4; i++) await settle(({ resolve }) => resolve())
+    expect(sent).toEqual(['speaking', '…Pense', 'aluno: Mas e', '…Pense em'])
   })
 
   test('words that fail to arrive do not hold the final text', async () => {

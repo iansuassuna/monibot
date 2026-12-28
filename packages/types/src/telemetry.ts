@@ -48,6 +48,20 @@ export const agentSpeechEventSchema = z.object({
 })
 export type AgentSpeechEvent = z.infer<typeof agentSpeechEventSchema>
 
+/**
+ * What the student has said so far of the question being asked, while it is still being transcribed.
+ * It may change until the final question arrives in `studentTranscript`. Never recorded.
+ */
+export const studentSpeechEventSchema = z.object({
+  /** Worker wall-clock time (ms since epoch). */
+  at: z.number().int().nonnegative(),
+  /** From the beginning of the question, so a lost event loses no words. Empty: nothing to show. */
+  text: z.string(),
+  /** Set when the student goes on with a question that the page already shows. */
+  turnId: uuidSchema.optional(),
+})
+export type StudentSpeechEvent = z.infer<typeof studentSpeechEventSchema>
+
 /** Result of relaying an agent event to the session's live viewers (SSE). */
 export const agentEventDeliverySchema = z.object({
   /** Open viewer streams that received the event. */

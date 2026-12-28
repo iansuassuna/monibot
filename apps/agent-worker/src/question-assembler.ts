@@ -27,11 +27,18 @@ export interface Question {
  */
 export type SpeechPhase = 'speaking' | 'transcribing' | 'asked' | 'silent' | 'lost'
 
+/** A stretch of speech whose final text has not arrived, with its words so far. */
+export interface PendingSpeech {
+  partial: string
+}
+
 interface QuestionAssemblerOptions {
   onComplete: (question: Question) => void
   /** The student went on speaking after `take`, before the answer started. */
   onResumed: () => void
   onPhase: (phase: SpeechPhase) => void
+  /** Everything said so far of the question, as it is transcribed; empty when nothing is left. */
+  onCaption?: (text: string) => void
   /** Wall-clock ms. */
   now?: () => number
 }
@@ -54,18 +61,34 @@ export class QuestionAssembler {
   /** Transcriptions queued from before `reset`: their words are dropped. */
   private stale = 0
   private speechIsStale = false
+  /** From the oldest to the one being spoken. */
+  private pending: PendingSpeech[] = []
+  private caption = ''
   /** Wall-clock ms when the last transcription arrived. */
   private settledAt = 0
 
   constructor(private readonly options: QuestionAssemblerOptions) {}
 
-  onSpeechStart(): void {
+  /** Returns what `onPartial` takes to add words to this speech. */
+  onSpeechStart(): PendingSpeech {
+    const speech: PendingSpeech = { partial: '' }
+    this.pending.push(speech)
     this.speaking = true
     this.speechIsStale = false
     this.options.onPhase('speaking')
-    if (!this.taken) return
-    this.taken = false
-    this.options.onResumed()
+    if (this.taken) {
+      this.taken = false
+      this.options.onResumed()
+    }
+    return speech
+  }
+
+  /** Words of a speech before its end. Each call replaces the ones before. */
+  onPartial(speech: PendingSpeech, text: string): void {
+    // Settled already, or from before `reset`.
+    if (!this.pending.includes(speech)) return
+    speech.partial = text.trim()
+    this.showCaption()
   }
 
   /** Each call must be followed by one `onTranscribed`. */
@@ -82,17 +105,26 @@ export class QuestionAssembler {
     this.transcribing--
     this.settledAt = (this.options.now ?? Date.now)()
     if (this.stale > 0) this.stale--
-    else if (utterance === 'lost') this.incomplete = true
-    else if (utterance) this.utterances.push(utterance)
-    if (this.speaking || this.transcribing > 0) return
+    else {
+      this.pending.shift()
+      if (utterance === 'lost') this.incomplete = true
+      else if (utterance) this.utterances.push(utterance)
+    }
+    if (this.speaking || this.transcribing > 0) {
+      this.showCaption()
+      return
+    }
     const question = this.complete()
     if (question) {
+      // The page gets the final text with the question.
+      this.caption = ''
       this.options.onPhase('asked')
       this.options.onComplete(question)
       return
     }
     const lost = this.incomplete
     this.incomplete = false
+    this.showCaption()
     this.options.onPhase(lost ? 'lost' : 'silent')
   }
 
@@ -126,6 +158,19 @@ export class QuestionAssembler {
     this.incomplete = false
     this.stale = this.transcribing
     this.speechIsStale = this.speaking
+    this.pending = []
+    this.showCaption()
+  }
+
+  private showCaption(): void {
+    // Without words before the end there is nothing to follow: the question comes whole.
+    const isLive = this.caption !== '' || this.pending.some(({ partial }) => partial)
+    const text = [...this.utterances, ...this.pending.map(({ partial }) => ({ text: partial }))]
+      .flatMap(({ text }) => text || [])
+      .join(' ')
+    if (!isLive || text === this.caption) return
+    this.caption = text
+    this.options.onCaption?.(text)
   }
 
   private complete(): Question | undefined {

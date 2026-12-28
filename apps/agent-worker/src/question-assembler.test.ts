@@ -247,3 +247,71 @@ describe('QuestionAssembler', () => {
     expect(phases).not.toContain('lost')
   })
 })
+
+describe('QuestionAssembler caption', () => {
+  function createCaptioned() {
+    const captions: string[] = []
+    const phases: SpeechPhase[] = []
+    const assembler = new QuestionAssembler({
+      onComplete: () => {},
+      onResumed: () => {},
+      onPhase: (phase) => phases.push(phase),
+      onCaption: (text) => captions.push(text),
+    })
+    return { assembler, captions, phases }
+  }
+
+  test('the words of all stretches show in order, though they are settled out of step', () => {
+    const { assembler, captions } = createCaptioned()
+    const first = assembler.onSpeechStart()
+    assembler.onPartial(first, 'O que é um')
+    assembler.onSpeechEnd()
+    const second = assembler.onSpeechStart()
+    assembler.onPartial(second, 'ou uma')
+    // The end of the first stretch arrives while the second is being spoken, and corrects it.
+    assembler.onPartial(first, 'O que é um laço')
+    assembler.onTranscribed({ text: 'O que é um laço,', endedAt: 1 })
+    assembler.onPartial(second, 'ou uma lista')
+    expect(captions).toEqual([
+      'O que é um',
+      'O que é um ou uma',
+      'O que é um laço ou uma',
+      'O que é um laço, ou uma',
+      'O que é um laço, ou uma lista',
+    ])
+  })
+
+  test('words that turn out to be noise, or are lost, leave the page', () => {
+    for (const outcome of [undefined, 'lost'] as const) {
+      const { assembler, captions } = createCaptioned()
+      assembler.onPartial(assembler.onSpeechStart(), 'hum')
+      assembler.onSpeechEnd()
+      assembler.onTranscribed(outcome)
+      expect(captions).toEqual(['hum', ''])
+    }
+  })
+
+  test('nothing said before the student left comes back, not even a late partial', () => {
+    const { assembler, captions } = createCaptioned()
+    const before = assembler.onSpeechStart()
+    assembler.onPartial(before, 'Professor')
+    assembler.onSpeechEnd()
+    assembler.reset()
+    assembler.onPartial(before, 'Professor, no meu código')
+    const after = assembler.onSpeechStart()
+    assembler.onPartial(after, 'Oi')
+    assembler.onTranscribed({ text: 'Professor, no meu código', endedAt: 1 })
+    expect(captions).toEqual(['Professor', '', 'Oi'])
+  })
+
+  test('without words before the end, as with Whisper, there is no caption at all', () => {
+    const { assembler, captions } = createCaptioned()
+    assembler.onSpeechStart()
+    assembler.onSpeechEnd()
+    assembler.onSpeechStart()
+    assembler.onTranscribed({ text: 'O que é', endedAt: 1 })
+    assembler.onSpeechEnd()
+    assembler.onTranscribed(undefined)
+    expect(captions).toEqual([])
+  })
+})

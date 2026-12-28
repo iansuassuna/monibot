@@ -564,7 +564,7 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
 - [x] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada. Feito em 2026-12-28. O aviso some se o MoniBot sair da chamada, e o leitor de tela não o repete enquanto o aluno fala.
 - [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.
   - [x] **6a. Medidas novas**, no banco, nos exports e no painel, separadas por modo. Feito em 2026-12-28.
-  - [ ] **6b. Palavras do aluno na conversa** enquanto ele fala.
+  - [x] **6b. Palavras do aluno na conversa** enquanto ele fala. Feito em 2026-12-28. Só aparecem quando o serviço de transcrição as envia (6c); com o Whisper, nada muda. Um evento próprio (`student-speech`), que não é gravado.
   - [ ] **6c. Adaptador do ElevenLabs Realtime.**
 
 **Regras que valem para todos os passos**

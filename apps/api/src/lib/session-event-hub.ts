@@ -6,6 +6,7 @@ import {
   type AgentStateEvent,
   type SessionEvent,
   type SessionSnapshot,
+  type StudentSpeechEvent,
 } from '@monibot/types'
 
 const logger = createLogger('SessionEventHub')
@@ -127,6 +128,12 @@ export class SessionEventHub {
   publishAgentSpeech(sessionId: string, event: AgentSpeechEvent): number {
     const session = this.#sessions.get(sessionId)
     return session ? this.#publish(session, { type: 'agent-speech', data: event }) : 0
+  }
+
+  /** Returns how many watchers the student's words reached. Nothing of them is kept either. */
+  publishStudentSpeech(sessionId: string, event: StudentSpeechEvent): number {
+    const session = this.#sessions.get(sessionId)
+    return session ? this.#publish(session, { type: 'student-speech', data: event }) : 0
   }
 
   /** Records a presence report; watchers only hear of it when MoniBot arrives or leaves. */

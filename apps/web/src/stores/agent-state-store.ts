@@ -1,4 +1,10 @@
-import type { AgentSource, AgentSpeechEvent, AgentState, AgentStateEvent } from '@monibot/types'
+import type {
+  AgentSource,
+  AgentSpeechEvent,
+  AgentState,
+  AgentStateEvent,
+  StudentSpeechEvent,
+} from '@monibot/types'
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 
@@ -7,13 +13,17 @@ export interface TranscriptEntry {
   role: 'student' | 'agent'
   text: string
   at: number
-  /** MoniBot is still saying it: the text grows until the final one arrives. */
+  /** Still being said: the text changes until the final one arrives. */
   live?: boolean
+  /** The student saw it being written: it is not a new message. */
+  wasLive?: boolean
 }
 
 interface AgentStateStore {
   state: AgentState
   transcript: TranscriptEntry[]
+  /** The question being asked, while the student speaks. Shown through `conversationOf`. */
+  studentSpeech: StudentSpeechEvent | null
   sources: AgentSource[]
   /**
    * Whether any answer has brought sources. Answers without them send an empty list, with or
@@ -28,6 +38,7 @@ interface AgentStateStore {
   agentArrived: boolean
   applyEvent: (event: AgentStateEvent) => void
   applySpeech: (event: AgentSpeechEvent) => void
+  applyStudentSpeech: (event: StudentSpeechEvent) => void
   applyPresence: (present: boolean) => void
   reset: () => void
 }
@@ -35,12 +46,26 @@ interface AgentStateStore {
 const initialState = {
   state: 'idle' as AgentState,
   transcript: [] as TranscriptEntry[],
+  studentSpeech: null as StudentSpeechEvent | null,
   sources: [] as AgentSource[],
   sourcesShown: false,
   lastEventAt: 0,
   presenceRevision: 0,
   agentPresent: false,
   agentArrived: false,
+}
+
+/** The transcript with what the student is saying now, in the place where it will stay. */
+export function conversationOf({
+  transcript,
+  studentSpeech,
+}: Pick<AgentStateStore, 'transcript' | 'studentSpeech'>): TranscriptEntry[] {
+  if (!studentSpeech) return transcript
+  const { turnId, text, at } = studentSpeech
+  const id = turnId ? `${turnId}-student` : 'student-speech'
+  const entry = { id, role: 'student', text, at, live: true } as const
+  const shown = transcript.findIndex((known) => known.id === id)
+  return shown === -1 ? [...transcript, entry] : transcript.with(shown, entry)
 }
 
 /** Real-time agent state, from the API's SSE stream. */
@@ -62,6 +87,7 @@ export const useAgentStateStore = create<AgentStateStore>()(
               role: 'student',
               text: event.studentTranscript,
               at: event.at,
+              ...(current.studentSpeech && { wasLive: true }),
             } as const
             // A question the student went on with comes again, complete, under the same turn.
             const partial = transcript.findIndex((shown) => shown.id === id)
@@ -81,6 +107,7 @@ export const useAgentStateStore = create<AgentStateStore>()(
             state: event.state,
             lastEventAt: event.at,
             transcript,
+            studentSpeech: event.studentTranscript ? null : current.studentSpeech,
             sources,
             sourcesShown: current.sourcesShown || sources.length > 0,
           }
@@ -98,10 +125,19 @@ export const useAgentStateStore = create<AgentStateStore>()(
           if (!shown.live || text.length <= shown.text.length) return current
           return { transcript: current.transcript.with(index, { ...shown, text }) }
         }),
+      applyStudentSpeech: (event) =>
+        set((current) => {
+          if (event.at < current.lastEventAt || event.at < (current.studentSpeech?.at ?? 0)) {
+            return current
+          }
+          return { studentSpeech: event.text ? event : null }
+        }),
       applyPresence: (present) =>
         set((current) => ({
           presenceRevision: current.presenceRevision + 1,
           agentPresent: present,
+          // Comes with every (re)connection: what was being said may have changed meanwhile.
+          studentSpeech: null,
           agentArrived: current.agentArrived || present,
         })),
       reset: () =>

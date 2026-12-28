@@ -7,13 +7,18 @@ import {
   listTutoringSessionsQuerySchema,
   reportedInferenceSchema,
   sessionConnectionsRequestSchema,
+  studentSpeechEventSchema,
 } from '@monibot/types'
 import { Hono } from 'hono'
 import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
 import { requireResearcher, requireSession } from '../middlewares/auth.middleware'
 import { requireAgentSecret } from '../middlewares/internal-auth.middleware'
-import { publishAgentEvent, publishAgentSpeech } from '../services/agent-events.service'
+import {
+  publishAgentEvent,
+  publishAgentSpeech,
+  publishStudentSpeech,
+} from '../services/agent-events.service'
 import { createSession, endSession } from '../services/call.service'
 import { openSessionConnections } from '../services/connections.service'
 import { reportAgentPresence } from '../services/session-events.service'
@@ -74,6 +79,13 @@ export const sessionsRoutes = new Hono()
     validate('param', idParamsSchema),
     validate('json', agentSpeechEventSchema),
     (c) => c.json(success(publishAgentSpeech(c.req.valid('param').id, c.req.valid('json'))), 202)
+  )
+  .post(
+    '/:id/student-speech',
+    requireAgentSecret,
+    validate('param', idParamsSchema),
+    validate('json', studentSpeechEventSchema),
+    (c) => c.json(success(publishStudentSpeech(c.req.valid('param').id, c.req.valid('json'))), 202)
   )
   .post(
     '/:id/inference-config',

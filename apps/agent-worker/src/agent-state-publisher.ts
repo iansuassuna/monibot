@@ -1,5 +1,10 @@
 import { createLogger } from '@monibot/logger'
-import type { AgentSpeechEvent, AgentState, AgentStateEvent } from '@monibot/types'
+import type {
+  AgentSpeechEvent,
+  AgentState,
+  AgentStateEvent,
+  StudentSpeechEvent,
+} from '@monibot/types'
 import type { SpokenText } from './live-speech'
 
 const logger = createLogger('AgentStatePublisher')
@@ -8,14 +13,15 @@ const logger = createLogger('AgentStatePublisher')
 export interface AgentEventTransport {
   sendState: (event: AgentStateEvent) => Promise<unknown>
   sendSpeech: (event: AgentSpeechEvent) => Promise<unknown>
+  sendStudentSpeech: (event: StudentSpeechEvent) => Promise<unknown>
 }
 
-/** Publishes MoniBot's states and words in order, never blocking the caller. */
+/** Publishes MoniBot's states, his words and the student's in order, never blocking the caller. */
 export class AgentStatePublisher {
   private current: AgentState = 'idle'
   private queue: Promise<void> = Promise.resolve()
-  /** Words in the queue that newer ones of the same speech may still replace. */
-  private waiting: { event: AgentSpeechEvent } | undefined
+  /** The last words in the queue, which newer ones of the same speech may still replace. */
+  private waiting: { speech: string; send: () => Promise<unknown> } | undefined
 
   constructor(private readonly transport: AgentEventTransport) {}
 
@@ -31,18 +37,27 @@ export class AgentStatePublisher {
     this.enqueue(event.state, () => this.transport.sendState(payload))
   }
 
-  /** On a slow network the words wait together instead of piling up. */
   publishSpeech(spoken: SpokenText): void {
     const event: AgentSpeechEvent = { ...spoken, at: Date.now() }
-    if (this.waiting?.event.speechId === event.speechId) {
-      this.waiting.event = event
+    this.enqueueWords(event.speechId, () => this.transport.sendSpeech(event))
+  }
+
+  publishStudentSpeech(words: Omit<StudentSpeechEvent, 'at'>): void {
+    const event: StudentSpeechEvent = { ...words, at: Date.now() }
+    this.enqueueWords('student', () => this.transport.sendStudentSpeech(event))
+  }
+
+  /** On a slow network the words wait together instead of piling up. */
+  private enqueueWords(speech: string, send: () => Promise<unknown>): void {
+    if (this.waiting?.speech === speech) {
+      this.waiting.send = send
       return
     }
-    const slot = { event }
+    const slot = { speech, send }
     this.waiting = slot
     this.enqueue('speech', () => {
       if (this.waiting === slot) this.waiting = undefined
-      return this.transport.sendSpeech(slot.event)
+      return slot.send()
     })
   }
 
