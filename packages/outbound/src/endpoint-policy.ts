@@ -109,7 +109,8 @@ function unmapped(address: string): string {
   return bits.flatMap((part) => [part >> 8, part & 0xff]).join('.')
 }
 
-function isPublic(address: string): boolean {
+/** Whether an address is one machine on the internet, and not inside some network. */
+export function isPublic(address: string): boolean {
   if (isIP(address) === 4) return !SPECIAL_IPV4.check(address, 'ipv4')
   return GLOBAL_IPV6.check(address, 'ipv6') && !SPECIAL_IPV6.check(address, 'ipv6')
 }

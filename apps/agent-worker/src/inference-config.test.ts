@@ -32,18 +32,13 @@ describe('describeInference', () => {
 
 describe('unsupportedPipelineFields', () => {
   const pipelineOf = (llmModel: string, hosted?: HostedLlm) => ({
-    versionId: crypto.randomUUID(),
-    name: 'Pipeline',
-    version: 1,
-    config: {
-      ...workerPipelineConfig(llmModel, { speech: SPEECH, hosted }),
-      embeddingModel: 'nomic',
-    },
+    ...workerPipelineConfig(llmModel, { speech: SPEECH, hosted }),
+    embeddingModel: 'nomic',
   })
 
   test('a session from before the pipelines runs with whatever the worker has', () => {
     const worker = workerPipelineConfig('antigo', { speech: SPEECH, hosted: HOSTED })
-    expect(unsupportedPipelineFields(null, worker)).toEqual([])
+    expect(unsupportedPipelineFields(undefined, worker)).toEqual([])
   })
 
   test('the pipeline this worker runs is accepted', () => {

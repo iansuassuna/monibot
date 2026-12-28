@@ -2,19 +2,20 @@ import { isDeepStrictEqual } from 'node:util'
 import { getDb, interactionLogs, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
 import {
   type CreateTutoringSession,
-  type InferenceConfig,
   type ListTutoringSessionsQuery,
-  type PipelineConfig,
+  pipelineDifferences,
   pipelineMismatches,
+  type RecordedInference,
+  type ReportedInference,
   type SessionPipeline,
   type SessionTurnCount,
   type StudentSession,
   type TutoringSession,
-  type WorkerInferenceConfig,
 } from '@monibot/types'
 import { and, count, desc, eq, isNull, ne } from 'drizzle-orm'
-import { defaultLlmModel, env } from '../env'
+import { defaultLlmModel } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
+import { EMBEDDINGS, providerOfRevision } from './connections.service'
 
 export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => ({
   id: row.id,
@@ -55,6 +56,9 @@ export async function findSessionByRequest(
   return row && toTutoringSession(row)
 }
 
+const llmModelOf = (config: SessionPipeline['config']) =>
+  config.schemaVersion === 2 ? config.llm.model : config.llmModel
+
 /** Stores a new session for an encrypted call room that already exists. */
 export async function insertSession(
   { requestId, pipelineVersionId, llmModel, ...input }: CreateTutoringSession,
@@ -67,7 +71,7 @@ export async function insertSession(
       ...input,
       matrixRoomId,
       callRoomEncrypted: true,
-      llmModel: pipeline?.config.llmModel ?? llmModel ?? defaultLlmModel,
+      llmModel: (pipeline && llmModelOf(pipeline.config)) ?? llmModel ?? defaultLlmModel,
       pipelineVersionId,
       pipeline,
       creationRequestId: requestId,
@@ -129,16 +133,47 @@ export async function getSessionRow(id: string): Promise<TutoringSessionRow> {
  */
 export async function getSessionForAgent(id: string): Promise<TutoringSession> {
   const session = toTutoringSession(await getSessionRow(id))
-  assertPipelineMatches(session.pipeline, { embeddingModel: env.OLLAMA_EMBED_MODEL })
+  const config = session.pipeline?.config
+  if (config?.schemaVersion === 2) {
+    assertNoneDiffer(pipelineDifferences(config.retrieval.embeddings, EMBEDDINGS))
+  } else if (config) {
+    assertNoneDiffer(pipelineMismatches(config, { embeddingModel: EMBEDDINGS.model }))
+  }
   return session
 }
 
-function assertPipelineMatches(pipeline: SessionPipeline | null, actual: Partial<PipelineConfig>) {
-  const mismatches = pipeline ? pipelineMismatches(pipeline.config, actual) : []
+function assertNoneDiffer(mismatches: string[]) {
   if (mismatches.length === 0) return
   throw new HttpError(409, 'PIPELINE_UNAVAILABLE', 'The pipeline of this session is not running', {
     mismatches,
   })
+}
+
+/** Adds the API's part to what the worker reported, and refuses what the session did not ask for. */
+async function effectiveInference(
+  pipeline: SessionPipeline | null,
+  worker: ReportedInference
+): Promise<RecordedInference> {
+  const requested = pipeline?.config
+  if (!('config' in worker)) {
+    if (requested?.schemaVersion === 2) assertNoneDiffer(['schemaVersion'])
+    const effective = { ...worker, embeddingModel: EMBEDDINGS.model }
+    if (requested && requested.schemaVersion !== 2) {
+      assertNoneDiffer(pipelineMismatches(requested, effective))
+    }
+    return effective
+  }
+  const { config } = worker
+  const effective = {
+    ...config,
+    retrieval: { ...config.retrieval, embeddings: EMBEDDINGS },
+  }
+  assertNoneDiffer(pipelineDifferences(requested ?? {}, effective))
+  return {
+    ...worker,
+    config: effective,
+    llmProvider: await providerOfRevision(config.llm.connectionRevisionId),
+  }
 }
 
 /**
@@ -147,10 +182,9 @@ function assertPipelineMatches(pipeline: SessionPipeline | null, actual: Partial
  */
 export async function recordInferenceConfig(
   id: string,
-  worker: WorkerInferenceConfig
-): Promise<InferenceConfig> {
-  const inferenceConfig = { ...worker, embeddingModel: env.OLLAMA_EMBED_MODEL }
-  assertPipelineMatches((await getSessionRow(id)).pipeline, inferenceConfig)
+  worker: ReportedInference
+): Promise<RecordedInference> {
+  const inferenceConfig = await effectiveInference((await getSessionRow(id)).pipeline, worker)
   const [recorded] = await getDb()
     .update(tutoringSessions)
     .set({ inferenceConfig })

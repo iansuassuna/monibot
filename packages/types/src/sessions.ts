@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { isoDateTimeSchema, uuidSchema } from './common'
 import { AGENT_PRESENCE_STATES, CALL_CLIENTS, TUTORING_SESSION_STATUSES } from './constants'
-import { sessionPipelineSchema } from './pipelines'
+import { sessionPipelineSchema } from './session-pipeline'
 
 export const tutoringSessionStatusSchema = z.enum(TUTORING_SESSION_STATUSES)
 

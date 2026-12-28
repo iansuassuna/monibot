@@ -1,0 +1,147 @@
+import { createPinnedFetch, type TrustedEndpoints } from '@monibot/outbound'
+import {
+  environmentConnections,
+  type HostedLlm,
+  type PipelineConfigV2,
+  pipelineDifferences,
+  type SessionConnections,
+  type WorkerPipelineConfigV2,
+  workerConnectionsOf,
+} from '@monibot/types'
+import type { WorkerEnv } from './env'
+import { hidingErrorDetails } from './provider-fetch'
+import type { ModelSettings } from './resolved-inference'
+
+/** This worker cannot run the pipeline as it was published. Names settings, never their values. */
+export class PipelineRefusedError extends Error {
+  constructor(readonly settings: string[]) {
+    super(`This worker does not run the pipeline: ${settings.join(', ')}`)
+    this.name = 'PipelineRefusedError'
+  }
+}
+
+export interface PipelineSources {
+  env: Pick<WorkerEnv, 'SPEACHES_BASE_URL' | 'OLLAMA_BASE_URL'>
+  hosted: HostedLlm | undefined
+  trusted: TrustedEndpoints
+  /** Asks the API for this session's connections. Not called when the environment has them all. */
+  fetchConnections: () => Promise<SessionConnections>
+}
+
+/** The settings hold keys: only `config` may be compared, logged or recorded. */
+export interface ResolvedPipeline {
+  config: WorkerPipelineConfigV2
+  settings: ModelSettings
+}
+
+interface Service {
+  revisionId: string
+  adapterId: string
+  endpoint: string
+  apiKey: string
+  isHosted: boolean
+  /** Unset for the environment's own, which whoever deploys answers for. */
+  fetch?: ModelSettings['stt']['fetch']
+}
+
+/** Clients demand a key even where the service has none. */
+const NO_KEY = 'local'
+
+/** `/v1` is part of the protocol at the root of these servers; in the others it is in the address. */
+const baseUrlOf = ({ adapterId, endpoint }: Service) =>
+  adapterId === 'openai-compatible' ? endpoint : `${endpoint}/v1`
+
+/**
+ * Turns a published pipeline into the settings of its clients. The configuration to record is read
+ * back from those settings and must equal the one requested: a setting this code does not honor
+ * refuses the session instead of being ignored. No other service ever takes the place of one.
+ */
+export async function resolvePipeline(
+  requested: PipelineConfigV2,
+  { env, hosted, trusted, fetchConnections }: PipelineSources
+): Promise<ResolvedPipeline> {
+  const own = environmentConnections({
+    ollamaUrl: env.OLLAMA_BASE_URL,
+    speachesUrl: env.SPEACHES_BASE_URL,
+    hosted,
+  }).map(({ id, revisionId, adapterId, endpoint, location }): Service => {
+    const isHosted = location === 'external'
+    const apiKey = id === 'env-hosted-llm' ? (hosted?.apiKey ?? NO_KEY) : NO_KEY
+    return { revisionId, adapterId, endpoint, apiKey, isHosted }
+  })
+  const isOwn = (id: string) => own.some(({ revisionId }) => revisionId === id)
+  const managed = workerConnectionsOf(requested).every(isOwn)
+    ? []
+    : (await fetchConnections()).connections.map(
+        ({ revisionId, adapterId, endpoint, credential }): Service => ({
+          revisionId,
+          adapterId,
+          endpoint: endpoint.replace(/\/+$/, ''),
+          apiKey: credential ?? NO_KEY,
+          isHosted: true,
+          fetch: hidingErrorDetails(createPinnedFetch({ trusted })),
+        })
+      )
+
+  const services = [...own, ...managed]
+  const serviceOf = (stage: 'stt' | 'llm' | 'tts', adapters: string[]) => {
+    const { connectionRevisionId } = requested[stage]
+    const service = services.find(({ revisionId }) => revisionId === connectionRevisionId)
+    if (!service) throw new PipelineRefusedError([`${stage}.connectionRevisionId`])
+    if (!adapters.includes(service.adapterId)) {
+      throw new PipelineRefusedError([`${stage}.adapterId`])
+    }
+    return service
+  }
+  const stt = serviceOf('stt', ['speaches'])
+  const llm = serviceOf('llm', ['ollama', 'openai-compatible'])
+  const tts = serviceOf('tts', ['speaches'])
+  const clientOf = (service: Service) => ({
+    baseURL: baseUrlOf(service),
+    apiKey: service.apiKey,
+    ...(service.fetch ? { fetch: service.fetch } : {}),
+  })
+
+  const settings: ModelSettings = {
+    stt: { ...clientOf(stt), model: requested.stt.model, language: requested.stt.language },
+    llm: {
+      ...clientOf(llm),
+      model: requested.llm.model,
+      temperature: requested.llm.temperature,
+      reasoningEffort: requested.llm.reasoningEffort,
+      isHosted: llm.isHosted,
+      sendsExactly: true,
+    },
+    tts: { ...clientOf(tts), model: requested.tts.model, voice: requested.tts.voice },
+    retrieval: { topK: requested.retrieval.topK, minScore: requested.retrieval.minScore },
+  }
+
+  const on = ({ adapterId, revisionId }: Service) => ({
+    adapterId,
+    connectionRevisionId: revisionId,
+  })
+  const config: WorkerPipelineConfigV2 = {
+    schemaVersion: 2,
+    vad: { adapterId: 'silero' },
+    stt: {
+      ...on(stt),
+      model: settings.stt.model,
+      language: settings.stt.language,
+      mode: 'batch',
+    },
+    retrieval: settings.retrieval,
+    llm: {
+      ...on(llm),
+      model: settings.llm.model,
+      temperature: settings.llm.temperature,
+      reasoningEffort: settings.llm.reasoningEffort,
+    },
+    tts: { ...on(tts), model: settings.tts.model, voice: settings.tts.voice },
+  }
+  // The API embeds the question, and answers for that part.
+  const differences = pipelineDifferences(requested, config).filter(
+    (path) => !path.startsWith('retrieval.embeddings.')
+  )
+  if (differences.length > 0) throw new PipelineRefusedError(differences)
+  return { config, settings }
+}

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { RETRIEVAL_MAX_TOP_K } from './constants'
+import { inferenceConfigSchema, workerInferenceConfigSchema } from './inference'
 import { LLM_REASONING_EFFORTS } from './llm'
 import {
   type AdapterDescriptor,
@@ -39,7 +40,8 @@ export const pipelineConfigV2Schema = z.strictObject({
   }),
   llm: z.strictObject({
     ...connectedStage,
-    temperature: z.number().min(0).max(2),
+    /** `null`: not sent. Some models that reason refuse any value but their own. */
+    temperature: z.number().min(0).max(2).nullable(),
     /** `null`: the parameter is not sent, and the service decides. */
     reasoningEffort: z.enum(LLM_REASONING_EFFORTS).nullable(),
   }),
@@ -69,17 +71,42 @@ export const storedPipelineConfigSchema = z.union([
 ])
 export type StoredPipelineConfig = z.infer<typeof storedPipelineConfigSchema>
 
-/** What a session did run with, in every part that can change an answer or a latency. */
-export const effectiveInferenceV2Schema = z.strictObject({
+/** The part the worker decides: the API embeds the question, so the API adds that part itself. */
+export const workerPipelineConfigV2Schema = pipelineConfigV2Schema.extend({
+  retrieval: pipelineConfigV2Schema.shape.retrieval.omit({ embeddings: true }),
+})
+export type WorkerPipelineConfigV2 = z.infer<typeof workerPipelineConfigV2Schema>
+
+/** What a worker is about to run a session with, reported before it joins the call. */
+export const workerInferenceV2Schema = z.strictObject({
   /** Commit the worker runs, with `-dirty` when files differ from it; `null` when unknown. */
   codeVersion: z.string().min(1).nullable(),
   agentsVersion: z.string().min(1),
   promptVersion: z.string().min(1),
   preemptiveGeneration: z.boolean(),
   /** What the clients were built with, never a copy of what was requested. */
+  config: workerPipelineConfigV2Schema,
+})
+export type WorkerInferenceV2 = z.infer<typeof workerInferenceV2Schema>
+
+/** What a session did run with, in every part that can change an answer or a latency. */
+export const effectiveInferenceV2Schema = workerInferenceV2Schema.extend({
   config: pipelineConfigV2Schema,
+  /** As in v1: `ollama`, or the host. The revision alone would not say it to who reads the data. */
+  llmProvider: z.string().min(1),
 })
 export type EffectiveInferenceV2 = z.infer<typeof effectiveInferenceV2Schema>
+
+/** Worker → API: v1's flat object in sessions whose pipeline is v1, or that have none. */
+export const reportedInferenceSchema = z.union([
+  workerInferenceV2Schema,
+  workerInferenceConfigSchema,
+])
+export type ReportedInference = z.infer<typeof reportedInferenceSchema>
+
+/** The report with the API's part, as the session keeps it. */
+export const recordedInferenceSchema = z.union([effectiveInferenceV2Schema, inferenceConfigSchema])
+export type RecordedInference = z.infer<typeof recordedInferenceSchema>
 
 /** JSON with the keys of every object sorted. The order of a list is part of its value. */
 export function canonicalJson(value: unknown): string {

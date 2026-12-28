@@ -46,6 +46,7 @@ export function createPinnedFetch({
       body: request.body ? await request.arrayBuffer() : undefined,
       signal: request.signal,
       redirect: 'manual',
+      ...(init?.keepalive === false ? { keepalive: false } : {}),
       // A name, and never an address, is what a certificate is checked against.
       ...(url.protocol === 'https:' && !isIP(url.hostname.replace(/^\[|\]$/g, ''))
         ? { tls: { serverName: url.hostname } }

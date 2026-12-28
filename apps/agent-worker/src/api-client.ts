@@ -1,3 +1,4 @@
+import type { PinnedFetch } from '@monibot/outbound'
 import {
   type AgentCallCredentials,
   type AgentEventDelivery,
@@ -11,20 +12,23 @@ import {
   type DiscardedTurnCreate,
   discardedTurnSchema,
   type InteractionLogCreate,
-  inferenceConfigSchema,
   interactionLogSchema,
+  type ReportedInference,
   type RetrieveRequest,
   type RetrieveResponse,
+  recordedInferenceSchema,
   retrieveResponseSchema,
+  type SessionConnections,
   type StudentArrival,
   type StudentArrivalResult,
+  sessionConnectionsSchema,
   studentArrivalResultSchema,
   type TutoringSession,
   tutoringSessionSchema,
-  type WorkerInferenceConfig,
 } from '@monibot/types'
 import { z } from 'zod'
 import { env } from './env'
+import { privateLink } from './private-link'
 import { TelemetryRejectedError } from './telemetry-reporter'
 
 class ApiRequestError extends Error {
@@ -43,9 +47,10 @@ const successEnvelopeSchema = z.object({ success: z.literal(true), data: z.unkno
 async function request<Schema extends z.ZodType>(
   path: string,
   init: { method: 'GET' | 'POST'; body?: unknown },
-  schema: Schema
+  schema: Schema,
+  send: PinnedFetch = (input, options) => fetch(input, options)
 ): Promise<z.output<Schema>> {
-  const response = await fetch(new URL(path, env.API_INTERNAL_URL), {
+  const response = await send(new URL(path, env.API_INTERNAL_URL), {
     method: init.method,
     headers: { 'content-type': 'application/json', 'x-agent-secret': env.AGENT_SECRET },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -64,6 +69,22 @@ async function request<Schema extends z.ZodType>(
 
 export function fetchSession(sessionId: string): Promise<TutoringSession> {
   return request(`/api/sessions/${sessionId}`, { method: 'GET' }, tutoringSessionSchema)
+}
+
+/**
+ * The services of this session's pipeline, credentials included. They stay in memory for the call:
+ * never log or store the answer.
+ */
+export async function fetchSessionConnections(
+  sessionId: string,
+  grant: string
+): Promise<SessionConnections> {
+  return request(
+    `/api/sessions/${sessionId}/connections`,
+    { method: 'POST', body: { grant } },
+    sessionConnectionsSchema,
+    await privateLink(env.API_INTERNAL_URL)
+  )
 }
 
 /** MoniBot's Matrix login for the call, on a device of its own each time (agent-only). */
@@ -145,8 +166,8 @@ export const sendStudentArrival = (
   upload(`/api/sessions/${sessionId}/student-arrival`, arrival, studentArrivalResultSchema)
 
 /** Records what the session is answered with; rejected if it was recorded with something else. */
-export const sendInferenceConfig = (sessionId: string, config: WorkerInferenceConfig) =>
-  upload(`/api/sessions/${sessionId}/inference-config`, config, inferenceConfigSchema)
+export const sendInferenceConfig = (sessionId: string, config: ReportedInference) =>
+  upload(`/api/sessions/${sessionId}/inference-config`, config, recordedInferenceSchema)
 
 export const sendInteractionLog = (log: InteractionLogCreate) =>
   upload('/api/telemetry/logs', log, interactionLogSchema)

@@ -2,7 +2,7 @@ import {
   ANSWER_ENDINGS,
   CALL_CLIENTS,
   DEFAULT_LLM_MODEL,
-  type InferenceConfig,
+  type RecordedInference,
   type RetrievedChunkRef,
   type SessionPipeline,
   TURN_DISCARD_REASONS,
@@ -76,7 +76,7 @@ export const tutoringSessions = pgTable(
      * What the agent answered with, reported when it joins and fixed from then on. Null while no
      * agent has joined, and in sessions from before it was recorded.
      */
-    inferenceConfig: jsonb('inference_config').$type<InferenceConfig>(),
+    inferenceConfig: jsonb('inference_config').$type<RecordedInference>(),
     status: tutoringSessionStatusEnum('status').notNull().default('scheduled'),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),

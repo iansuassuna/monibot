@@ -5,8 +5,8 @@ import {
   createTutoringSessionSchema,
   idParamsSchema,
   listTutoringSessionsQuerySchema,
+  reportedInferenceSchema,
   sessionConnectionsRequestSchema,
-  workerInferenceConfigSchema,
 } from '@monibot/types'
 import { Hono } from 'hono'
 import { success } from '../lib/envelope'
@@ -79,7 +79,7 @@ export const sessionsRoutes = new Hono()
     '/:id/inference-config',
     requireAgentSecret,
     validate('param', idParamsSchema),
-    validate('json', workerInferenceConfigSchema),
+    validate('json', reportedInferenceSchema),
     async (c) =>
       c.json(
         success(await recordInferenceConfig(c.req.valid('param').id, c.req.valid('json'))),
