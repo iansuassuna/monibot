@@ -14,8 +14,8 @@ interface StageSummary {
 
 /** What people read of a configuration, the same for both of its versions. */
 export interface PipelineSummary {
-  llm: StageSummary
-  embeddings: StageSummary
+  llm: StageSummary & { temperature: number | null; reasoningEffort: string | null }
+  embeddings: StageSummary & { topK: number; minScore: number }
   stt: StageSummary & { language: string }
   tts: StageSummary & { voice: string }
   vad: string
@@ -27,6 +27,14 @@ const normalize = (text: string) =>
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
+
+export const EFFORT_LABELS: Record<string, string> = {
+  none: 'nenhum',
+  minimal: 'mínimo',
+  low: 'baixo',
+  medium: 'médio',
+  high: 'alto',
+}
 
 const SERVICE_LABELS: Record<string, string> = {
   [LOCAL_LLM_PROVIDER]: 'Ollama',
@@ -49,8 +57,16 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
     }
     const { llm, retrieval, stt, tts, vad } = config
     return {
-      llm: stage(llm),
-      embeddings: stage(retrieval.embeddings),
+      llm: {
+        ...stage(llm),
+        temperature: llm.temperature,
+        reasoningEffort: llm.reasoningEffort,
+      },
+      embeddings: {
+        ...stage(retrieval.embeddings),
+        topK: retrieval.topK,
+        minScore: retrieval.minScore,
+      },
       stt: { ...stage(stt), language: stt.language },
       tts: { ...stage(tts), voice: ttsLabel(tts.model, tts.voice) },
       vad: serviceLabel(vad.adapterId),
@@ -62,8 +78,16 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
       model: config.llmModel,
       service: serviceLabel(config.llmProvider),
       isExternal: config.llmProvider !== LOCAL_LLM_PROVIDER,
+      temperature: config.temperature,
+      reasoningEffort: config.reasoningEffort,
     },
-    embeddings: { model: config.embeddingModel, service: 'Ollama', isExternal: false },
+    embeddings: {
+      model: config.embeddingModel,
+      service: 'Ollama',
+      isExternal: false,
+      topK: config.retrievalTopK,
+      minScore: config.retrievalMinScore,
+    },
     stt: { ...speech, model: config.sttModel, language: config.sttLanguage },
     tts: { ...speech, model: config.ttsModel, voice: ttsLabel(config.ttsModel) },
     vad: serviceLabel(config.vadModel),

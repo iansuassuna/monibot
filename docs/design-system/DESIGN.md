@@ -395,16 +395,18 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 - **Rascunho.** Esc, × e clique fora fecham e guardam o que foi preenchido; "Cancelar" descarta. Durante a criação, o diálogo não fecha e o botão mantém a largura com "Criando…".
 - **Erros** aparecem junto do campo, e o foco vai para o primeiro. Uma falha de rede não apaga nada.
 
-### Página Pipelines · proposta de 27/12/2026
+### Página Pipelines · 28/12/2026
 
-**Protótipo, sem gravação.** Só existe em `next dev`; no build de produção a rota responde 404. O editor de verdade depende da etapa 8 (`docs/REFATORACAO.md`, seção 5.3).
-
-- **Lista à esquerda, com dois grupos:** "Desta instalação", só para leitura, e "De demonstração".
+- **Lista à esquerda, com três grupos:** "Criadas no MoniBot", "Desta instalação", só para leitura, e "Arquivadas". "Rascunho", "Alterações não publicadas" e "Com problemas" vêm antes do modelo, para nunca serem cortados.
 - **O caminho de uma fala, à direita:** detecção de fala, transcrição, busca no material, modelo LLM e síntese, na ordem em que acontecem. A linha é tracejada na busca, porque ela só acontece em sessões com RAG.
 - **Mesmo estilo de "Nova sessão":** lista, busca e painel iguais, sem linhas entre os valores. O traço vertical fica, porque liga as etapas em vez de separá-las. Aqui o identificador do modelo aparece inteiro. Ao editar, o painel fica branco.
-- **Edição no próprio lugar:** os campos ocupam a posição dos valores, sem diálogo. Cada campo alterado mostra o valor anterior.
-- **Salvar cria a próxima versão.** As anteriores ficam para consulta, porque sessões já criadas apontam para elas.
-- **Excluir** pede confirmação e oferece "Desfazer". Sair com alterações também pede confirmação.
+- **Edição no próprio lugar:** os campos ocupam a posição dos valores, sem diálogo. A linha abaixo de cada campo mostra o problema dele ou, se mudou, o valor anterior.
+- **Problemas:** em `destructive`, impedem publicar, mas não salvar o rascunho; em `warning-ink`, só avisam. Cada um diz o que fazer.
+- **Modelo é um campo de texto com sugestões,** porque nem todo serviço lista todos os seus modelos. O modelo de embeddings só aparece, porque trocá-lo exige indexar o material de novo.
+- **Temperatura vazia** quer dizer que ela não é enviada, e a tela diz isso.
+- **Versões:** publicar cria a próxima, e as anteriores ficam para consulta. "Usar no rascunho" copia uma delas, sem publicar.
+- **Arquivar** pede confirmação e pode ser desfeito. Nada é excluído. Sair com alterações também pede confirmação.
+- **Duas pessoas no mesmo rascunho:** quem salva depois recebe um aviso e não perde o que digitou.
 
 ### Página Conexões · 28/12/2026
 
