@@ -1,5 +1,6 @@
 import type { AgentState } from '@monibot/types'
 import { AudioLines, Brain, Ear, type LucideIcon, Mic, PauseCircle, Search } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Spinner } from '@/components/ui/spinner'
 import { AGENT_STATE_LABELS } from '@/lib/labels'
@@ -89,7 +90,11 @@ export interface AgentStatePillProps {
   className?: string
 }
 
-function CalmWaveform({ size }: { size: 'sm' | 'md' }) {
+/**
+ * Tells the states apart by how the bars move: together while listening, one after the other while
+ * searching, in height while speaking. The cue comes from the state, never from a measured volume.
+ */
+function CalmWaveform({ state, size }: { state: AgentState; size: 'sm' | 'md' }) {
   return (
     <svg
       width={size === 'sm' ? 14 : 16}
@@ -97,44 +102,13 @@ function CalmWaveform({ size }: { size: 'sm' | 'md' }) {
       viewBox="0 0 16 14"
       fill="none"
       aria-hidden="true"
-      className="shrink-0 max-sm:hidden"
+      data-cue={state}
+      className="agent-waveform shrink-0 max-sm:hidden"
     >
-      <rect
-        x="1"
-        y="4"
-        width="2"
-        height="6"
-        rx="1"
-        fill="currentColor"
-        className="origin-center animate-pulse motion-reduce:animate-none"
-      />
-      <rect
-        x="5"
-        y="2"
-        width="2"
-        height="10"
-        rx="1"
-        fill="currentColor"
-        className="origin-center animate-pulse [animation-delay:180ms] motion-reduce:animate-none"
-      />
-      <rect
-        x="9"
-        y="3"
-        width="2"
-        height="8"
-        rx="1"
-        fill="currentColor"
-        className="origin-center animate-pulse [animation-delay:360ms] motion-reduce:animate-none"
-      />
-      <rect
-        x="13"
-        y="5"
-        width="2"
-        height="4"
-        rx="1"
-        fill="currentColor"
-        className="origin-center animate-pulse [animation-delay:120ms] motion-reduce:animate-none"
-      />
+      <rect x="1" y="4" width="2" height="6" rx="1" fill="currentColor" className="agent-bar" />
+      <rect x="5" y="2" width="2" height="10" rx="1" fill="currentColor" className="agent-bar" />
+      <rect x="9" y="3" width="2" height="8" rx="1" fill="currentColor" className="agent-bar" />
+      <rect x="13" y="5" width="2" height="4" rx="1" fill="currentColor" className="agent-bar" />
     </svg>
   )
 }
@@ -153,6 +127,41 @@ export function AgentStatePill({
 }: AgentStatePillProps) {
   const visual = getAgentStateVisual(state, joining)
   const Icon = visual.icon
+  const surface = useRef<HTMLSpanElement>(null)
+  const content = useRef<HTMLSpanElement>(null)
+  const settled = useRef<{ label: string; width: number } | null>(null)
+
+  // The label changes at once; the surface behind it travels from the width it had on screen.
+  useLayoutEffect(() => {
+    const back = surface.current
+    const front = content.current
+    const pill = back?.parentElement
+    if (!back || !front || !pill) return
+    const width = pill.getBoundingClientRect().width
+    const previous = settled.current
+    settled.current = { label: visual.label, width }
+    if (!previous || previous.label === visual.label) return
+
+    // Still travelling, the surface is short of its pill by as much as it was before the change.
+    const shortBy = width - back.getBoundingClientRect().width
+    for (const element of [back, front])
+      for (const animation of element.getAnimations()) animation.cancel()
+    if (!window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+
+    const inset = (width - (previous.width - shortBy)) / 2
+    const timing = { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' }
+    if (Math.abs(inset) >= 0.5) {
+      // At rest it reaches over the pill's own transparent border.
+      const from = `${inset - 1}px`
+      back.animate({ left: [from, '-1px'], right: [from, '-1px'] }, timing)
+    }
+    // Inset as far as the surface, the label keeps the pill's padding while it is uncovered.
+    const covered = Math.max(0, inset)
+    front.animate(
+      { opacity: [0.4, 1], clipPath: [`inset(0 ${covered}px)`, 'inset(0 0px)'] },
+      timing
+    )
+  }, [visual.label])
 
   return (
     <Badge
@@ -162,33 +171,44 @@ export function AgentStatePill({
       aria-atomic="true"
       data-agent-state={joining ? 'joining' : state}
       className={cn(
-        'rounded-full font-medium transition-colors',
+        'relative isolate rounded-full font-medium',
         size === 'sm' ? 'gap-1.5 px-2.5 py-1 text-xs' : 'gap-2 px-3.5 py-1.5 text-[12.5px]',
         visual.pillClassName,
+        'border-transparent bg-transparent',
         className
       )}
     >
-      {!joining && (
-        <Icon
-          className={cn('shrink-0', size === 'sm' ? 'size-3' : 'size-3.5')}
-          aria-hidden="true"
-        />
-      )}
-      <span className="max-sm:sr-only">{formatAgentStateText(state, showPrefix, joining)}</span>
-      <span aria-hidden="true" className="truncate sm:hidden">
-        {visual.label}
+      <span
+        ref={surface}
+        aria-hidden="true"
+        className={cn(
+          'agent-surface absolute -inset-px -z-10 rounded-full border',
+          visual.pillClassName
+        )}
+      />
+      <span ref={content} className="inline-flex min-w-0 items-center gap-[inherit]">
+        {!joining && (
+          <Icon
+            className={cn('shrink-0', size === 'sm' ? 'size-3' : 'size-3.5')}
+            aria-hidden="true"
+          />
+        )}
+        <span className="max-sm:sr-only">{formatAgentStateText(state, showPrefix, joining)}</span>
+        <span aria-hidden="true" className="truncate sm:hidden">
+          {visual.label}
+        </span>
+        {visual.activity === 'waveform' && <CalmWaveform state={state} size={size} />}
+        {visual.activity === 'spinner' && (
+          <Spinner
+            aria-hidden="true"
+            className={cn(
+              'shrink-0 motion-reduce:animate-none',
+              !joining && 'max-sm:hidden',
+              size === 'sm' ? 'size-3' : 'size-3.5'
+            )}
+          />
+        )}
       </span>
-      {visual.activity === 'waveform' && <CalmWaveform size={size} />}
-      {visual.activity === 'spinner' && (
-        <Spinner
-          aria-hidden="true"
-          className={cn(
-            'shrink-0 motion-reduce:animate-none',
-            !joining && 'max-sm:hidden',
-            size === 'sm' ? 'size-3' : 'size-3.5'
-          )}
-        />
-      )}
     </Badge>
   )
 }
