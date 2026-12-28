@@ -104,6 +104,7 @@ Every error response is:
 ## Pipelines
 
 - `pipelines.service.ts` records versions; `managed-pipelines.service.ts` has the drafts and publishing; `offered-pipelines.service.ts` is what a new session may use, and resolves it again at creation.
+- `pipeline-test.service.ts` tests a draft with fixed requests (`lib/stage-check.ts`), outside any session. It returns problem codes only, never what a service answered.
 - An issue of severity `error` (`validatePipelineConfig`) blocks publishing and new sessions; a `warning` only informs.
 
 ## External calls

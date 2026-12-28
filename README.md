@@ -220,6 +220,7 @@ A pipeline is the set of models that a session answers with: LLM, embeddings, re
 - **Snapshot.** The session keeps a copy in `tutoring_sessions.pipeline`, taken at creation. Exports carry `pipelineName`, `pipelineVersion` and `pipelineVersionId`, empty in sessions from before 2026-12-27.
 - **No substitution.** The API refuses a pipeline that cannot run now, before it creates the call room. A worker whose settings differ from the session's snapshot does not join, and logs which ones: restore them or create another session.
 - **`WHISPER_MODEL`, `STT_LANGUAGE` and `TTS_MODEL` must be the same in the API and the worker.** `docker-compose` and Railway's configuration pass them to both.
+- **Testing a pipeline** sends one short, fixed request to each service of the draft, from the API. It stores nothing and measures nothing, and does not prove that the worker reaches the same services.
 - **Making pipelines** is in *Pipelines* (`/dashboard/pipelines`): edit a draft, publish it as a version, consult or bring back an earlier one, archive. Sessions already created keep their copy.
 
 ### Configuration recorded with each session

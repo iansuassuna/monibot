@@ -1,7 +1,16 @@
 'use client'
 
-import type { ManagedPipeline, PipelineConfigV2, PipelineIssue } from '@monibot/types'
-import { Archive, ArchiveRestore, Copy, History, Pencil, Plus, Send } from 'lucide-react'
+import type { ManagedPipeline, PipelineConfigV2, PipelineIssue, PipelineTest } from '@monibot/types'
+import {
+  Archive,
+  ArchiveRestore,
+  Copy,
+  FlaskConical,
+  History,
+  Pencil,
+  Plus,
+  Send,
+} from 'lucide-react'
 import Link from 'next/link'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -38,10 +47,17 @@ import {
   usePipelineCatalog,
   usePipelines,
   usePipelineVersions,
+  useTestPipeline,
 } from '@/hooks/queries/pipelines'
 import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
-import { ISSUE_MESSAGES, issueStage, servicesOf } from '@/lib/pipeline-editor'
+import {
+  ISSUE_MESSAGES,
+  issueStage,
+  STAGE_PROBLEM_MESSAGES,
+  servicesOf,
+  TEST_STAGE_LABELS,
+} from '@/lib/pipeline-editor'
 import {
   filterPipelines,
   type PipelineEntry,
@@ -92,12 +108,37 @@ function Issues({ issues }: { issues: readonly PipelineIssue[] }) {
   )
 }
 
+function TestResult({ stages }: PipelineTest) {
+  const failed = stages.filter(({ problem }) => problem !== null)
+  if (failed.length === 0) {
+    return (
+      <p className="text-success-ink text-xs">
+        Todos os serviços responderam ao teste. Ele parte da API, não do MoniBot na chamada.
+      </p>
+    )
+  }
+  return (
+    <ul aria-label="Falhas no teste" className="flex flex-col gap-1 text-destructive text-xs">
+      {failed.map(
+        ({ stage, problem }) =>
+          problem && (
+            <li key={stage}>
+              <span className="font-medium">{TEST_STAGE_LABELS[stage]}:</span>{' '}
+              {STAGE_PROBLEM_MESSAGES[problem]}
+            </li>
+          )
+      )}
+    </ul>
+  )
+}
+
 /** The pipelines of the installation, read-only, and the ones researchers make. */
 export function PipelinesPanel() {
   const managed = useManagedPipelines()
   const catalog = usePipelineCatalog()
   const offered = usePipelines()
   const change = useChangePipeline()
+  const test = useTestPipeline()
   const isDraftOpen = useSessionDraftStore((state) => state.isManagingPipelines)
   const listRef = useRef<PipelineListboxHandle>(null)
   const [search, setSearch] = useState('')
@@ -111,6 +152,7 @@ export function PipelinesPanel() {
   /** What to do once the researcher agrees to lose the changes. */
   const [afterDiscard, setAfterDiscard] = useState<() => void>()
   const [confirmingArchive, setConfirmingArchive] = useState(false)
+  const [confirmingTest, setConfirmingTest] = useState(false)
 
   const services = catalog.data ? servicesOf(catalog.data) : {}
   const toEntry = (pipeline: ManagedPipeline): ListEntry => ({
@@ -248,6 +290,21 @@ export function PipelinesPanel() {
   usePageShortcut('n', () => startNew('', installation[0]?.config))
 
   const issues = oldVersion || !pipeline ? [] : pipeline.draftIssues
+  /** Of the draft on the screen: a result says nothing about a later one. */
+  const isTested =
+    !oldVersion &&
+    test.variables?.id === pipeline?.id &&
+    test.variables?.draftRevision === pipeline?.draftRevision
+  const summary = selected && summarize({ config: selected.config, services })
+  const externalHosts = summary
+    ? [
+        ...new Set(
+          [summary.stt, summary.llm, summary.tts]
+            .filter(({ isExternal }) => isExternal)
+            .map(({ service }) => service)
+        ),
+      ]
+    : []
   const isBlocked = issues.some(({ severity }) => severity === 'error')
 
   return (
@@ -446,6 +503,17 @@ export function PipelinesPanel() {
                           <Pencil aria-hidden="true" />
                           Editar
                         </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={change.isPending || test.isPending || isBlocked}
+                          className="min-w-24"
+                          onClick={() => setConfirmingTest(true)}
+                        >
+                          <FlaskConical aria-hidden="true" />
+                          {test.isPending ? 'Testando…' : 'Testar'}
+                        </Button>
                         {pipeline.hasUnpublishedChanges && (
                           <Button
                             type="button"
@@ -495,6 +563,12 @@ export function PipelinesPanel() {
                   </div>
                 </div>
                 <Issues issues={issues} />
+                <div role="status" className="empty:hidden">
+                  {isTested && test.data && <TestResult {...test.data} />}
+                  {isTested && test.error && (
+                    <p className="text-destructive text-xs">{describeError(test.error)}</p>
+                  )}
+                </div>
                 <PipelinePath
                   summary={summarize({ config: oldVersion?.config ?? selected.config, services })}
                 />
@@ -519,6 +593,30 @@ export function PipelinesPanel() {
             <AlertDialogCancel>Continuar editando</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => afterDiscard?.()}>
               Descartar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmingTest} onOpenChange={setConfirmingTest}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Testar “{pipeline?.name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O MoniBot faz um pedido curto e fixo a cada serviço, sem dados de alunos nem do
+              material, e não grava nada.
+              {externalHosts.length > 0 &&
+                ` Pode haver cobrança em ${new Intl.ListFormat('pt-BR').format(externalHosts)}.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() =>
+                pipeline && test.mutate({ id: pipeline.id, draftRevision: pipeline.draftRevision })
+              }
+            >
+              Testar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -86,6 +86,19 @@ async function changePipeline(change: PipelineChange) {
   }
 }
 
+/** Reaches the services, which may charge for it: only on a researcher's click. */
+export function useTestPipeline() {
+  return useMutation({
+    mutationFn: async ({ id, draftRevision }: { id: string; draftRevision: number }) =>
+      unwrap(
+        await rpc.api.pipelines.managed[':id'].test.$post({
+          param: { id },
+          json: { draftRevision },
+        })
+      ),
+  })
+}
+
 export function useChangePipeline() {
   const queryClient = useQueryClient()
   return useMutation({

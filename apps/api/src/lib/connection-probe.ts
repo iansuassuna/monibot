@@ -101,7 +101,7 @@ async function readBounded(response: Response): Promise<string> {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-function problemOfFailure(error: unknown): ConnectionProblem {
+export function problemOfFailure(error: unknown): ConnectionProblem {
   if (error instanceof EndpointRefusedError) return error.reason
   const { name, code } = error as { name?: unknown; code?: unknown }
   if (name === 'TimeoutError') return 'timeout'

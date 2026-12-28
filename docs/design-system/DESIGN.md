@@ -405,6 +405,7 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 - **Modelo é um campo de texto com sugestões,** porque nem todo serviço lista todos os seus modelos. O modelo de embeddings só aparece, porque trocá-lo exige indexar o material de novo.
 - **Temperatura vazia** quer dizer que ela não é enviada, e a tela diz isso.
 - **Versões:** publicar cria a próxima, e as anteriores ficam para consulta. "Usar no rascunho" copia uma delas, sem publicar.
+- **Testar** pede confirmação e diz quem pode cobrar. O resultado fica acima do caminho, com uma frase por etapa que falhou, e some quando o rascunho muda.
 - **Arquivar** pede confirmação e pode ser desfeito. Nada é excluído. Sair com alterações também pede confirmação.
 - **Duas pessoas no mesmo rascunho:** quem salva depois recebe um aviso e não perde o que digitou.
 
