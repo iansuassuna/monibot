@@ -12,6 +12,7 @@ export type ConnectedStage = (typeof CONNECTED_STAGES)[number]
 
 /** `batch` transcribes speech that has ended; `streaming`, speech that is still going on. */
 export const STT_MODES = ['batch', 'streaming'] as const
+export type SttMode = (typeof STT_MODES)[number]
 
 /**
  * Name of an adapter, a connection or one of its revisions. Too narrow for an address, so that one

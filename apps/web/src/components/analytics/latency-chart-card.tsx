@@ -1,4 +1,4 @@
-import { LATENCY_METRICS } from '@monibot/types'
+import type { LatencyMetric } from '@monibot/types'
 import { BarChart3 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@/components/ui/empty'
@@ -9,15 +9,19 @@ import { GroupedBarChart } from './grouped-bar-chart'
 
 interface LatencyChartCardProps {
   cells: readonly ConditionCell[]
+  metrics: readonly LatencyMetric[]
   statistic: Statistic
 }
 
-export function LatencyChartCard({ cells, statistic }: LatencyChartCardProps) {
+export function LatencyChartCard({ cells, metrics, statistic }: LatencyChartCardProps) {
   const hasTurns = cells.some(({ data }) => data?.latency)
-  const rows = LATENCY_METRICS.map((metric) => ({
+  const rows = metrics.map((metric) => ({
     stage: METRIC_LABELS[metric],
     ...Object.fromEntries(
-      cells.map(({ series, data }) => [series.key, data?.latency?.[metric][statistic.key] ?? null])
+      cells.map(({ series, data }) => [
+        series.key,
+        data?.latency?.[metric]?.[statistic.key] ?? null,
+      ])
     ),
   }))
 

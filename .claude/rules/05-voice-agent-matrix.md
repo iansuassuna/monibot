@@ -91,7 +91,8 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 
 | Field | Source |
 |---|---|
-| `sttLatencyMs` | sum of `stt_metrics.durationMs` for the utterances of the turn (STT always precedes its turn) |
+| `sttLatencyMs` | sum of `stt_metrics.durationMs` for the utterances of the turn (STT always precedes its turn). `null` in `streaming` sessions |
+| `sttFirstPartialMs` / `sttFinalizationMs` | `Question.live`, from `QuestionAssembler`; `streaming` sessions only. `sttModeOf(pipeline)` in `@monibot/types` says the mode, and the API refuses the measurements of the other |
 | `ragLatencyMs` | server-side `ragLatencyMs` from `/api/knowledge/retrieve` (embedding + pgvector); `0` when RAG disabled |
 | `llmTtftMs` / `llmTotalLatencyMs` | first **non-cancelled** `llm_metrics` (`ttftMs`, `durationMs`); cancelled requests report a negative TTFT and are ignored. Preemptive generation stays off (`PREEMPTIVE_GENERATION`): it favours the condition without RAG |
 | `ttsLatencyMs` | first `tts_metrics.ttfbMs` of the turn. The OpenAI plugin downloads a sentence whole before its first frame, so this is the full synthesis of the first sentence |
@@ -103,7 +104,7 @@ The prompts live in `@monibot/types` (`packages/types/src/prompts.ts`): `buildTu
 - Every turn gets a `turnId` when it starts (`onUserTurnCompleted`), carried by its agent events and its telemetry. The API records it once per session: a turn resent after a lost response returns the row already stored. Null only in rows from before 2026-12-23.
 - When nobody is left to listen (`watchStudentPresence`), the answer stops and `agentResponse` keeps only the part played. Leaving on purpose counts at once, any other disconnection after `RECONNECT_GRACE_MS`; a lost network is only noticed by LiveKit about 20 s later (`CONNECTION_TIMEOUT`, measured 2026-12-23), so that turn includes what was played meanwhile. The voice session stays open for the student to return. `answerEnding` tells `complete` from `interrupted` (talked over) and `student_left`; the latencies of all three count, since they end at the first audio. A turn whose student left before any audio is discarded as `student_left`, and `TurnTracker.isOpen` keeps its answer from starting.
 - `TelemetryReporter` (`src/telemetry-reporter.ts`) sends turns in order without blocking audio: transient failures stay buffered (flushed each turn and at shutdown); a 4xx rejection drops that turn with an error log so it cannot block the queue.
-- Analytics aggregate mean, p50, p95, and sample standard deviation grouped by `ragEnabled` × `avatarEnabled` in SQL (`percentile_cont`) in `analytics.service.ts`.
+- Analytics aggregate mean, p50, p95, and sample standard deviation grouped by `ragEnabled` × `avatarEnabled`, for one transcription mode at a time (`?sttMode=`), in SQL (`percentile_cont`) in `analytics.service.ts`.
 
 ## Verification
 

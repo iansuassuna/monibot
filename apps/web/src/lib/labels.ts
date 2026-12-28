@@ -56,6 +56,8 @@ export const inlineActivityOf = ({
 
 export const METRIC_LABELS: Record<LatencyMetric, string> = {
   sttLatencyMs: 'STT',
+  sttFirstPartialMs: 'STT (1ª palavra)',
+  sttFinalizationMs: 'STT (texto final)',
   ragLatencyMs: 'RAG',
   llmTtftMs: 'LLM (TTFT)',
   llmTotalLatencyMs: 'LLM (total)',

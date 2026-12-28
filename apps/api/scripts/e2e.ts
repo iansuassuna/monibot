@@ -996,6 +996,22 @@ await check('telemetry enforces ragLatencyMs = 0 when RAG is disabled (422)', as
   return status
 })
 
+await check(
+  'a turn has the measurements of its session’s transcription mode, and no other',
+  async () => {
+    const post = (body: object) =>
+      call('/api/telemetry/logs', { headers: { 'x-agent-secret': agentSecret }, body })
+    const live = { sttLatencyMs: null, sttFirstPartialMs: 600, sttFinalizationMs: 700 }
+    const otherMode = await post({ ...turn(ragSessionId, 40), ...live })
+    assert(otherMode.status === 422, `live turn in a batch session: ${otherMode.status}`)
+    const both = await post({ ...turn(ragSessionId, 40), sttFinalizationMs: 700 })
+    assert(both.status === 400, `both measurements: ${both.status}`)
+    const neither = await post({ ...turn(ragSessionId, 40), sttLatencyMs: null })
+    assert(neither.status === 400, `no measurement: ${neither.status}`)
+    return otherMode.status
+  }
+)
+
 const discardedTurn = {
   turnId: crypto.randomUUID(),
   reason: 'end_of_speech_unknown',
@@ -1169,6 +1185,25 @@ await check('analytics counts the evaluations behind the scores of each cell', a
   }
   assert(rows.length > 0, 'no evaluation to count')
   return status
+})
+
+await check('analytics never mix the two transcription modes', async () => {
+  const read = (mode: string) =>
+    call(`/api/telemetry/analytics?sttMode=${mode}`, { cookie: researcher })
+  type Cells = { conditions: { turnCount: number; latency: Record<string, unknown> | null }[] }
+  const batch = dataOf<Cells>((await read('batch')).json).conditions
+  const measured = batch.find(({ latency }) => latency)?.latency ?? {}
+  assert('sttLatencyMs' in measured, 'batch has the time of its requests')
+  assert(!('sttFinalizationMs' in measured), 'batch has no live measurement')
+  const live = dataOf<Cells>((await read('streaming')).json).conditions
+  assert(live.length === 4, `live cells ${live.length}`)
+  assert(
+    live.every(({ latency }) => !latency || !('sttLatencyMs' in latency)),
+    'live turns have no request time'
+  )
+  const unknown = await read('other')
+  assert(unknown.status === 400, `unknown mode: ${unknown.status}`)
+  return unknown.status
 })
 
 await check('student cannot read analytics (403)', async () => {

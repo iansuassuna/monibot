@@ -5,7 +5,13 @@ import {
   tutoringSessions,
   userEvaluations,
 } from '@monibot/db'
-import type { AnalyticsResponse, ConditionAnalytics, MetricSummary } from '@monibot/types'
+import {
+  type AnalyticsQuery,
+  type AnalyticsResponse,
+  type ConditionAnalytics,
+  latencyMetricsOf,
+  type MetricSummary,
+} from '@monibot/types'
 import { count, countDistinct, eq, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
@@ -33,9 +39,12 @@ const DESIGN_CELLS = [
 /**
  * Mean, p50, p95, and sample standard deviation of every latency metric and questionnaire
  * score, for each cell of the ragEnabled × avatarEnabled design. Always returns all four cells.
+ * Sessions whose students saw their words live are another cohort, asked for with `sttMode`.
  */
-export async function getAnalytics(): Promise<AnalyticsResponse> {
+export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<AnalyticsResponse> {
   const db = getDb()
+  // As `sttModeOf`: the session keeps its pipeline from its creation on.
+  const inMode = sql`coalesce(${tutoringSessions.pipeline}->'config'->'stt'->>'mode', 'batch') = ${sttMode}`
 
   const [sessionCounts, latencyRows, discardedCounts, evaluationRows] = await Promise.all([
     db
@@ -45,13 +54,17 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
         sessionCount: count(),
       })
       .from(tutoringSessions)
+      .where(inMode)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
     db
       .select({
         ragEnabled: tutoringSessions.ragEnabled,
         avatarEnabled: tutoringSessions.avatarEnabled,
         turnCount: count(),
+        firstPartialCount: count(interactionLogs.sttFirstPartialMs),
         sttLatencyMs: summarize(interactionLogs.sttLatencyMs),
+        sttFirstPartialMs: summarize(interactionLogs.sttFirstPartialMs),
+        sttFinalizationMs: summarize(interactionLogs.sttFinalizationMs),
         ragLatencyMs: summarize(interactionLogs.ragLatencyMs),
         llmTtftMs: summarize(interactionLogs.llmTtftMs),
         llmTotalLatencyMs: summarize(interactionLogs.llmTotalLatencyMs),
@@ -60,6 +73,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
       })
       .from(interactionLogs)
       .innerJoin(tutoringSessions, eq(interactionLogs.sessionId, tutoringSessions.id))
+      .where(inMode)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
     db
       .select({
@@ -69,6 +83,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
       })
       .from(discardedTurns)
       .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
+      .where(inMode)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
     db
       .select({
@@ -81,6 +96,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
       })
       .from(userEvaluations)
       .innerJoin(tutoringSessions, eq(userEvaluations.sessionId, tutoringSessions.id))
+      .where(inMode)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
   ])
 
@@ -91,6 +107,7 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
   const discardedByCell = index(discardedCounts)
   const evaluationsByCell = index(evaluationRows)
 
+  const metrics = latencyMetricsOf(sttMode)
   const conditions = DESIGN_CELLS.map(({ ragEnabled, avatarEnabled }): ConditionAnalytics => {
     const key = conditionKey(ragEnabled, avatarEnabled)
     const latency = latencyByCell.get(key)
@@ -105,15 +122,13 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
       turnCount: latency?.turnCount ?? 0,
       discardedTurnCount: discardedByCell.get(key)?.discardedTurnCount ?? 0,
       latency: latency
-        ? {
-            sttLatencyMs: latency.sttLatencyMs,
-            ragLatencyMs: latency.ragLatencyMs,
-            llmTtftMs: latency.llmTtftMs,
-            llmTotalLatencyMs: latency.llmTotalLatencyMs,
-            ttsLatencyMs: latency.ttsLatencyMs,
-            totalE2eLatencyMs: latency.totalE2eLatencyMs,
-          }
+        ? Object.fromEntries(
+            metrics
+              .filter((metric) => metric !== 'sttFirstPartialMs' || latency.firstPartialCount > 0)
+              .map((metric) => [metric, latency[metric]])
+          )
         : null,
+      firstPartialCount: latency?.firstPartialCount ?? 0,
       evaluationCount: evaluations?.evaluationCount ?? 0,
       susScore: scored(evaluations?.susScore),
       tamPerceivedUsefulness: scored(evaluations?.tamPerceivedUsefulness),
@@ -121,5 +136,5 @@ export async function getAnalytics(): Promise<AnalyticsResponse> {
     }
   })
 
-  return { conditions, generatedAt: new Date().toISOString() }
+  return { sttMode, conditions, generatedAt: new Date().toISOString() }
 }

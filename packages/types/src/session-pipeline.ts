@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { uuidSchema } from './common'
-import { CONNECTION_LOCATIONS, pipelineRefSchema } from './pipeline-adapters'
+import { CONNECTION_LOCATIONS, pipelineRefSchema, type SttMode } from './pipeline-adapters'
 import { storedPipelineConfigSchema } from './pipeline-config'
 
 /** The version a session was created with, copied into it: the catalog may change afterwards. */
@@ -11,6 +11,10 @@ export const sessionPipelineSchema = z.object({
   config: storedPipelineConfigSchema,
 })
 export type SessionPipeline = z.infer<typeof sessionPipelineSchema>
+
+/** Every session without a v2 pipeline transcribes speech that has ended. */
+export const sttModeOf = (pipeline: SessionPipeline | null): SttMode =>
+  pipeline?.config.schemaVersion === 2 ? pipeline.config.stt.mode : 'batch'
 
 export const PIPELINE_AVAILABILITIES = [
   'available',

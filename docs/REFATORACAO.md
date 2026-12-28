@@ -563,6 +563,9 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
   - **Limite do teste:** ele parte da API. O worker pode estar em outra rede e não é consultado.
 - [x] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada. Feito em 2026-12-28. O aviso some se o MoniBot sair da chamada, e o leitor de tela não o repete enquanto o aluno fala.
 - [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.
+  - [x] **6a. Medidas novas**, no banco, nos exports e no painel, separadas por modo. Feito em 2026-12-28.
+  - [ ] **6b. Palavras do aluno na conversa** enquanto ele fala.
+  - [ ] **6c. Adaptador do ElevenLabs Realtime.**
 
 **Regras que valem para todos os passos**
 
@@ -844,3 +847,4 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-28 | Aviso "Ouvindo você…" na conversa | **Muda o que o aluno vê.** Enquanto ele fala, a conversa mostra "Ouvindo você…"; depois, "Entendendo sua pergunta…", que já existia. Igual nas quatro condições. Não muda prompt, modelo, busca nem medidas, e nada é gravado. Sessões a partir da versão com o PR #118 têm o aviso; o código de cada sessão está em `codeVersion`. |
 | 2026-12-28 | Voz do Piper na velocidade certa | **Muda o que o aluno ouve**, igual nas quatro condições. Pedido pelo pesquisador, antes da coleta. O worker passa a pedir ao speaches o áudio a 24 000 Hz, a taxa em que ele é tocado; antes, a fala saía 8,8% mais rápida e mais aguda. A mesma frase passou de 2,9 s para 3,1 s. A resposta falada fica um pouco mais longa; `ttsLatencyMs` mede a síntese, não a duração. Vale para sessões da v1 e da v2 a partir desta versão (`codeVersion`). O aviso de taxa diferente saiu da página Pipelines. |
 | 2026-12-28 | LLM hospedado da instalação local | Escolhido pelo pesquisador: `meta-llama/llama-3.1-8b-instruct`, pago, o mesmo do Railway, no lugar do `nvidia/nemotron-3.5-super-vl:free`, cujo limite de uso acabou. Sem esforço de raciocínio, porque o modelo não raciocina. O Nemotron pago foi testado no mesmo dia e deixado de lado: o OpenRouter exige saldo para a maior resposta possível do modelo (131 072 tokens; no Llama, 16 384) e recusa a pergunta com o erro 402. As sessões já criadas guardam o modelo antigo: crie outras. |
+| 2026-12-28 | Medidas da transcrição ao vivo | Aprovado pelo pesquisador. As medidas do Whisper não mudam. A transcrição ao vivo tem duas próprias: `sttFirstPartialMs` (do início da fala às primeiras palavras) e `sttFinalizationMs` (do fim da fala ao texto final), e deixa `sttLatencyMs` vazio. `totalE2eLatencyMs` tem a mesma definição nos dois modos. O modo vem da pipeline da sessão, e os dois são analisados separadamente: o painel mostra um por vez. As duas opções podem ser usadas livremente, porque ainda não há alunos nem coleta. |
