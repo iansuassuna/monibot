@@ -117,7 +117,14 @@ export const checkTts = (
   ask(
     service,
     '/audio/speech',
-    JSON.stringify({ model, voice, input: 'Teste.', response_format: 'pcm', speed: 1 }),
+    JSON.stringify({
+      model,
+      voice,
+      input: 'Teste.',
+      response_format: 'pcm',
+      speed: 1,
+      sample_rate: 24_000,
+    }),
     async (response) => {
       if (/json|text/.test(response.headers.get('content-type') ?? '')) return 'bad_response'
       for await (const chunk of response.body ?? []) if (chunk.byteLength > 0) return null

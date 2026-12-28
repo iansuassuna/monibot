@@ -28,7 +28,6 @@ export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
   voice_unsupported: 'Este modelo não tem esta voz.',
   embedding_model_not_indexed: 'O material está indexado com outro modelo.',
   model_unverified: 'A conexão não listou este modelo. Confira se o nome está certo.',
-  sample_rate_mismatch: 'A voz toca um pouco mais rápido do que o modelo a gerou.',
 }
 
 const STAGE_NAMES: Record<string, string> = {

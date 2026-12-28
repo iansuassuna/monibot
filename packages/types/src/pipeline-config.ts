@@ -157,8 +157,6 @@ export const PIPELINE_ISSUE_CODES = [
   'embedding_model_not_indexed',
   /** The connection did not list this model: it may exist, or be a typing mistake. */
   'model_unverified',
-  /** The voice plays faster or slower than the model spoke it. */
-  'sample_rate_mismatch',
 ] as const
 
 /** One problem of a configuration, tied to the field to change. An `error` blocks publishing. */
@@ -298,10 +296,6 @@ export function validatePipelineConfig(
   if (tts) {
     if (!allows(bothAllow(tts.adapter.voices, tts.model?.voices), config.tts.voice)) {
       reportTts('voice', 'voice_unsupported')
-    }
-    const spokenAt = tts.model?.sampleRateHz
-    if (spokenAt && spokenAt !== tts.adapter.playbackSampleRateHz) {
-      reportTts('model', 'sample_rate_mismatch', 'warning')
     }
   }
 
