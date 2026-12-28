@@ -80,6 +80,9 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
   { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null, playbackSampleRateHz: 24_000 },
 ]
 
+/** `not_verified`: not tested since it was added, which says nothing against it. */
+export const CONNECTION_REACHABILITIES = ['not_verified', 'reachable', 'unreachable'] as const
+
 /** An address people may see: a credential in it would be shown with it. */
 const endpointSchema = z.url({ protocol: /^https?$/ }).refine(
   (value) => {
@@ -108,7 +111,7 @@ export const pipelineConnectionSchema = z.object({
   credential: z.enum(['not_needed', 'missing', 'set']),
   enabled: z.boolean(),
   /** From the API's last test. The worker may be on another network. */
-  reachability: z.enum(['not_verified', 'reachable', 'unreachable']),
+  reachability: z.enum(CONNECTION_REACHABILITIES),
   checkedAt: isoDateTimeSchema.nullable(),
 })
 export type PipelineConnection = z.infer<typeof pipelineConnectionSchema>

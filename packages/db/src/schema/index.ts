@@ -1,4 +1,5 @@
 export * from './auth'
+export * from './connections'
 export * from './evaluations'
 export * from './knowledge'
 export * from './pipelines'

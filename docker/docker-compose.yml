@@ -189,6 +189,8 @@ services:
       MATRIX_AS_TOKEN: ${MATRIX_AS_TOKEN:?set MATRIX_AS_TOKEN in .env}
       AUTH_SIGN_UP_CODE: ${AUTH_SIGN_UP_CODE:-}
       AUTH_CLIENT_IP_HEADER: ${AUTH_CLIENT_IP_HEADER:-}
+      # Here and not in the shared block: the worker must never have it.
+      CONNECTIONS_KEYS: ${CONNECTIONS_KEYS:-}
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres: { condition: service_healthy }
