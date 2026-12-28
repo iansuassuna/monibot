@@ -1,3 +1,4 @@
+import { parseTrustedEndpoints } from '@monibot/outbound'
 import { hostedLlmEnvSchema, speechEnvSchema } from '@monibot/types'
 import { z } from 'zod'
 
@@ -23,3 +24,6 @@ export const env: WorkerEnv = envSchema.parse(process.env)
 
 /** Set when sessions recorded with its model use a hosted LLM instead of Ollama's. */
 export const hostedLlm = hostedLlmEnvSchema.parse(process.env)
+
+/** Private or plain HTTP services a connection may point to; the environment's own need no entry. */
+export const trustedEndpoints = parseTrustedEndpoints(process.env.TRUSTED_ENDPOINTS)

@@ -1,3 +1,4 @@
+import { parseTrustedEndpoints } from '@monibot/outbound'
 import { hostedLlmEnvSchema, speechEnvSchema } from '@monibot/types'
 import { z } from 'zod'
 import { createVault, parseVaultKeys } from './lib/credential-vault'
@@ -62,3 +63,6 @@ export const defaultLlmModel = hostedLlm?.model ?? env.OLLAMA_LLM_MODEL
  * none can be added. Not part of `env`, and never given to the worker.
  */
 export const credentialVault = createVault(parseVaultKeys(process.env.CONNECTIONS_KEYS))
+
+/** Private or plain HTTP services a connection may point to; the environment's own need no entry. */
+export const trustedEndpoints = parseTrustedEndpoints(process.env.TRUSTED_ENDPOINTS)

@@ -264,6 +264,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
 | `LLM_REASONING_EFFORT` | — | `none` turns off the reasoning step of hosted models that have one |
 | `CONNECTIONS_KEYS` | — | API only: `version:key` pairs that seal the keys of the connections researchers add; without it none can be added. Generate with `echo "1:$(openssl rand -base64 32)"` and keep a copy outside the database. To rotate, append a higher version and keep the old one |
+| `TRUSTED_ENDPOINTS` | — | private services a connection may point to, as `scheme://host:port` separated by commas; every other connection needs HTTPS and a public address. The API and the worker must have the same |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models; the API and the worker must have the same |
 | `SPEACHES_GPU` | — | `1` runs speech recognition on an NVIDIA GPU: see *Speech on the GPU* below |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |

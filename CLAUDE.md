@@ -14,6 +14,7 @@ Modular monolith on Bun Workspaces and Turborepo:
 - `packages/db`: PostgreSQL 16 + pgvector schema, Drizzle client, vector queries, migrations.
 - `packages/auth`: Better Auth configuration shared by web and API.
 - `packages/types`: Zod contracts, constants and prompts.
+- `packages/outbound`: which addresses a connection may reach, and a `fetch` that enforces it.
 - `packages/logger`: structured logger, `createLogger('ModuleName')`.
 - `packages/tsconfig`: strict TypeScript presets.
 
