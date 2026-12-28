@@ -5,6 +5,7 @@ import { type createUserEvaluationSchema, evaluationSchemaFor, LIKERT_MIN } from
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Controller, type FieldPath, useForm } from 'react-hook-form'
 import type { z } from 'zod'
 import {
@@ -118,20 +119,33 @@ function LikertGroup({ form, field, items, numbered }: LikertGroupProps) {
   )
 }
 
+/** Moves the focus at once and travels to it, unless the student asked for less motion. */
+function focusAndReveal(target: HTMLElement, block: ScrollLogicalPosition) {
+  // Focusing scrolls too, in a jump that would cancel the smooth one.
+  target.focus({ preventScroll: true })
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block })
+}
+
+function focusOnMount(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true })
+}
+
 function focusEvaluationTarget(entry: LikertErrorEntry) {
   const target =
     document.getElementById(entry.focusTargetId) ?? document.getElementById(entry.anchorId)
-  if (!target) return
-  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  target.focus()
+  if (target) focusAndReveal(target, 'center')
 }
 
 export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const questionnaire = useQuestionnaire(sessionId)
   const createEvaluation = useCreateEvaluation()
   const [stepIndex, setStepIndex] = useState(0)
+  const [navigated, setNavigated] = useState(false)
   const [validationAttempt, setValidationAttempt] = useState(0)
   const errorSummaryRef = useRef<HTMLDivElement>(null)
+  const sendingRef = useRef(false)
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null)
 
   const form = useForm<FormInput, unknown, FormOutput>({
     // The form only renders once the questionnaire is loaded.
@@ -191,18 +205,31 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   // reaching its options and the first one would be recorded instead of the student's choice.
   useEffect(() => {
     if (validationAttempt === 0) return
-    errorSummaryRef.current?.focus()
-    errorSummaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    if (errorSummaryRef.current) focusAndReveal(errorSummaryRef.current, 'center')
   }, [validationAttempt])
 
   if (questionnaire.isPending) {
     return (
-      <Card aria-busy="true" aria-label="Carregando questionário" className="gap-5 p-6">
-        <Skeleton className="h-4 w-44" />
-        <Skeleton className="h-1.5 w-full rounded-full" />
-        <Skeleton className="h-24 w-full rounded-xl" />
-        <Skeleton className="h-24 w-full rounded-xl" />
-      </Card>
+      <output aria-busy="true" aria-label="Carregando questionário" className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <div className="flex h-5 items-center">
+            <Skeleton className="h-4 w-44" />
+          </div>
+          <Skeleton className="h-1.5 w-full rounded-full" />
+          <div className="flex h-9.5 items-center sm:h-4.5">
+            <Skeleton className="h-3 w-full" />
+          </div>
+        </div>
+        <Card className="gap-5 rounded-xl p-5 sm:p-6">
+          <div className="flex flex-col gap-1">
+            <Skeleton className="h-7 w-56" />
+            <Skeleton className="h-5 w-4/5" />
+          </div>
+          {['1', '2', '3'].map((row) => (
+            <Skeleton key={row} className="h-76 w-full rounded-lg sm:h-22" />
+          ))}
+        </Card>
+      </output>
     )
   }
 
@@ -223,7 +250,11 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
       <Card className="items-center p-6 text-center sm:p-8">
         <CardHeader className="w-full justify-items-center gap-2">
           <CheckCircle2 className="size-10 text-success" aria-hidden="true" />
-          <CardTitle className="font-semibold text-xl tracking-[-0.02em]">
+          <CardTitle
+            ref={focusOnMount}
+            tabIndex={-1}
+            className="font-semibold text-xl tracking-[-0.02em] outline-none"
+          >
             Obrigado pela avaliação!
           </CardTitle>
           <CardDescription className="max-w-md text-pretty">
@@ -243,12 +274,23 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
   const isLast = stepIndex === steps.length - 1
   const progressPercent = Math.round(((stepIndex + 1) / steps.length) * 100)
 
+  /** The new step opens like a page: at its top, with its heading focused. */
+  function goToStep(index: number) {
+    // Rendered here, so that the heading being focused is the new step's.
+    flushSync(() => {
+      setStepIndex(index)
+      setNavigated(true)
+    })
+    // Instant for everyone: a smooth scroll would run past questions nobody has read yet.
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    stepHeadingRef.current?.focus({ preventScroll: true })
+  }
+
   async function next() {
     if (!step) return
     const valid = await form.trigger(step.fields)
     if (valid) {
-      setStepIndex((index) => index + 1)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      goToStep(stepIndex + 1)
       return
     }
     setValidationAttempt((count) => count + 1)
@@ -268,6 +310,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
 
         <Progress
           value={progressPercent}
+          aria-valuenow={progressPercent}
           aria-label="Progresso da avaliação"
           className="h-1.5 bg-muted"
         />
@@ -333,8 +376,12 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
       )}
 
       <Card className="gap-5 rounded-xl p-5 ring-1 ring-foreground/10 sm:p-6">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-semibold text-foreground text-lg tracking-[-0.015em]">
+        <div key={step.id} className={cn('flex flex-col gap-1', navigated && 'step-arrival')}>
+          <h2
+            ref={stepHeadingRef}
+            tabIndex={-1}
+            className="font-semibold text-foreground text-lg tracking-[-0.015em] outline-none"
+          >
             {step.title}
           </h2>
           <p className="text-[13px] text-muted-foreground leading-5">{step.description}</p>
@@ -343,64 +390,75 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
         <form
           className="flex flex-col gap-5"
           onSubmit={form.handleSubmit(
-            (values) => createEvaluation.mutate(values),
+            (values) => {
+              // A second click can arrive before the button is rendered as disabled.
+              if (sendingRef.current) return
+              sendingRef.current = true
+              createEvaluation.mutate(values, {
+                onSettled: () => {
+                  sendingRef.current = false
+                },
+              })
+            },
             () => setValidationAttempt((count) => count + 1)
           )}
         >
-          {step.id === 'sus' && (
-            <LikertGroup form={form} field="susAnswers" items={SUS_ITEMS} numbered />
-          )}
-          {step.id === 'usefulness' && (
-            <LikertGroup
-              form={form}
-              field="tamPerceivedUsefulnessAnswers"
-              items={TAM_USEFULNESS_ITEMS}
-              numbered
-            />
-          )}
-          {step.id === 'ease' && (
-            <LikertGroup
-              form={form}
-              field="tamPerceivedEaseOfUseAnswers"
-              items={TAM_EASE_OF_USE_ITEMS}
-              numbered
-            />
-          )}
-          {step.id === 'avatar' && (
-            <Controller
-              control={form.control}
-              name="avatarNaturalnessScore"
-              render={({ field, fieldState }) => (
-                <AccessibleLikertRow
-                  id={likertItemAnchorId('avatarNaturalnessScore')}
-                  name="avatarNaturalnessScore"
-                  statement={AVATAR_NATURALNESS_ITEM}
-                  value={field.value ?? undefined}
-                  onChange={(value) => {
-                    field.onChange(value)
-                    if (fieldState.invalid) void form.trigger(field.name)
-                  }}
-                  invalid={fieldState.invalid}
-                />
-              )}
-            />
-          )}
-          {step.id === 'comments' && (
-            <Field>
-              <FieldLabel htmlFor="comments">Comentários (opcional)</FieldLabel>
-              <FieldDescription>
-                O que funcionou bem ou o que podemos melhorar na monitoria?
-              </FieldDescription>
-              <Textarea
-                id="comments"
-                rows={4}
-                maxLength={5000}
-                placeholder="Escreva suas observações aqui…"
-                className="rounded-lg"
-                {...form.register('comments')}
+          <div key={step.id} className={cn(navigated && 'step-arrival')}>
+            {step.id === 'sus' && (
+              <LikertGroup form={form} field="susAnswers" items={SUS_ITEMS} numbered />
+            )}
+            {step.id === 'usefulness' && (
+              <LikertGroup
+                form={form}
+                field="tamPerceivedUsefulnessAnswers"
+                items={TAM_USEFULNESS_ITEMS}
+                numbered
               />
-            </Field>
-          )}
+            )}
+            {step.id === 'ease' && (
+              <LikertGroup
+                form={form}
+                field="tamPerceivedEaseOfUseAnswers"
+                items={TAM_EASE_OF_USE_ITEMS}
+                numbered
+              />
+            )}
+            {step.id === 'avatar' && (
+              <Controller
+                control={form.control}
+                name="avatarNaturalnessScore"
+                render={({ field, fieldState }) => (
+                  <AccessibleLikertRow
+                    id={likertItemAnchorId('avatarNaturalnessScore')}
+                    name="avatarNaturalnessScore"
+                    statement={AVATAR_NATURALNESS_ITEM}
+                    value={field.value ?? undefined}
+                    onChange={(value) => {
+                      field.onChange(value)
+                      if (fieldState.invalid) void form.trigger(field.name)
+                    }}
+                    invalid={fieldState.invalid}
+                  />
+                )}
+              />
+            )}
+            {step.id === 'comments' && (
+              <Field>
+                <FieldLabel htmlFor="comments">Comentários (opcional)</FieldLabel>
+                <FieldDescription>
+                  O que funcionou bem ou o que podemos melhorar na monitoria?
+                </FieldDescription>
+                <Textarea
+                  id="comments"
+                  rows={4}
+                  maxLength={5000}
+                  placeholder="Escreva suas observações aqui…"
+                  className="rounded-lg"
+                  {...form.register('comments')}
+                />
+              </Field>
+            )}
+          </div>
 
           {createEvaluation.error && (
             <Alert variant="destructive" className="rounded-xl">
@@ -418,10 +476,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
               variant="outline"
               size="lg"
               disabled={stepIndex === 0}
-              onClick={() => {
-                setStepIndex((index) => index - 1)
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
+              onClick={() => goToStep(stepIndex - 1)}
               className="h-10 rounded-lg px-4"
             >
               <ArrowLeft aria-hidden="true" className="size-4" />
@@ -436,7 +491,7 @@ export function EvaluationForm({ sessionId }: { sessionId: string }) {
                 type="submit"
                 size="lg"
                 disabled={createEvaluation.isPending}
-                className="h-10 rounded-lg px-5"
+                className="h-10 min-w-42.5 rounded-lg px-5"
               >
                 {createEvaluation.isPending ? (
                   <>

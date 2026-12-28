@@ -280,6 +280,24 @@
   }
 }
 
+[data-slot="progress-indicator"] {
+  transition: transform var(--motion-select) var(--ease-out-ui);
+}
+
+/*
+ * An answer changes color in place, the same for all five points. A surface sliding between them
+ * would cross the answers in the middle. The focus ring is left out: it has to show at once.
+ */
+.likert-option {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    border-color var(--motion-hover) ease-out;
+
+  &::after {
+    transition: opacity var(--motion-hover) ease-out;
+  }
+}
+
 .agent-surface {
   transition:
     background-color var(--motion-hover) ease-out,
@@ -304,6 +322,15 @@
 
     @variant room-wide {
       --panel-from: 6px 0;
+    }
+  }
+
+  /* Opacity alone: the page has just jumped to its top, and a second movement would compete. */
+  .step-arrival {
+    transition: opacity var(--motion-short) var(--ease-out-ui);
+
+    @starting-style {
+      opacity: 0.4;
     }
   }
 
