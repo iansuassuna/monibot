@@ -194,4 +194,37 @@ describe('resolvePipeline', () => {
     streaming.stt.mode = 'streaming'
     expect(await refusal(streaming)).toEqual(['stt.mode'])
   })
+
+  test('ElevenLabs transcribes live, and only live, with the pipeline’s own settings', async () => {
+    const ELEVENLABS = '7b0c9b0e-6d0f-4c62-9a52-0d6f3a1f4c12'
+    const live = (mode: 'batch' | 'streaming'): PipelineConfigV2 => ({
+      ...pipeline(),
+      stt: {
+        adapterId: 'elevenlabs',
+        connectionRevisionId: ELEVENLABS,
+        model: 'scribe_v3_live',
+        language: 'pt',
+        mode,
+      },
+    })
+    const connections = sources([
+      {
+        revisionId: ELEVENLABS,
+        adapterId: 'elevenlabs',
+        endpoint: 'https://api.elevenlabs.io',
+        credential: 'chave-de-voz',
+      },
+    ])
+    const { config, settings } = await resolvePipeline(live('streaming'), connections)
+    expect(config.stt).toEqual(live('streaming').stt)
+    expect(settings.stt).toMatchObject({
+      mode: 'streaming',
+      endpoint: 'https://api.elevenlabs.io',
+      apiKey: 'chave-de-voz',
+      model: 'scribe_v3_live',
+      language: 'pt',
+    })
+    expect(JSON.stringify(config)).not.toContain('chave-de-voz')
+    expect(await refusal(live('batch'), connections)).toEqual(['stt.mode'])
+  })
 })

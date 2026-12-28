@@ -1,7 +1,8 @@
-import type { PinnedFetch } from '@monibot/outbound'
+import type { PinnedConnect, PinnedFetch } from '@monibot/outbound'
 import type { PipelineConfigV2, StageProblem } from '@monibot/types'
 import { z } from 'zod'
 import { problemOfFailure } from './connection-probe'
+import { ElevenLabsRefusal, tryLiveTranscription } from './elevenlabs'
 
 /** The first request may have to load the model. */
 const CHECK_TIMEOUT_MS = 45_000
@@ -9,6 +10,8 @@ const CHECK_TIMEOUT_MS = 45_000
 const MAX_ANSWER_CHARS = 64 * 1024
 const SILENCE_SECONDS = 1
 const SILENCE_HZ = 16_000
+/** ElevenLabs only starts to transcribe after 2 s of audio. */
+const LIVE_SILENCE_SECONDS = 3
 
 /** Where a stage runs. It holds a credential: never log or return it. */
 export interface StageService {
@@ -16,6 +19,7 @@ export interface StageService {
   endpoint: string
   credential: string | undefined
   fetch: PinnedFetch
+  connect: PinnedConnect
 }
 
 type Problem = StageProblem | null
@@ -152,11 +156,43 @@ function silence(): Blob {
   return new Blob([wav], { type: 'audio/wav' })
 }
 
+const LIVE_LIMITS = new Set<string>(['quota_exceeded', 'rate_limited', 'resource_exhausted'])
+const LIVE_REFUSALS = new Set<string>(['invalid_request', 'input_error', 'unaccepted_terms'])
+
+async function checkLiveStt(
+  { endpoint, credential, connect }: StageService,
+  { model, language }: Pick<PipelineConfigV2['stt'], 'model' | 'language'>,
+  timeoutMs: number
+): Promise<Problem> {
+  try {
+    await tryLiveTranscription({
+      endpoint,
+      credential,
+      connect,
+      model,
+      language,
+      silenceSeconds: LIVE_SILENCE_SECONDS,
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    return null
+  } catch (error) {
+    if (!(error instanceof ElevenLabsRefusal)) return problemOfFailure(error)
+    const { failure } = error
+    if (failure === 'auth_error') return 'unauthorized'
+    if (failure === 'bad_message') return 'bad_response'
+    if (LIVE_LIMITS.has(failure)) return 'limit_reached'
+    return LIVE_REFUSALS.has(failure) ? 'request_refused' : 'bad_status'
+  }
+}
+
 export function checkStt(
   service: StageService,
   { model, language }: Pick<PipelineConfigV2['stt'], 'model' | 'language'>,
   timeoutMs = CHECK_TIMEOUT_MS
 ): Promise<Problem> {
+  if (service.adapterId === 'elevenlabs') {
+    return checkLiveStt(service, { model, language }, timeoutMs)
+  }
   const form = new FormData()
   form.set('file', silence(), 'silencio.wav')
   form.set('model', model)

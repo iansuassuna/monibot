@@ -81,6 +81,24 @@ describe('withConnection', () => {
     })
     expect(checkConfig(next, catalog)).toEqual([])
   })
+  test('the way of transcribing follows the connection, both ways', () => {
+    const live = { ...hosted, id: 'el', name: 'ElevenLabs', revisionId: 'el-1' }
+    const withLive: PipelineEditorCatalog = {
+      ...catalog,
+      connections: [
+        ...catalog.connections,
+        connection({ ...live, adapterId: 'elevenlabs', stages: ['stt'] }, [
+          ['stt', 'scribe_v2_realtime'],
+        ]),
+      ],
+      currentRevisionIds: [...catalog.currentRevisionIds, 'el-1'],
+    }
+    const next = withConnection(config, 'stt', 'el-1', withLive)
+    expect(next.stt).toMatchObject({ model: 'scribe_v2_realtime', mode: 'streaming' })
+    expect(checkConfig(next, withLive)).toEqual([])
+    expect(withConnection(next, 'stt', speaches.revisionId, withLive).stt).toEqual(config.stt)
+  })
+
   test('without a list of models, it asks for one instead of keeping the last', () => {
     expect(withConnection(config, 'llm', 'antiga-1', catalog).llm.model).toBe('')
   })

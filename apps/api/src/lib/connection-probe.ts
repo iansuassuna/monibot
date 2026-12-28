@@ -1,11 +1,18 @@
-import { EndpointRefusedError, type PinnedFetch } from '@monibot/outbound'
+import {
+  EndpointRefusedError,
+  type PinnedConnect,
+  type PinnedFetch,
+  SocketFailedError,
+} from '@monibot/outbound'
 import {
   type Connection,
   type ConnectionProblem,
+  ELEVENLABS_STT_MODELS,
   type ModelOption,
   modelOptionSchema,
 } from '@monibot/types'
 import { z } from 'zod'
+import { ElevenLabsRefusal, tryLiveTranscription } from './elevenlabs'
 
 const PROBE_TIMEOUT_MS = 10_000
 /** The largest known catalog has about 1 MB. */
@@ -103,6 +110,7 @@ async function readBounded(response: Response): Promise<string> {
 
 export function problemOfFailure(error: unknown): ConnectionProblem {
   if (error instanceof EndpointRefusedError) return error.reason
+  if (error instanceof SocketFailedError && error.code === 'NOT_A_SOCKET') return 'bad_response'
   const { name, code } = error as { name?: unknown; code?: unknown }
   if (name === 'TimeoutError') return 'timeout'
   return /CERT|SSL|TLS/i.test(String(code)) ? 'certificate' : 'unreachable'
@@ -114,23 +122,54 @@ function problemOfStatus(status: number): ConnectionProblem | null {
   return status === 404 || status === 405 ? 'wrong_path' : 'bad_status'
 }
 
-/**
- * Asks a service for its models, which costs nothing and reaches no model. Never repeats what the
- * service answered or which key was sent: only a problem's code leaves here.
- */
-export async function probeConnection({
-  adapterId,
-  endpoint,
-  credential,
-  fetch,
-  timeoutMs = PROBE_TIMEOUT_MS,
-}: {
+interface ProbeTarget {
   adapterId: string
   endpoint: string
   credential: string | undefined
   fetch: PinnedFetch
+  connect: PinnedConnect
   timeoutMs?: number
-}): Promise<ProbeResult> {
+}
+
+/** It lists no realtime models, so a transcription that is never spoken to proves the credential. */
+async function probeElevenLabs({
+  endpoint,
+  credential,
+  connect,
+  timeoutMs = PROBE_TIMEOUT_MS,
+}: ProbeTarget): Promise<ProbeResult> {
+  const signal = AbortSignal.timeout(timeoutMs)
+  const [model] = ELEVENLABS_STT_MODELS
+  const settled = (problem: ConnectionProblem | null, isReachable: boolean): ProbeResult => ({
+    reachability: isReachable ? 'reachable' : 'unreachable',
+    problem,
+    credentialProved: credential ? problem === null : null,
+    models: problem
+      ? []
+      : ELEVENLABS_STT_MODELS.map((known) =>
+          discovered('stt', known, { modes: ['streaming'], interimText: true })
+        ),
+  })
+  try {
+    await tryLiveTranscription({ endpoint, credential, connect, model, language: 'pt', signal })
+    return settled(null, true)
+  } catch (error) {
+    if (!(error instanceof ElevenLabsRefusal)) {
+      const problem = problemOfFailure(error)
+      return settled(problem, problem === 'bad_response')
+    }
+    if (error.failure === 'auth_error') return settled('unauthorized', true)
+    return settled(error.failure === 'bad_message' ? 'bad_response' : 'bad_status', true)
+  }
+}
+
+/**
+ * Asks a service for its models, which costs nothing and reaches no model. Never repeats what the
+ * service answered or which key was sent: only a problem's code leaves here.
+ */
+export async function probeConnection(target: ProbeTarget): Promise<ProbeResult> {
+  const { adapterId, endpoint, credential, fetch, timeoutMs = PROBE_TIMEOUT_MS } = target
+  if (adapterId === 'elevenlabs') return probeElevenLabs(target)
   const list = LISTS[adapterId]
   if (!list) throw new Error(`No probe for the adapter ${adapterId}`)
   const signal = AbortSignal.timeout(timeoutMs)

@@ -16,7 +16,7 @@ interface StageSummary {
 export interface PipelineSummary {
   llm: StageSummary & { temperature: number | null; reasoningEffort: string | null }
   embeddings: StageSummary & { topK: number; minScore: number }
-  stt: StageSummary & { language: string }
+  stt: StageSummary & { language: string; isLive: boolean }
   tts: StageSummary & { voice: string }
   vad: string
 }
@@ -67,7 +67,7 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
         topK: retrieval.topK,
         minScore: retrieval.minScore,
       },
-      stt: { ...stage(stt), language: stt.language },
+      stt: { ...stage(stt), language: stt.language, isLive: stt.mode === 'streaming' },
       tts: { ...stage(tts), voice: ttsLabel(tts.model, tts.voice) },
       vad: serviceLabel(vad.adapterId),
     } satisfies PipelineSummary
@@ -88,7 +88,7 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
       topK: config.retrievalTopK,
       minScore: config.retrievalMinScore,
     },
-    stt: { ...speech, model: config.sttModel, language: config.sttLanguage },
+    stt: { ...speech, model: config.sttModel, language: config.sttLanguage, isLive: false },
     tts: { ...speech, model: config.ttsModel, voice: ttsLabel(config.ttsModel) },
     vad: serviceLabel(config.vadModel),
   } satisfies PipelineSummary

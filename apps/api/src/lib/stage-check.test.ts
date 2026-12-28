@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { createPinnedConnect, parseTrustedEndpoints } from '@monibot/outbound'
 import { checkLlm, checkStt, checkTts, type StageService } from './stage-check'
 
 const servers: Bun.Server<undefined>[] = []
@@ -10,6 +11,7 @@ const serve = (answer: (request: Request) => Response | Promise<Response>): Stag
     endpoint: `http://127.0.0.1:${server.port}/v1`,
     credential: 'chave',
     fetch: (input, init) => fetch(input, init),
+    connect: createPinnedConnect({ trusted: new Set() }),
   }
 }
 afterEach(() => {
@@ -151,5 +153,63 @@ describe('checkStt', () => {
         stt
       )
     ).toBe('bad_response')
+  })
+})
+
+describe('checkStt, live', () => {
+  const stt = { model: 'scribe_v2_realtime', language: 'pt' }
+  const serveLive = (answer: (audio: Buffer) => object | undefined): StageService => {
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (request, self) => (self.upgrade(request) ? undefined : new Response()),
+      websocket: {
+        open: (socket) => void socket.send(JSON.stringify({ message_type: 'session_started' })),
+        message: (socket, data) => {
+          const { audio_base_64, commit } = JSON.parse(String(data))
+          const reply = commit ? answer(Buffer.from(audio_base_64, 'base64')) : undefined
+          if (reply) socket.send(JSON.stringify(reply))
+        },
+      },
+    })
+    servers.push(server)
+    const endpoint = `http://127.0.0.1:${server.port}`
+    return {
+      adapterId: 'elevenlabs',
+      endpoint,
+      credential: 'chave',
+      fetch: () => Promise.reject(new Error('It has no HTTP part')),
+      connect: createPinnedConnect({ trusted: parseTrustedEndpoints(endpoint) }),
+    }
+  }
+
+  test('sends enough silence to be transcribed, and no words are a success', async () => {
+    let audio: Buffer = Buffer.alloc(0)
+    const service = serveLive((sent) => {
+      audio = sent
+      return { message_type: 'committed_transcript', text: '' }
+    })
+    expect(await checkStt(service, stt)).toBeNull()
+    expect(audio.byteLength).toBeGreaterThan(2 * 16_000 * 2)
+    expect(audio.every((byte) => byte === 0)).toBe(true)
+  })
+
+  test('tells what to do about a refusal, and does not wait forever', async () => {
+    const refusing = (message_type: string) =>
+      checkStt(
+        serveLive(() => ({ message_type, error: 'texto do serviço' })),
+        stt
+      )
+    expect(await refusing('auth_error')).toBe('unauthorized')
+    expect(await refusing('quota_exceeded')).toBe('limit_reached')
+    expect(await refusing('invalid_request')).toBe('request_refused')
+    expect(await refusing('transcriber_error')).toBe('bad_status')
+    expect(
+      await checkStt(
+        serveLive(() => undefined),
+        stt,
+        50
+      )
+    ).toBe('timeout')
   })
 })

@@ -3,22 +3,39 @@ import { ApiError } from '@/lib/rpc'
 
 export const PROTOCOLS: Record<
   ManagedAdapterId,
-  { label: string; endpointHint: string; example: string }
+  {
+    label: string
+    endpointHint: string
+    example: string
+    /** Where the service always is, unless it is told otherwise. */
+    endpoint?: string
+    asksForCredential: boolean
+  }
 > = {
   'openai-compatible': {
     label: 'API compatível com OpenAI',
     endpointHint: 'Com o caminho da versão, em geral /v1.',
     example: 'https://api.exemplo.com/v1',
+    asksForCredential: true,
   },
   speaches: {
     label: 'Speaches',
     endpointHint: 'Só o endereço do servidor, sem /v1.',
     example: 'https://voz.exemplo.com',
+    asksForCredential: false,
   },
   ollama: {
     label: 'Ollama',
     endpointHint: 'Só o endereço do servidor, sem /api.',
     example: 'https://modelos.exemplo.com',
+    asksForCredential: false,
+  },
+  elevenlabs: {
+    label: 'ElevenLabs',
+    endpointHint: 'Transcreve enquanto o aluno fala. Mude só se sua conta usa outra região.',
+    example: 'https://api.elevenlabs.io',
+    endpoint: 'https://api.elevenlabs.io',
+    asksForCredential: true,
   },
 }
 

@@ -13,7 +13,12 @@ import {
 } from './pipeline-adapters'
 
 /** Protocols a researcher can add a connection for. */
-export const MANAGED_ADAPTER_IDS = ['openai-compatible', 'speaches', 'ollama'] as const
+export const MANAGED_ADAPTER_IDS = [
+  'openai-compatible',
+  'speaches',
+  'ollama',
+  'elevenlabs',
+] as const
 export type ManagedAdapterId = (typeof MANAGED_ADAPTER_IDS)[number]
 
 const isConnected = (

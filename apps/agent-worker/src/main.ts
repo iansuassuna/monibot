@@ -191,7 +191,7 @@ export default defineAgent<ProcessData>({
     let studentSpeaking = false
     const questions = new QuestionStream({
       vad,
-      stt: models.stt,
+      recognizer: models.recognizer,
       language: settings.stt.language,
       onResumed: () => {
         tracker.onQuestionResumed()

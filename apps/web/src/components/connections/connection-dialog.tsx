@@ -273,7 +273,10 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
                 const next = MANAGED_ADAPTER_IDS.find((known) => known === value)
                 if (!next) return
                 setAdapterId(next)
-                setNeedsCredential(next === 'openai-compatible')
+                setNeedsCredential(PROTOCOLS[next].asksForCredential)
+                // An address that was typed stays; one that came with the protocol goes with it.
+                if (!values.endpoint || values.endpoint === protocol.endpoint)
+                  setValues({ ...values, endpoint: PROTOCOLS[next].endpoint ?? '' })
               }}
             >
               <SelectTrigger id={`${id}-protocol`} className="w-full">

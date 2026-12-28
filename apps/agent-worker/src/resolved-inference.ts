@@ -5,6 +5,7 @@ import {
   type WorkerPipelineConfig,
   workerPipelineConfig,
 } from '@monibot/types'
+import type { ElevenLabsSettings } from './elevenlabs-transcriber'
 import type { WorkerEnv } from './env'
 import type { TutorLlmSettings } from './tutor-llm'
 import type { TutorTtsSettings } from './tutor-tts'
@@ -17,9 +18,20 @@ export interface InferenceSources {
   hosted: HostedLlm | undefined
 }
 
+export type SttSettings =
+  | {
+      mode: 'batch'
+      baseURL: string
+      apiKey: string
+      model: string
+      language: string
+      fetch?: PinnedFetch
+    }
+  | ({ mode: 'streaming' } & ElevenLabsSettings)
+
 /** What one session's clients are built with. It holds keys: never log, compare or record it. */
 export interface ModelSettings {
-  stt: { baseURL: string; apiKey: string; model: string; language: string; fetch?: PinnedFetch }
+  stt: SttSettings
   llm: TutorLlmSettings
   tts: TutorTtsSettings
   retrieval: { topK: number; minScore: number }
@@ -47,6 +59,7 @@ export function resolveInference(
     config,
     settings: {
       stt: {
+        mode: 'batch',
         baseURL: speechURL,
         apiKey: 'local',
         model: config.sttModel,

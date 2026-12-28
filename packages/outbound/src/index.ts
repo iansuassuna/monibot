@@ -1,2 +1,3 @@
 export * from './endpoint-policy'
-export * from './pinned-fetch'
+export { createPinnedFetch, type PinnedFetch } from './pinned-fetch'
+export * from './pinned-socket'
