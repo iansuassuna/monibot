@@ -204,7 +204,7 @@ O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos 
 | Superfície | Gesto | Limite |
 | --- | --- | --- |
 | Estatística de latência | O fundo acompanha a opção selecionada em 180 ms, com `cubic-bezier(.22,1,.36,1)`. | Rótulos fixos. Dados imediatos. Uma nova seleção parte da posição atual. |
-| Transcrição | Cada fala nova sobe 4 px e passa de 65% a 100% de opacidade em 140 ms, junto com a identificação de quem falou. | Mostrar o texto completo. Reabrir o painel preserva o histórico sem repetir a entrada. |
+| Transcrição | Cada fala nova sobe 4 px e passa de 65% a 100% de opacidade em 140 ms, junto com a identificação de quem falou. | A fala do aluno chega completa; a do MoniBot, enquanto ele fala ([Fala ao vivo](#fala-ao-vivo--28122026)). Reabrir o painel preserva o histórico sem repetir a entrada. |
 | Fontes na chamada | Entrada por opacidade em 120 ms. | Atualizar a pontuação do mesmo trecho mantém o cartão. |
 
 A transcrição acompanha as falas enquanto a distância até o fim for de até 48 px. Acima disso, preservar a leitura e oferecer “Ir para a última mensagem”. Rolar apenas a área da conversa. Manter o foco e o anúncio das falas acessíveis.
@@ -308,6 +308,25 @@ A avaliação mede a opinião do aluno: nenhum movimento pode sugerir uma respos
 - Com movimento reduzido, a rolagem por JavaScript também é imediata.
 - **Toque duplo.** Quando um clique troca o que está sob o dedo, o segundo toque não pode agir sobre o conteúdo novo. Ao trocar de etapa, um toque a até 0,5 s e 40 px do anterior é ignorado (`isRepeatedTap`), contado de quando a tela nova aparece. Tocar em outro lugar e usar o teclado valem na hora.
 
+#### Fala ao vivo · 28/12/2026
+
+A resposta do MoniBot aparece na transcrição no ritmo da voz, em uma só mensagem que cresce. Cada palavra já nasce no lugar definitivo: o que foi lido não muda de linha nem anda para o lado.
+
+| Parte | Gesto | Tempo |
+| --- | --- | --- |
+| Mensagem | Entra uma vez, com a primeira palavra (`transcript-arrival`). | 140 ms |
+| Palavra | Só opacidade, de 0 a 100% (`word-arrival`), sem deslocamento. | 140 ms |
+| Fundo da mensagem | Viaja até o tamanho novo e descobre a palavra. O texto não passa da borda. | 180 ms |
+| Linha nova | A conversa desliza uma linha para cima, no mesmo tempo do fundo. O nome e a hora ficam parados. | 180 ms |
+| Fim da fala | O texto final substitui o parcial no mesmo lugar. Se nada mudou, nada se move. | imediato |
+
+- **Sem cursor, reticências ou efeito de digitação.** O ritmo é o da voz medida, nunca um tempo inventado.
+- **Interrupção:** o texto para onde a voz parou, e a mensagem fica acima da pergunta que a interrompeu.
+- **Quem está lendo mais acima não é puxado.** Só subir a conversa conta como deixar de acompanhar.
+- **Leitor de tela:** a mensagem é anunciada uma vez, quando o MoniBot termina (`aria-busy` enquanto ela cresce).
+- **Reabrir o painel no meio da fala** mostra o que já foi dito, sem repetir entradas.
+- Igual nas quatro condições.
+
 #### Qual tecnologia usar
 
 1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.
@@ -327,7 +346,7 @@ Um teste que passa é necessário, mas não basta: a aprovação é visual.
 
 #### Limites
 
-- Animar `translate`, `scale`, `rotate` e `opacity`. Largura e altura só na barra lateral, no `CollapsibleReveal` e no fundo do `AgentStatePill`, que não empurra nada.
+- Animar `translate`, `scale`, `rotate` e `opacity`. Largura e altura só na barra lateral, no `CollapsibleReveal` no fundo do `AgentStatePill` e no da mensagem do MoniBot, que não empurram nada.
 - Nenhuma transição em `all`, nenhum atraso artificial, nenhuma mola e nenhuma animação no primeiro carregamento.
 - A regra global de movimento reduzido zera durações, mas não atrasos, rolagem por JavaScript nem a Web Animations API. Esses três precisam de tratamento próprio.
 
