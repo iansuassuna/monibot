@@ -24,12 +24,15 @@ import {
   connections,
   createDb,
   interactionLogs,
+  pipelines,
+  pipelineVersions,
   tutoringSessions,
   users,
 } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import {
   agentDispatchMetadataSchema,
+  type PipelineConfigV2,
   pipelineConfigSchema,
   pipelineConfigV2Schema,
   type SessionEvent,
@@ -551,6 +554,130 @@ if (canAddConnections) {
     return 200
   })
 }
+
+interface E2EPipeline {
+  id: string
+  name: string
+  draft: PipelineConfigV2
+  draftRevision: number
+  draftIssues: { path: string; code: string; severity: string }[]
+  published: { id: string; version: number; config: PipelineConfigV2 } | null
+  hasUnpublishedChanges: boolean
+  archived: boolean
+}
+const createdPipelineIds: string[] = []
+const { templates } = dataOf<{ templates: { name: string; config: PipelineConfigV2 }[] }>(
+  (await call('/api/pipelines/catalog', { cookie: researcher })).json
+)
+const baseConfig = templates[0]?.config
+if (!baseConfig) throw new Error('The installation offers no pipeline')
+const managed = (path: string, method: string, body?: unknown, cookie: string = researcher) =>
+  call(`/api/pipelines/managed${path}`, { method, body, cookie })
+const pipelineOf = (response: { json: unknown }) => dataOf<E2EPipeline>(response.json)
+
+await check('only researchers manage pipelines (403)', async () => {
+  const id = crypto.randomUUID()
+  const routes: [method: string, path: string, body?: unknown][] = [
+    ['GET', ''],
+    ['POST', '', { name: 'x', config: baseConfig }],
+    ['PUT', `/${id}/draft`, { name: 'x', config: baseConfig, draftRevision: 1 }],
+    ['POST', `/${id}/publish`, { draftRevision: 1 }],
+    ['GET', `/${id}/versions`],
+    ['POST', `/${id}/restore`, { draftRevision: 1, versionId: id }],
+    ['PUT', `/${id}/archived`, { archived: true }],
+  ]
+  for (const [method, path, body] of routes) {
+    const { status } = await managed(path, method, body, student)
+    assert(status === 403, `${method} ${path} as a student: ${status}`)
+  }
+  const catalog = await call('/api/pipelines/catalog', { cookie: student })
+  assert(catalog.status === 403, `catalog as a student: ${catalog.status}`)
+  return 403
+})
+
+await check('a configuration cannot carry a credential or an address (400)', async () => {
+  for (const extra of [{ apiKey: 'sk-e2e' }, { baseUrl: 'https://api.example.com' }]) {
+    const config = { ...baseConfig, llm: { ...baseConfig.llm, ...extra } }
+    const { status, text } = await managed('', 'POST', { name: 'E2E', config })
+    assert(status === 400, `status ${status}`)
+    assert(!text.includes('sk-e2e'), 'the key came back in the error')
+  }
+  return 400
+})
+
+await check('a draft with problems is saved and never published', async () => {
+  const config = structuredClone(baseConfig)
+  config.retrieval.embeddings.model = 'e2e-outro-modelo'
+  const added = pipelineOf(await managed('', 'POST', { name: 'E2E rascunho', config }))
+  createdPipelineIds.push(added.id)
+  assert(added.published === null && added.hasUnpublishedChanges, 'a new pipeline is a draft')
+  const { status, json, text } = await managed(`/${added.id}/publish`, 'POST', {
+    draftRevision: added.draftRevision,
+  })
+  assert(status === 422, `status ${status}`)
+  expectEnvelopeError(json, 'VALIDATION_ERROR')
+  assert(text.includes('embedding_model_not_indexed'), `issues ${text}`)
+  return status
+})
+
+await check('versions never change, and restoring one reuses it', async () => {
+  let pipeline = pipelineOf(await managed('', 'POST', { name: 'E2E versões', config: baseConfig }))
+  const { id } = pipeline
+  createdPipelineIds.push(id)
+  const publish = async () => {
+    const { draftRevision } = pipeline
+    const response = await managed(`/${id}/publish`, 'POST', { draftRevision })
+    assert(response.status === 200, `publish: ${response.status} ${response.text}`)
+    pipeline = pipelineOf(response)
+  }
+  await publish()
+  const first = pipeline.published
+  assert(first?.version === 1 && !pipeline.hasUnpublishedChanges, 'the first version is 1')
+
+  const warmer = { ...baseConfig, llm: { ...baseConfig.llm, temperature: 0.9 } }
+  const edit = { name: 'E2E versões', config: warmer, draftRevision: pipeline.draftRevision }
+  const saves = await Promise.all([1, 2].map(() => managed(`/${id}/draft`, 'PUT', edit)))
+  const statuses = saves.map(({ status }) => status).sort()
+  assert(statuses.join() === '200,409', `two saves of one draft: ${statuses}`)
+  const saved = saves.find(({ status }) => status === 200)
+  assert(saved, 'no save')
+  pipeline = pipelineOf(saved)
+  assert(pipeline.published?.id === first.id, 'saving a draft changed what sessions get')
+  await publish()
+  assert(pipeline.published?.version === 2, `version ${pipeline.published?.version}`)
+
+  pipeline = pipelineOf(
+    await managed(`/${id}/restore`, 'POST', {
+      versionId: first.id,
+      draftRevision: pipeline.draftRevision,
+    })
+  )
+  assert(pipeline.published?.version === 2, 'restoring published by itself')
+  await publish()
+  assert(pipeline.published?.id === first.id, 'restoring made another version')
+  const history = dataOf<{ version: number; config: PipelineConfigV2 }[]>(
+    (await managed(`/${id}/versions`, 'GET')).json
+  )
+  assert(history.map(({ version }) => version).join() === '2,1', 'the history has both')
+  assert(history[1]?.config.llm.temperature === baseConfig.llm.temperature, 'version 1 changed')
+
+  const { usage } = dataOf<{ usage: Record<string, string[]> }>(
+    (await call('/api/connections', { cookie: researcher })).json
+  )
+  assert(usage['env-speaches']?.includes('E2E versões'), 'the connection does not name its users')
+
+  const other = await managed(`/${createdPipelineIds[0]}/restore`, 'POST', {
+    versionId: first.id,
+    draftRevision: 1,
+  })
+  assert(other.status === 404, `a version of another pipeline: ${other.status}`)
+
+  assert(pipelineOf(await managed(`/${id}/archived`, 'PUT', { archived: true })).archived, 'kept')
+  const { draftRevision } = pipeline
+  const archived = await managed(`/${id}/publish`, 'POST', { draftRevision })
+  assert(archived.status === 409, `publishing an archived one: ${archived.status}`)
+  return 200
+})
 
 await check('sending a creation again returns its session, with a single call room', async () => {
   assert(defaultPipeline, 'no default pipeline')
@@ -2161,7 +2288,11 @@ for (const id of createdDocumentIds) {
     logger.warn('Could not delete an e2e fixture document', { documentId: id, status })
 }
 
-// Only what this run added: the installation may have connections of its own.
+// Only what this run added: the installation may have pipelines and connections of its own.
+if (createdPipelineIds.length > 0) {
+  await db.delete(pipelines).where(inArray(pipelines.id, createdPipelineIds))
+  await db.delete(pipelineVersions).where(inArray(pipelineVersions.pipelineKey, createdPipelineIds))
+}
 if (createdConnectionIds.length > 0) {
   const revisions = db
     .select({ id: connectionRevisions.id })

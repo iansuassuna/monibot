@@ -4,6 +4,8 @@ import {
   connections,
   type DbExecutor,
   getDb,
+  pipelines,
+  pipelineVersions,
   type TutoringSessionRow,
 } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
@@ -21,7 +23,7 @@ import {
   type UpdateConnection,
   workerConnectionsOf,
 } from '@monibot/types'
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import { credentialVault, env, hostedLlm, sessionGrants, trustedEndpoints } from '../env'
 import { type ProbeResult, probeConnection } from '../lib/connection-probe'
 import type { CredentialVault } from '../lib/credential-vault'
@@ -31,7 +33,7 @@ const logger = createLogger('ConnectionsService')
 
 const pinnedFetch = createPinnedFetch({ trusted: trustedEndpoints })
 
-const ENVIRONMENT = environmentConnections({
+export const ENVIRONMENT = environmentConnections({
   ollamaUrl: env.OLLAMA_BASE_URL,
   speachesUrl: env.SPEACHES_BASE_URL,
   hosted: hostedLlm,
@@ -131,13 +133,43 @@ export async function listConnectionRevisions(): Promise<Connection[]> {
   return [...environment, ...managed.map(describeManaged)]
 }
 
-/** Each connection as it is now. */
-export async function listConnections(): Promise<ConnectionList> {
+/** The newest revision of each connection, from a list that has the newest first. */
+export function currentRevisions(revisions: readonly Connection[]): Connection[] {
   const current = new Map<string, Connection>()
-  for (const connection of await listConnectionRevisions()) {
+  for (const connection of revisions) {
     if (!current.has(connection.id)) current.set(connection.id, connection)
   }
-  return { connections: [...current.values()], canAdd: credentialVault !== undefined }
+  return [...current.values()]
+}
+
+/** Which published pipelines stop being usable without each connection, whatever its revision. */
+async function usageOf(revisions: readonly Connection[]): Promise<ConnectionList['usage']> {
+  const published = await getDb()
+    .select({ name: pipelineVersions.name, config: pipelineVersions.config })
+    .from(pipelines)
+    .innerJoin(pipelineVersions, eq(pipelines.publishedVersionId, pipelineVersions.id))
+    .where(isNull(pipelines.archivedAt))
+    .orderBy(pipelineVersions.name)
+  const connectionOf = new Map(revisions.map(({ id, revisionId }) => [revisionId, id]))
+  const usage: ConnectionList['usage'] = {}
+  for (const { name, config } of published) {
+    if (config.schemaVersion !== 2) continue
+    const named = [...workerConnectionsOf(config), config.retrieval.embeddings.connectionRevisionId]
+    for (const id of new Set(named.map((revisionId) => connectionOf.get(revisionId)))) {
+      if (id) usage[id] = [...(usage[id] ?? []), name]
+    }
+  }
+  return usage
+}
+
+/** Each connection as it is now. */
+export async function listConnections(): Promise<ConnectionList> {
+  const revisions = await listConnectionRevisions()
+  return {
+    connections: currentRevisions(revisions),
+    canAdd: credentialVault !== undefined,
+    usage: await usageOf(revisions),
+  }
 }
 
 async function getConnection(id: string): Promise<Connection> {

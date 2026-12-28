@@ -74,6 +74,8 @@ export const connectionListSchema = z.object({
   connections: z.array(connectionSchema),
   /** False without `CONNECTIONS_KEYS`: a credential could not be stored safely. */
   canAdd: z.boolean(),
+  /** Names of the published pipelines that use each connection, by its id. */
+  usage: z.record(z.string(), z.array(z.string())),
 })
 export type ConnectionList = z.infer<typeof connectionListSchema>
 
