@@ -173,6 +173,7 @@ export default defineRailway(() => {
       LLM_REASONING_EFFORT: preserve(),
       // Set by hand, and never given to the worker: it unseals the keys of every connection.
       CONNECTIONS_KEYS: preserve(),
+      TRUSTED_ENDPOINTS: preserve(),
     },
   })
 
@@ -210,6 +211,7 @@ export default defineRailway(() => {
       LLM_API_KEY: from('api', 'LLM_API_KEY'),
       LLM_MODEL: from('api', 'LLM_MODEL'),
       LLM_REASONING_EFFORT: from('api', 'LLM_REASONING_EFFORT'),
+      TRUSTED_ENDPOINTS: from('api', 'TRUSTED_ENDPOINTS'),
       // Set by `railway.sh deploy`: the image has no Git history.
       APP_COMMIT: preserve(),
     },

@@ -21,6 +21,7 @@
         "@livekit/agents-plugin-silero": "1.9.3",
         "@livekit/rtc-node": "1.1.0",
         "@monibot/logger": "workspace:*",
+        "@monibot/outbound": "workspace:*",
         "@monibot/types": "workspace:*",
         "matrix-js-sdk": "45.4.0",
         "openai": "6.49.0",
@@ -39,6 +40,7 @@
         "@monibot/auth": "workspace:*",
         "@monibot/db": "workspace:*",
         "@monibot/logger": "workspace:*",
+        "@monibot/outbound": "workspace:*",
         "@monibot/types": "workspace:*",
         "drizzle-orm": "0.45.4",
         "hono": "4.13.16",
@@ -124,6 +126,13 @@
     },
     "packages/logger": {
       "name": "@monibot/logger",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@monibot/tsconfig": "workspace:*",
+      },
+    },
+    "packages/outbound": {
+      "name": "@monibot/outbound",
       "version": "0.1.0",
       "devDependencies": {
         "@monibot/tsconfig": "workspace:*",
@@ -459,6 +468,8 @@
     "@monibot/db": ["@monibot/db@workspace:packages/db"],
 
     "@monibot/logger": ["@monibot/logger@workspace:packages/logger"],
+
+    "@monibot/outbound": ["@monibot/outbound@workspace:packages/outbound"],
 
     "@monibot/tsconfig": ["@monibot/tsconfig@workspace:packages/tsconfig"],
 

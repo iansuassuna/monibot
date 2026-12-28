@@ -22,6 +22,7 @@
     "@monibot/auth": "workspace:*",
     "@monibot/db": "workspace:*",
     "@monibot/logger": "workspace:*",
+    "@monibot/outbound": "workspace:*",
     "@monibot/types": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.16",

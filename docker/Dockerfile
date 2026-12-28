@@ -17,6 +17,7 @@ COPY patches/ patches/
 COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/logger/package.json packages/logger/
 COPY packages/types/package.json packages/types/
+COPY packages/outbound/package.json packages/outbound/
 COPY packages/db/package.json packages/db/
 COPY packages/auth/package.json packages/auth/
 COPY apps/api/package.json apps/api/
