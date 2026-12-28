@@ -11,6 +11,8 @@ const envSchema = z.object({
   WEB_ORIGIN: z.url(),
   AGENT_SECRET: z.string().min(16, 'AGENT_SECRET must be at least 16 characters'),
   OLLAMA_BASE_URL: z.url().default('http://localhost:11434'),
+  /** Only to show and check it: the worker is the one that uses it, and must have the same. */
+  SPEACHES_BASE_URL: z.url().default('http://localhost:8000'),
   OLLAMA_EMBED_MODEL: z.string().min(1).default('nomic-embed-text-v2-moe'),
   OLLAMA_LLM_MODEL: z.string().min(1).default('llama3.1:8b'),
   /**

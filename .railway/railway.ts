@@ -158,6 +158,7 @@ export default defineRailway(() => {
       OLLAMA_BASE_URL: privateUrl('ollama', 11434),
       OLLAMA_EMBED_MODEL: EMBED_MODEL,
       // Run by the worker; the API shows and validates them.
+      SPEACHES_BASE_URL: privateUrl('speaches', 8000),
       WHISPER_MODEL,
       TTS_MODEL,
       STT_LANGUAGE,

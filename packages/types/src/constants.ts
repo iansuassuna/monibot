@@ -109,5 +109,8 @@ export const API_ERROR_CODES = [
   'SESSION_OUTDATED',
   'PIPELINE_UNAVAILABLE',
   'UPSTREAM_UNAVAILABLE',
+  /** 409: the server has no key to seal credentials with. */
+  'CONNECTIONS_DISABLED',
+  'TOO_MANY_REQUESTS',
   'INTERNAL_ERROR',
 ] as const

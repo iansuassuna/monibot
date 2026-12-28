@@ -9,13 +9,22 @@
  * http://127.0.0.1:8008), LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET and LIVEKIT_AGENT_NAME
  * (default monibot), and AUTH_SIGN_UP_CODE when the API requires an invitation code.
  *
+ * The connection checks need the API to have CONNECTIONS_KEYS and to trust a provider this script
+ * runs: TRUSTED_ENDPOINTS=http://127.0.0.1:4011.
+ *
  * Ollama and LiveKit may be offline: the API endpoints that need them must then fail with
  * 503 UPSTREAM_UNAVAILABLE, which is asserted instead of the happy path. The call checks do need
  * LiveKit, and Synapse must reach this API.
  */
 import { isDeepStrictEqual } from 'node:util'
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
-import { createDb, interactionLogs, tutoringSessions, users } from '@monibot/db'
+import {
+  connectionCredentials,
+  createDb,
+  interactionLogs,
+  tutoringSessions,
+  users,
+} from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import {
   pipelineConfigSchema,
@@ -304,6 +313,236 @@ await check('a pipeline that cannot run is refused before any call room exists',
   assert((await botRooms()) === before, 'a refused session left a call room')
   return unknown.status
 })
+
+/**
+ * A provider that knows one key. The API must trust it: `TRUSTED_ENDPOINTS=http://127.0.0.1:4011`,
+ * with `CONNECTIONS_KEYS` set. Without them, the checks assert that nothing can be added.
+ */
+const PROVIDER = 'http://127.0.0.1:4011'
+const PROVIDER_KEY = `sk-e2e-${crypto.randomUUID()}`
+const receivedKeys: (string | null)[] = []
+Bun.serve({
+  port: 4011,
+  hostname: '127.0.0.1',
+  fetch(request) {
+    receivedKeys.push(request.headers.get('authorization'))
+    const isKnown = request.headers.get('authorization') === `Bearer ${PROVIDER_KEY}`
+    return isKnown
+      ? Response.json({ data: [{ id: 'e2e-model' }] })
+      : Response.json({ error: request.headers.get('authorization') }, { status: 401 })
+  },
+})
+
+interface E2EConnection {
+  id: string
+  revisionId: string
+  revision: number | null
+  source: string
+  endpoint: string
+  credential: string
+  enabled: boolean
+  reachability: string
+  problem: string | null
+  credentialProved: boolean | null
+  models: { model: string }[]
+}
+const NEW_CONNECTION = {
+  name: 'E2E conexão',
+  adapterId: 'openai-compatible',
+  endpoint: `${PROVIDER}/v1/`,
+  needsCredential: true,
+  credential: PROVIDER_KEY,
+}
+const listConnections = async () =>
+  dataOf<{ connections: E2EConnection[]; canAdd: boolean }>(
+    (await call('/api/connections', { cookie: researcher })).json
+  )
+const { canAdd: canAddConnections } = await listConnections()
+/** Between two tests of one connection, which the API spaces out. */
+const TEST_INTERVAL_MS = 3100
+
+await check('only researchers reach the connections (403, 401)', async () => {
+  const id = crypto.randomUUID()
+  const routes: [method: string, path: string, body?: unknown][] = [
+    ['GET', '/api/connections'],
+    ['POST', '/api/connections', NEW_CONNECTION],
+    ['PUT', `/api/connections/${id}`, { enabled: false }],
+    ['POST', `/api/connections/${id}/revisions`, { ...NEW_CONNECTION, basedOn: id }],
+    ['PUT', `/api/connections/${id}/credential`, { revisionId: id, credential: 'x' }],
+    ['POST', `/api/connections/${id}/test`],
+  ]
+  for (const [method, path, body] of routes) {
+    const asStudent = await call(path, { method, body, cookie: student })
+    assert(asStudent.status === 403, `${method} ${path} as a student: ${asStudent.status}`)
+    const asAgent = await call(path, { method, body, headers: { 'x-agent-secret': agentSecret } })
+    assert(asAgent.status === 401, `${method} ${path} as the worker: ${asAgent.status}`)
+  }
+  return 403
+})
+
+await check('the environment’s connections are listed without their key', async () => {
+  const { status, text, json } = await call('/api/connections', { cookie: researcher })
+  const { connections } = dataOf<{ connections: E2EConnection[] }>(json)
+  const environment = connections.filter(({ source }) => source === 'environment')
+  assert(environment.length >= 2, `only ${environment.length} from the environment`)
+  const key = process.env.LLM_API_KEY
+  assert(!key || !text.includes(key), 'the hosted LLM key is in the answer')
+  return status
+})
+
+let connection: E2EConnection | undefined
+await check('a connection keeps its key to itself', async () => {
+  const added = await call('/api/connections', { cookie: researcher, body: NEW_CONNECTION })
+  if (!canAddConnections) {
+    assert(added.status === 409, `without CONNECTIONS_KEYS: ${added.status}`)
+    expectEnvelopeError(added.json, 'CONNECTIONS_DISABLED')
+    return added.status
+  }
+  assert(added.status === 201, `status ${added.status}: ${added.text}`)
+  connection = dataOf<E2EConnection>(added.json)
+  assert(connection.credential === 'set', `credential ${connection.credential}`)
+  assert(connection.endpoint === `${PROVIDER}/v1`, `endpoint ${connection.endpoint}`)
+  const list = await call('/api/connections', { cookie: researcher })
+  assert(!added.text.includes(PROVIDER_KEY), 'the key came back when added')
+  assert(!list.text.includes(PROVIDER_KEY), 'the key came back in the list')
+  const [stored] = await db
+    .select()
+    .from(connectionCredentials)
+    .where(eq(connectionCredentials.revisionId, connection.revisionId))
+  assert(stored, 'no credential was stored')
+  assert(!stored.sealed.includes(PROVIDER_KEY), 'the key is stored in plain text')
+  assert(!list.text.includes(stored.sealed), 'the sealed key came back in the list')
+  return added.status
+})
+
+if (canAddConnections) {
+  const testOf = async (id: string) => {
+    const { status, json, text } = await call(`/api/connections/${id}/test`, {
+      method: 'POST',
+      cookie: researcher,
+    })
+    assert(!text.includes(PROVIDER_KEY), 'the key came back in the test')
+    return { status, json }
+  }
+
+  await check('the test of a connection proves its key and lists the models', async () => {
+    assert(connection, 'no connection')
+    const { status, json } = await testOf(connection.id)
+    const tested = dataOf<E2EConnection>(json)
+    assert(tested.reachability === 'reachable' && !tested.problem, `problem ${tested.problem}`)
+    assert(tested.credentialProved, 'the key was not proved')
+    assert(tested.models[0]?.model === 'e2e-model', 'the models were not listed')
+    const again = await testOf(connection.id)
+    assert(again.status === 429, `a second test at once: ${again.status}`)
+    return status
+  })
+
+  await check('a replaced key has to be tested again, and a wrong one is named', async () => {
+    assert(connection, 'no connection')
+    const { id, revisionId } = connection
+    const wrong = 'sk-e2e-errada'
+    const replaced = await call(`/api/connections/${id}/credential`, {
+      method: 'PUT',
+      cookie: researcher,
+      body: { revisionId, credential: wrong },
+    })
+    const after = dataOf<E2EConnection>(replaced.json)
+    assert(after.revisionId === revisionId, 'another key made another revision')
+    assert(after.reachability === 'not_verified', `still ${after.reachability}`)
+    await Bun.sleep(TEST_INTERVAL_MS)
+    const { status, json } = await testOf(id)
+    const tested = dataOf<E2EConnection>(json)
+    assert(tested.problem === 'unauthorized', `problem ${tested.problem}`)
+    assert(!JSON.stringify(json).includes(wrong), 'the provider’s words came back')
+    return status
+  })
+
+  await check('a new address does not get the key of the old one', async () => {
+    assert(connection, 'no connection')
+    const { id, revisionId } = connection
+    const revise = (basedOn: string) =>
+      call(`/api/connections/${id}/revisions`, {
+        cookie: researcher,
+        body: { basedOn, endpoint: `${PROVIDER}/v2`, needsCredential: true },
+      })
+    const { status, json } = await revise(revisionId)
+    const revised = dataOf<E2EConnection>(json)
+    assert(status === 201 && revised.revision === 2, `status ${status}, ${revised.revision}`)
+    assert(revised.credential === 'missing', `credential ${revised.credential}`)
+    assert((await revise(revisionId)).status === 409, 'a stale edit was accepted')
+    const stale = await call(`/api/connections/${id}/credential`, {
+      method: 'PUT',
+      cookie: researcher,
+      body: { revisionId, credential: PROVIDER_KEY },
+    })
+    assert(stale.status === 409, `a key for the old address: ${stale.status}`)
+    receivedKeys.length = 0
+    await Bun.sleep(TEST_INTERVAL_MS)
+    const tested = dataOf<E2EConnection>((await testOf(id)).json)
+    assert(tested.problem === 'credential_missing', `problem ${tested.problem}`)
+    assert(receivedKeys.length === 0, 'the service was called without its key')
+    return status
+  })
+
+  await check('addresses the installation does not trust are refused (422)', async () => {
+    const refusals: [endpoint: string, reason: string][] = [
+      ['http://api.example.com/v1', 'https_required'],
+      ['http://127.0.0.1:5432', 'https_required'],
+      ['http://169.254.169.254/latest', 'https_required'],
+      ['https://user:senha@api.example.com/v1', 'invalid'],
+      ['https://api.example.com/v1?key=abc', 'invalid'],
+    ]
+    for (const [endpoint, reason] of refusals) {
+      const { status, json, text } = await call('/api/connections', {
+        cookie: researcher,
+        body: { ...NEW_CONNECTION, endpoint },
+      })
+      assert(status === 422 && text.includes(reason), `${endpoint}: ${status} ${text}`)
+      expectEnvelopeError(json, 'VALIDATION_ERROR')
+    }
+    return 422
+  })
+
+  await check('a public name that leads inside is refused when it is used', async () => {
+    const { json } = await call('/api/connections', {
+      cookie: researcher,
+      body: { ...NEW_CONNECTION, name: 'E2E interna', endpoint: 'https://localhost:5432/v1' },
+    })
+    const { status, json: tested } = await testOf(dataOf<E2EConnection>(json).id)
+    const { problem, reachability } = dataOf<E2EConnection>(tested)
+    assert(problem === 'private_address', `problem ${problem}`)
+    assert(reachability === 'unreachable', `reachability ${reachability}`)
+    return status
+  })
+
+  await check('a refused key is not repeated in the error (400)', async () => {
+    const credential = 'sk-e2e com espaço'
+    const { status, text } = await call('/api/connections', {
+      cookie: researcher,
+      body: { ...NEW_CONNECTION, credential },
+    })
+    assert(status === 400, `status ${status}`)
+    assert(!text.includes('sk-e2e'), 'the key came back in the error')
+    return status
+  })
+
+  await check('a connection is disabled and enabled again', async () => {
+    assert(connection, 'no connection')
+    const set = async (enabled: boolean) =>
+      dataOf<E2EConnection>(
+        (
+          await call(`/api/connections/${connection?.id}`, {
+            method: 'PUT',
+            cookie: researcher,
+            body: { enabled },
+          })
+        ).json
+      )
+    assert(!(await set(false)).enabled, 'still enabled')
+    assert((await set(true)).enabled, 'still disabled')
+    return 200
+  })
+}
 
 await check('sending a creation again returns its session, with a single call room', async () => {
   assert(defaultPipeline, 'no default pipeline')

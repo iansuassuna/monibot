@@ -1,7 +1,8 @@
-import { CONNECTION_REACHABILITIES } from '@monibot/types'
+import { CONNECTION_REACHABILITIES, type ConnectionProblem, type ModelOption } from '@monibot/types'
 import {
   boolean,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -45,6 +46,13 @@ export const connectionRevisions = pgTable(
     /** From the API's last test: the worker may be on another network. */
     reachability: connectionReachabilityEnum('reachability').notNull().default('not_verified'),
     checkedAt: timestamp('checked_at', { withTimezone: true }),
+    problem: text('problem').$type<ConnectionProblem>(),
+    credentialProved: boolean('credential_proved'),
+    /** What the service said it offers. */
+    models: jsonb('models')
+      .$type<Omit<ModelOption, 'connectionRevisionId'>[]>()
+      .notNull()
+      .default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique('connection_revisions_number_unique').on(table.connectionId, table.revision)]

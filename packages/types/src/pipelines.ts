@@ -2,10 +2,7 @@ import { z } from 'zod'
 import { uuidSchema } from './common'
 import { RETRIEVAL_DEFAULT_MIN_SCORE, RETRIEVAL_DEFAULT_TOP_K } from './constants'
 import { inferenceConfigSchema } from './inference'
-import { type HostedLlm, hostedLlmFor, TUTOR_TEMPERATURE } from './llm'
-
-/** `llmProvider` of a model that runs in the deployment's own Ollama; any other value is a host. */
-export const LOCAL_LLM_PROVIDER = 'ollama'
+import { type HostedLlm, hostedLlmFor, LOCAL_LLM_PROVIDER, TUTOR_TEMPERATURE } from './llm'
 
 /**
  * Speech models, the same for every session of a deployment. Parsed by the API, which shows and
