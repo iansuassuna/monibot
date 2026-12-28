@@ -36,20 +36,35 @@ export function TutoringRoom({ sessionId, siteHeader }: TutoringRoomProps) {
   if (session.isPending) {
     return (
       <RoomScreen siteHeader={siteHeader}>
+        {/* As tall as the entry screen with a two-line title, and the margin is its line of help:
+            centered, a shorter card would jump. */}
         <Card
           aria-busy="true"
           aria-label="Carregando sala de monitoria"
-          className="w-full max-w-lg gap-5 rounded-xl p-6 sm:p-7"
+          className="mb-9 w-full max-w-lg gap-5 rounded-xl p-6 sm:p-7"
         >
           <div className="flex items-center gap-2">
-            <Skeleton className="h-6 w-28 rounded-full" />
-            <Skeleton className="h-6 w-32 rounded-full" />
+            <Skeleton className="h-6.5 w-28 rounded-full" />
+            <Skeleton className="h-6.5 w-32 rounded-full" />
           </div>
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-7 w-4/5" />
-            <Skeleton className="h-4 w-1/2" />
+          <div className="flex flex-col gap-1">
+            <div className="flex h-15 flex-col justify-around">
+              <Skeleton className="h-5.5 w-4/5" />
+              <Skeleton className="h-5.5 w-1/2" />
+            </div>
+            <div className="flex h-9 items-center sm:h-4.5">
+              <Skeleton className="h-3.5 w-3/5" />
+            </div>
           </div>
-          <Skeleton className="h-32 w-full rounded-xl" />
+          <div className="flex h-20 flex-col justify-around sm:h-10">
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-3/4" />
+          </div>
+          <Skeleton className="h-68 w-full rounded-xl sm:h-46.5" />
+          <div className="flex flex-col gap-2.5">
+            <Skeleton className="h-25 w-full rounded-xl sm:h-16" />
+            <Skeleton className="h-34 w-full rounded-xl sm:h-25" />
+          </div>
           <Skeleton className="h-11 w-full rounded-lg" />
         </Card>
       </RoomScreen>
