@@ -127,7 +127,6 @@ export const checkTts = (
       input: 'Teste.',
       response_format: 'pcm',
       speed: 1,
-      sample_rate: 24_000,
     }),
     async (response) => {
       if (/json|text/.test(response.headers.get('content-type') ?? '')) return 'bad_response'
