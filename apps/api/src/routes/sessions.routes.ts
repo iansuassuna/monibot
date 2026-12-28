@@ -5,6 +5,7 @@ import {
   createTutoringSessionSchema,
   idParamsSchema,
   listTutoringSessionsQuerySchema,
+  sessionConnectionsRequestSchema,
   workerInferenceConfigSchema,
 } from '@monibot/types'
 import { Hono } from 'hono'
@@ -14,10 +15,12 @@ import { requireResearcher, requireSession } from '../middlewares/auth.middlewar
 import { requireAgentSecret } from '../middlewares/internal-auth.middleware'
 import { publishAgentEvent, publishAgentSpeech } from '../services/agent-events.service'
 import { createSession, endSession } from '../services/call.service'
+import { openSessionConnections } from '../services/connections.service'
 import { reportAgentPresence } from '../services/session-events.service'
 import { listParticipants } from '../services/session-participants.service'
 import {
   getSessionForAgent,
+  getSessionRow,
   getStudentSession,
   listOpenSessions,
   listSessions,
@@ -42,6 +45,18 @@ export const sessionsRoutes = new Hono()
   )
   .get('/:id/summary', requireSession, validate('param', idParamsSchema), async (c) =>
     c.json(success(await getStudentSession(c.req.valid('param').id)), 200)
+  )
+  .post(
+    '/:id/connections',
+    requireAgentSecret,
+    validate('param', idParamsSchema),
+    validate('json', sessionConnectionsRequestSchema),
+    async (c) => {
+      const session = await getSessionRow(c.req.valid('param').id)
+      const opened = await openSessionConnections(session, c.req.valid('json').grant)
+      c.header('Cache-Control', 'no-store')
+      return c.json(success(opened), 200)
+    }
   )
   .post('/:id/end', requireResearcher, validate('param', idParamsSchema), async (c) =>
     c.json(success(await endSession(c.req.valid('param').id)), 200)

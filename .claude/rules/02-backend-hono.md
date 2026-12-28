@@ -98,6 +98,7 @@ Every error response is:
 
 - `connections.service.ts` is the only place that reads `connection_credentials`. A credential goes in and never comes out: no DTO, error, log or export has it, not even in part. Report a failure by its code (`CONNECTION_PROBLEMS`), never by the service's own words, which can quote the key.
 - Another endpoint is another revision, and its credential is typed again. Another credential keeps the revision.
+- The worker gets credentials only from `POST /sessions/:id/connections`, with `x-agent-secret` and the grant of its dispatch (`session-grant.ts`). The session's own pipeline says which: never add a lookup by connection id.
 - The environment's connections (`environmentConnections`) are read-only and have no row.
 
 ## External calls

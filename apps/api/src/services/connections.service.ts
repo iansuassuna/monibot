@@ -4,6 +4,7 @@ import {
   connections,
   type DbExecutor,
   getDb,
+  type TutoringSessionRow,
 } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
 import { checkEndpoint, createPinnedFetch, EndpointRefusedError } from '@monibot/outbound'
@@ -13,12 +14,15 @@ import {
   type CreateConnection,
   type CreateConnectionRevision,
   environmentConnections,
+  type SessionConnections,
   type SetConnectionCredential,
   stagesOfConnection,
+  storedPipelineConfigSchema,
   type UpdateConnection,
+  workerConnectionsOf,
 } from '@monibot/types'
 import { and, desc, eq, sql } from 'drizzle-orm'
-import { credentialVault, env, hostedLlm, trustedEndpoints } from '../env'
+import { credentialVault, env, hostedLlm, sessionGrants, trustedEndpoints } from '../env'
 import { type ProbeResult, probeConnection } from '../lib/connection-probe'
 import type { CredentialVault } from '../lib/credential-vault'
 import { HttpError, notFound } from '../lib/http-error'
@@ -339,4 +343,49 @@ export async function testConnection(id: string): Promise<Connection> {
       )
     )
   return getConnection(id)
+}
+
+const unavailable = (reason: string) =>
+  new HttpError(409, 'PIPELINE_UNAVAILABLE', 'A connection of this session cannot be used', {
+    reason,
+  })
+
+/**
+ * What the worker needs to reach the services of one session, credentials included. Which ones
+ * comes from the session's own copy of the pipeline and never from the request: there is no way to
+ * ask for a connection by its id. The environment's connections are left out, since the worker has
+ * its own.
+ */
+export async function openSessionConnections(
+  session: Pick<TutoringSessionRow, 'id' | 'status' | 'pipeline'>,
+  grant: string
+): Promise<SessionConnections> {
+  if (!sessionGrants?.verify(grant, session.id, Date.now())) {
+    throw new HttpError(403, 'FORBIDDEN', 'The grant is not valid for this session')
+  }
+  if (session.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
+  if (!session.pipeline) return { connections: [] }
+  const config = storedPipelineConfigSchema.parse(session.pipeline.config)
+  if (config.schemaVersion !== 2) return { connections: [] }
+
+  const environment = new Set(ENVIRONMENT.map(({ revisionId }) => revisionId))
+  const wanted = workerConnectionsOf(config).filter((id) => !environment.has(id))
+  if (wanted.length === 0) return { connections: [] }
+  const managed = new Map(
+    (await readRevisions()).map(describeManaged).map((known) => [known.revisionId, known])
+  )
+  const opened = await Promise.all(
+    wanted.map(async (revisionId) => {
+      const connection = managed.get(revisionId)
+      if (!connection) throw unavailable('connection_unknown')
+      if (!connection.enabled) throw unavailable('connection_disabled')
+      if (connection.credential === 'missing') throw unavailable('credential_missing')
+      const { adapterId, endpoint } = connection
+      const credential =
+        connection.credential === 'set' ? (await openCredential(revisionId)).credential : null
+      return { revisionId, adapterId, endpoint, credential }
+    })
+  )
+  logger.info('Connections handed to the worker', { sessionId: session.id, count: opened.length })
+  return { connections: opened }
 }
