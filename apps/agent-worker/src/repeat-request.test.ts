@@ -17,21 +17,13 @@ function createRequest() {
 }
 
 describe('RepeatRequest', () => {
-  test('its words are shown once, even when a noise makes it start again', () => {
+  test('an answer that starts afterwards is not taken for it', () => {
     const { request, said } = createRequest()
     request.ask()
     expect(said.map(({ text }) => text)).toEqual([REPEAT_REQUEST])
     expect(request.isCurrent).toBe(true)
-    expect(request.takeText()).toBe(REPEAT_REQUEST)
-    expect(request.takeText()).toBeUndefined()
-  })
-
-  test('an answer that starts afterwards is not taken for it', () => {
-    const { request, said } = createRequest()
-    request.ask()
     for (const speech of said) speech.finished = true
     expect(request.isCurrent).toBe(false)
-    expect(request.takeText()).toBeUndefined()
   })
 
   test('a student who repeats before being asked to is not asked', () => {
@@ -39,13 +31,13 @@ describe('RepeatRequest', () => {
     request.ask()
     request.onStudentSpeaking()
     expect(said[0]?.interrupted).toBe(true)
-    expect(request.takeText()).toBeUndefined()
+    expect(request.isCurrent).toBe(false)
   })
 
   test('talking over it is left to the voice session', () => {
     const { request, said } = createRequest()
     request.ask()
-    request.takeText()
+    request.onPlaying()
     request.onStudentSpeaking()
     expect(said[0]?.interrupted).toBe(false)
   })

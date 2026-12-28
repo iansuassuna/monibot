@@ -138,9 +138,11 @@ export function useSessions() {
   - `AgentStatePill` shows one moving cue per state, the same in every condition. The panel's `panel-arrival` runs only when the student opens the panel, never when the call opens with it.
   - Skeletons have the height of what they stand for.
   - In the evaluation, every point of a scale reacts exactly alike: same color, time and size, and no surface sliding between options. Choosing an answer never moves the page or the focus.
+  - MoniBot's message grows while he speaks (`agent-message.tsx`): words fade in where they stay, and only the surface, the caption and, on a new line, the list (`followGrowth`) travel. The three must restart together, or the caption jumps. The list needs its clipping parent: a translated list changes the height to scroll.
+  - A click that swaps what is under the finger must drop the second half of a double tap (`isRepeatedTap` in `src/lib/repeated-tap.ts`), counted from when the new content shows. In the evaluation it recorded answers that nobody chose.
   - Use `CollapsibleReveal` for expanding content: Radix zeroes the duration of its own node while measuring, so the transition sits on an inner element.
 - Respect `prefers-reduced-motion` per interaction: the global rule zeroes CSS durations, but not delays, JavaScript scrolling or the Web Animations API. Keep keyboard focus, data updates and screen-reader announcements immediate.
-- **Before declaring it done**, compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.
+- **Before declaring it done**, follow *Como revisar um movimento* in `DESIGN.md`, and compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.
 - A visual change that students see is a change to the study's interface: record it, dated, in the methodology (`docs/REFATORACAO.md`).
 
 ## Styling

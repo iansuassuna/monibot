@@ -34,11 +34,9 @@ export class RepeatRequest {
     return this.speech?.done() === false
   }
 
-  /** The text to show when the request starts to be heard; it may start again after a noise. */
-  takeText(): string | undefined {
-    if (!this.isCurrent || this.isHeard) return undefined
-    this.isHeard = true
-    return REPEAT_REQUEST
+  /** MoniBot began to be heard. */
+  onPlaying(): void {
+    if (this.isCurrent) this.isHeard = true
   }
 
   /** The student speaks before hearing the request: it would come late. */

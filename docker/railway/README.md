@@ -87,6 +87,7 @@ Um `apply` reinicia o `postgres` e o `lk-jwt-service`, que usam imagens prontas.
 - O cadastro é só por convite: a tela de cadastro pede o código que está em `AUTH_SIGN_UP_CODE`, nas variáveis da `api` no Railway. O Railway gera o código. Envie-o só a quem vai testar. Para trocá-lo, gere outro valor nas variáveis e rode `deploy`.
 - Não crie as contas de teste do README principal, que têm senha conhecida.
 - Para promover um pesquisador, rode o `update` do README principal no banco. Há dois caminhos: entrar no contêiner com `railway ssh --service postgres` e abrir `psql -U monibot`, ou abrir um proxy TCP para a porta 5432 do `postgres` e conectar de fora. O proxy deixa o banco aberto na internet, protegido só pela senha: remova-o assim que terminar.
+- `railway ssh` precisa de uma chave SSH registrada na sua conta do Railway. Sem ela, o `pg_dump` de um backup também não funciona: registre a chave antes do dia em que for precisar.
 - `test:e2e` contra o Railway passa pelo site (`API_BASE_URL` e `WEB_ORIGIN` com o endereço do `web`) e precisa do banco pelo proxy TCP (`DATABASE_URL`), além de `AUTH_SIGN_UP_CODE`.
 - O speaches carrega o Whisper e o Piper ao iniciar (`start.sh`) e registra `warm-up done` no log: espere essa linha antes de chamar alguém. O Ollama faz o mesmo com o modelo de embeddings, com a mesma linha no log.
 - Mesmo aquecido, o Whisper pode demorar: o processador é compartilhado, e o tempo varia de uma chamada para outra. Quando uma fala passa de 30 s, o MoniBot pede ao aluno que repita (`docs/REFATORACAO.md`, 6.2).

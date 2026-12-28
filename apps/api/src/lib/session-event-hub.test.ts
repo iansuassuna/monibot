@@ -43,6 +43,16 @@ describe('SessionEventHub', () => {
     ])
   })
 
+  test('what MoniBot is saying reaches who is watching, and no later snapshot', async () => {
+    hub.reportAgentPresence(SESSION, 'joined')
+    const speech = { speechId: '00000000-0000-4000-8000-000000000001', at: 3, text: 'Pense em' }
+    const { received } = await watch()
+    expect(hub.publishAgentSpeech(SESSION, speech)).toBe(1)
+    expect(received.at(-1)).toEqual({ type: 'agent-speech', data: speech })
+    const late = await watch()
+    expect(JSON.stringify(late.received)).not.toContain(speech.text)
+  })
+
   test('a state reported late does not replace a newer one', async () => {
     hub.reportAgentPresence(SESSION, 'joined')
     hub.publishAgentState(SESSION, { state: 'speaking', at: 5 })

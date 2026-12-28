@@ -1,4 +1,4 @@
-import type { AgentSource, AgentState, AgentStateEvent } from '@monibot/types'
+import type { AgentSource, AgentSpeechEvent, AgentState, AgentStateEvent } from '@monibot/types'
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 
@@ -7,6 +7,8 @@ export interface TranscriptEntry {
   role: 'student' | 'agent'
   text: string
   at: number
+  /** MoniBot is still saying it: the text grows until the final one arrives. */
+  live?: boolean
 }
 
 interface AgentStateStore {
@@ -25,6 +27,7 @@ interface AgentStateStore {
   /** Whether MoniBot has been in the call since this page began to follow the session. */
   agentArrived: boolean
   applyEvent: (event: AgentStateEvent) => void
+  applySpeech: (event: AgentSpeechEvent) => void
   applyPresence: (present: boolean) => void
   reset: () => void
 }
@@ -66,12 +69,12 @@ export const useAgentStateStore = create<AgentStateStore>()(
             else transcript[partial] = entry
           }
           if (event.agentResponse) {
-            transcript.push({
-              id: `${turnId}-agent`,
-              role: 'agent',
-              text: event.agentResponse,
-              at: event.at,
-            })
+            const id = `${event.speechId ?? turnId}-agent`
+            const spoken = transcript.findIndex((shown) => shown.id === id)
+            const entry = { id, role: 'agent', text: event.agentResponse, at: event.at } as const
+            if (spoken === -1) transcript.push(entry)
+            // It keeps its place and the time it began, even if the student has spoken since.
+            else transcript[spoken] = { ...entry, at: transcript[spoken]?.at ?? event.at }
           }
           const sources = event.sources ?? current.sources
           return {
@@ -81,6 +84,19 @@ export const useAgentStateStore = create<AgentStateStore>()(
             sources,
             sourcesShown: current.sourcesShown || sources.length > 0,
           }
+        }),
+      applySpeech: ({ speechId, at, text }) =>
+        set((current) => {
+          const id = `${speechId}-agent`
+          const index = current.transcript.findIndex((shown) => shown.id === id)
+          const shown = current.transcript[index]
+          if (!shown) {
+            const entry = { id, role: 'agent', text, at, live: true } as const
+            return { transcript: [...current.transcript, entry] }
+          }
+          // The final text has already arrived, or the words came out of order.
+          if (!shown.live || text.length <= shown.text.length) return current
+          return { transcript: current.transcript.with(index, { ...shown, text }) }
         }),
       applyPresence: (present) =>
         set((current) => ({

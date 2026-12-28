@@ -20,8 +20,8 @@ export type AgentSource = z.infer<typeof agentSourceSchema>
 
 /**
  * `studentTranscript` accompanies the first event of a complete question (`searching_rag` or
- * `thinking`); `sources` accompany `speaking`; `agentResponse` comes once the answer ends, or
- * with `speaking` when MoniBot asks the student to repeat a question.
+ * `thinking`); `sources` accompany `speaking`; `agentResponse` comes once a speech ends, with only
+ * the part that was heard.
  */
 export const agentStateEventSchema = z.object({
   state: agentStateSchema,
@@ -31,9 +31,21 @@ export const agentStateEventSchema = z.object({
   turnId: uuidSchema.optional(),
   studentTranscript: z.string().optional(),
   agentResponse: z.string().optional(),
+  /** The speech that `agentResponse` completes, whose words the page may already show. */
+  speechId: uuidSchema.optional(),
   sources: z.array(agentSourceSchema).optional(),
 })
 export type AgentStateEvent = z.infer<typeof agentStateEventSchema>
+
+/** What MoniBot has said so far, sent as the voice reaches each word. Never recorded. */
+export const agentSpeechEventSchema = z.object({
+  speechId: uuidSchema,
+  /** Worker wall-clock time (ms since epoch). */
+  at: z.number().int().nonnegative(),
+  /** From the beginning of the speech, so a lost event loses no words. */
+  text: z.string().min(1),
+})
+export type AgentSpeechEvent = z.infer<typeof agentSpeechEventSchema>
 
 /** Result of relaying an agent event to the session's live viewers (SSE). */
 export const agentEventDeliverySchema = z.object({

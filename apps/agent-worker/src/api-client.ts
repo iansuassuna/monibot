@@ -3,6 +3,7 @@ import {
   type AgentEventDelivery,
   type AgentPresenceResult,
   type AgentPresenceState,
+  type AgentSpeechEvent,
   type AgentStateEvent,
   agentCallCredentialsSchema,
   agentEventDeliverySchema,
@@ -93,6 +94,18 @@ export function sendAgentEvent(
 ): Promise<AgentEventDelivery> {
   return request(
     `/api/sessions/${sessionId}/agent-events`,
+    { method: 'POST', body: event },
+    agentEventDeliverySchema
+  )
+}
+
+/** Relays what MoniBot has said so far to the same pages. */
+export function sendAgentSpeech(
+  sessionId: string,
+  event: AgentSpeechEvent
+): Promise<AgentEventDelivery> {
+  return request(
+    `/api/sessions/${sessionId}/agent-speech`,
     { method: 'POST', body: event },
     agentEventDeliverySchema
   )

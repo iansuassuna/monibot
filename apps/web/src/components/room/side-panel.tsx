@@ -11,6 +11,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { sourceDetail } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useAgentStateStore } from '@/stores/agent-state-store'
+import { AgentMessage } from './agent-message'
 import { useTranscriptScroll } from './transcript-scroll'
 
 const INLINE_ACTIVITY_LABELS: Partial<Record<AgentState, string>> = {
@@ -81,7 +82,8 @@ export function SidePanel({ arriving }: SidePanelProps) {
   const transcript = useAgentStateStore((state) => state.transcript)
   const sources = useAgentStateStore((state) => state.sources)
   const sourcesShown = useAgentStateStore((state) => state.sourcesShown)
-  const { content, away, jumpToLatest } = useTranscriptScroll()
+  const { content, away, jumpToLatest, followGrowth } = useTranscriptScroll()
+  const isGrowing = agentState === 'speaking' && transcript.at(-1)?.live === true
   const inlineActivity = INLINE_ACTIVITY_LABELS[agentState]
   // Reopening the panel should paint existing history immediately.
   const [history] = useState(() => new Set(transcript.map((entry) => entry.id)))
@@ -118,72 +120,70 @@ export function SidePanel({ arriving }: SidePanelProps) {
           </div>
 
           <ScrollArea className="min-h-0 flex-1">
-            <div
-              ref={content}
-              className="typeset-chat flex min-h-full flex-col gap-3 p-4"
-              aria-live="polite"
-              aria-relevant="additions text"
-            >
-              {transcript.length === 0 && !inlineActivity ? (
-                <Empty className="my-auto border py-8">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <MessagesSquare aria-hidden="true" />
-                    </EmptyMedia>
-                    <EmptyTitle>Conversa pronta</EmptyTitle>
-                    <EmptyDescription>
-                      Faça sua pergunta em voz alta. A conversa aparece aqui.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              ) : (
-                transcript.map((entry) => {
-                  const isStudent = entry.role === 'student'
-                  const speakerLabel = isStudent ? 'Você' : 'MoniBot'
-                  return (
-                    <div
-                      key={entry.id}
-                      className={cn(
-                        'flex flex-col gap-1',
-                        !history.has(entry.id) && 'transcript-arrival',
-                        isStudent ? 'items-end' : 'items-start'
-                      )}
-                    >
-                      <div
-                        className={cn(
-                          'break-words rounded-2xl px-3.5 py-2.5 text-[13px] leading-[1.6]',
-                          isStudent
-                            ? 'max-w-[88%] rounded-br-sm bg-primary text-primary-foreground'
-                            : 'max-w-[92%] rounded-bl-sm border border-border bg-muted text-foreground'
-                        )}
-                      >
-                        {entry.text}
+            <div className="flex min-h-full flex-col overflow-y-clip">
+              <div
+                ref={content}
+                className="typeset-chat flex flex-1 flex-col gap-3 p-4"
+                aria-live="polite"
+                aria-relevant="additions text"
+                // Read once, when MoniBot finishes, and not again at every word.
+                aria-busy={isGrowing}
+              >
+                {transcript.length === 0 && !inlineActivity ? (
+                  <Empty className="my-auto border py-8">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <MessagesSquare aria-hidden="true" />
+                      </EmptyMedia>
+                      <EmptyTitle>Conversa pronta</EmptyTitle>
+                      <EmptyDescription>
+                        Faça sua pergunta em voz alta. A conversa aparece aqui.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                ) : (
+                  transcript.map((entry) => {
+                    const time = formatTurnTimestamp(entry.at)
+                    const arrival = !history.has(entry.id) && 'transcript-arrival'
+                    if (entry.role === 'agent')
+                      return (
+                        <div
+                          key={entry.id}
+                          className={cn('flex flex-col items-start gap-1', arrival)}
+                        >
+                          <AgentMessage
+                            text={entry.text}
+                            caption={`MoniBot · ${time}`}
+                            onGrow={followGrowth}
+                          />
+                        </div>
+                      )
+                    return (
+                      <div key={entry.id} className={cn('flex flex-col items-end gap-1', arrival)}>
+                        <div className="max-w-[88%] break-words rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-[13px] text-primary-foreground leading-[1.6]">
+                          {entry.text}
+                        </div>
+                        <span className="pr-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                          Você · {time}
+                        </span>
                       </div>
-                      <span
-                        className={cn(
-                          'font-mono text-[11px] text-muted-foreground tabular-nums',
-                          isStudent ? 'pr-1' : 'pl-1'
-                        )}
-                      >
-                        {speakerLabel} · {formatTurnTimestamp(entry.at)}
-                      </span>
-                    </div>
-                  )
-                })
-              )}
+                    )
+                  })
+                )}
 
-              {inlineActivity && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="flex items-center gap-2 self-start rounded-xl border border-border bg-muted/80 px-3 py-2 text-[12.5px] text-muted-foreground"
-                >
-                  <span>{inlineActivity}</span>
-                  <span className="text-agent-searching-fg">
-                    <CalmThreeDots />
-                  </span>
-                </div>
-              )}
+                {inlineActivity && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center gap-2 self-start rounded-xl border border-border bg-muted/80 px-3 py-2 text-[12.5px] text-muted-foreground"
+                  >
+                    <span>{inlineActivity}</span>
+                    <span className="text-agent-searching-fg">
+                      <CalmThreeDots />
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </ScrollArea>
         </section>

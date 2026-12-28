@@ -43,3 +43,55 @@ describe('sourcesShown', () => {
     expect(sourcesShown()).toBe(false)
   })
 })
+
+describe('applySpeech', () => {
+  const FIRST = '00000000-0000-4000-8000-000000000001'
+  const store = () => useAgentStateStore.getState()
+  const texts = () => store().transcript.map(({ text }) => text)
+
+  beforeEach(() => store().reset())
+
+  test('one message grows and is then replaced by the final text', () => {
+    store().applySpeech({ speechId: FIRST, at: 1, text: 'Pense' })
+    store().applySpeech({ speechId: FIRST, at: 2, text: 'Pense em' })
+    expect(texts()).toEqual(['Pense em'])
+    const id = store().transcript[0]?.id
+    store().applyEvent({
+      state: 'idle',
+      at: 3,
+      speechId: FIRST,
+      agentResponse: 'Pense em um laço.',
+    })
+    expect(store().transcript).toEqual([
+      { id: id ?? '', role: 'agent', text: 'Pense em um laço.', at: 1 },
+    ])
+  })
+
+  test('words that arrive late change nothing', () => {
+    store().applySpeech({ speechId: FIRST, at: 2, text: 'Pense em um' })
+    store().applySpeech({ speechId: FIRST, at: 1, text: 'Pense' })
+    expect(texts()).toEqual(['Pense em um'])
+    // Interrupted: the final text may be shorter than what was still on its way.
+    store().applyEvent({ state: 'listening', at: 3, speechId: FIRST, agentResponse: 'Pense em' })
+    store().applySpeech({ speechId: FIRST, at: 4, text: 'Pense em um laço' })
+    expect(texts()).toEqual(['Pense em'])
+  })
+
+  test('an interrupted answer stays above the question that interrupted it', () => {
+    store().applySpeech({ speechId: FIRST, at: 1, text: 'Pense' })
+    store().applyEvent({ state: 'thinking', at: 2, turnId: 'b', studentTranscript: 'Espera' })
+    store().applyEvent({
+      state: 'thinking',
+      at: 3,
+      turnId: 'a',
+      speechId: FIRST,
+      agentResponse: 'Pense em',
+    })
+    expect(texts()).toEqual(['Pense em', 'Espera'])
+  })
+
+  test('an answer whose words never arrived still shows when it ends', () => {
+    store().applyEvent({ state: 'idle', at: 1, turnId: 'a', agentResponse: 'Pense.' })
+    expect(texts()).toEqual(['Pense.'])
+  })
+})

@@ -2,6 +2,7 @@ import { createLogger } from '@monibot/logger'
 import {
   AGENT_PRESENCE_HEARTBEAT_MS,
   type AgentPresenceState,
+  type AgentSpeechEvent,
   type AgentStateEvent,
   type SessionEvent,
   type SessionSnapshot,
@@ -120,6 +121,12 @@ export class SessionEventHub {
       session.agentState = { state: event.state, at: event.at }
     }
     return this.#publish(session, { type: 'agent-state', data: event })
+  }
+
+  /** Returns how many watchers the words reached. A page that connects later waits for the next. */
+  publishAgentSpeech(sessionId: string, event: AgentSpeechEvent): number {
+    const session = this.#sessions.get(sessionId)
+    return session ? this.#publish(session, { type: 'agent-speech', data: event }) : 0
   }
 
   /** Records a presence report; watchers only hear of it when MoniBot arrives or leaves. */
