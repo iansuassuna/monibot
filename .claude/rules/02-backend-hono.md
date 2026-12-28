@@ -110,7 +110,7 @@ Every error response is:
 ## External calls
 
 - Ollama (`/api/embed`, `/api/chat`), LiveKit server SDK, and Matrix client-server API calls live in their own service files with a timeout (`AbortSignal.timeout(ms)`) and map failures to `UPSTREAM_UNAVAILABLE`.
-- Anything a researcher can point somewhere (a connection) is called through `createPinnedFetch` of `@monibot/outbound`, never `fetch`. The services in the environment are trusted and use `fetch`.
+- Anything a researcher can point somewhere (a connection) is called through `createPinnedFetch` or `createPinnedConnect` (WebSocket) of `@monibot/outbound`, never `fetch`. The services in the environment are trusted and use `fetch`.
 - Measure retrieval latency with `performance.now()` inside the service and return it (`ragLatencyMs`) — the route never times anything.
 
 ## Verification

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { createPinnedFetch, parseTrustedEndpoints } from '@monibot/outbound'
+import { createPinnedConnect, createPinnedFetch, parseTrustedEndpoints } from '@monibot/outbound'
 import { probeConnection } from './connection-probe'
 
-const servers: Bun.Server<undefined>[] = []
+const servers: { stop: (now: boolean) => unknown }[] = []
 const serve = (fetch: (request: Request) => Response | Promise<Response>) => {
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch })
   servers.push(server)
@@ -29,6 +29,7 @@ const probe = (
     endpoint,
     credential,
     fetch: createPinnedFetch({ trusted: parseTrustedEndpoints(new URL(endpoint).origin) }),
+    connect: createPinnedConnect({ trusted: parseTrustedEndpoints(new URL(endpoint).origin) }),
     timeoutMs,
   })
 
@@ -105,6 +106,7 @@ describe('probeConnection', () => {
       endpoint: 'https://a.example.com/v1',
       credential: 'certa',
       fetch: createPinnedFetch({ trusted: new Set(), lookup: async () => ['10.0.0.1'] }),
+      connect: createPinnedConnect({ trusted: new Set() }),
     })
     expect(result).toMatchObject({ reachability: 'unreachable', problem: 'private_address' })
   })
@@ -149,5 +151,62 @@ describe('probeConnection', () => {
       'llm llama3.1:8b',
       'embeddings nomic',
     ])
+  })
+})
+
+describe('probeConnection, ElevenLabs', () => {
+  /** As the real service does: opens for anyone, and only then says whether the key is good. */
+  function serveLive() {
+    const heard: string[] = []
+    const server = Bun.serve<{ key: string | null }>({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (request, self) =>
+        self.upgrade(request, { data: { key: request.headers.get('xi-api-key') } })
+          ? undefined
+          : new Response('<html>'),
+      websocket: {
+        open: (socket) => {
+          if (socket.data.key === 'certa') {
+            socket.send(JSON.stringify({ message_type: 'session_started', session_id: 's' }))
+            return
+          }
+          socket.send(JSON.stringify({ message_type: 'auth_error', error: 'chave errada' }))
+          socket.close()
+        },
+        message: (_socket, data) => void heard.push(String(data)),
+      },
+    })
+    servers.push(server)
+    return { endpoint: `http://127.0.0.1:${server.port}`, heard }
+  }
+
+  test('the credential is proved without any audio, and the models are live only', async () => {
+    const { endpoint, heard } = serveLive()
+    const result = await probe(endpoint, { adapterId: 'elevenlabs', credential: 'certa' })
+    expect(result).toMatchObject({
+      reachability: 'reachable',
+      problem: null,
+      credentialProved: true,
+    })
+    expect(result.models.map(({ stage, modes }) => [stage, modes])).toEqual([
+      ['stt', ['streaming']],
+      ['stt', ['streaming']],
+    ])
+    expect(heard).toEqual([])
+  })
+
+  test('a wrong key is told from a service of another kind and from none', async () => {
+    const { endpoint } = serveLive()
+    const problemAt = async (address: string) => {
+      const { reachability, problem, models } = await probe(address, {
+        adapterId: 'elevenlabs',
+        credential: 'errada',
+      })
+      return [reachability, problem, models.length]
+    }
+    expect(await problemAt(endpoint)).toEqual(['reachable', 'unauthorized', 0])
+    expect(await problemAt(serve(() => listing('m1')))).toEqual(['reachable', 'bad_response', 0])
+    expect(await problemAt('http://127.0.0.1:9')).toEqual(['unreachable', 'unreachable', 0])
   })
 })

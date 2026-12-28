@@ -49,7 +49,7 @@ export function PipelineDetails({ pipeline, ragEnabled }: PipelineDetailsProps) 
         <Row label="Detecção de fala" value={vad} />
         <Row
           label="Transcrição (STT)"
-          value={`${modelLabel(stt.model)} · ${stt.language}`}
+          value={`${modelLabel(stt.model)} · ${stt.language}${stt.isLive ? ' · ao vivo' : ''}`}
           id={stt.model}
         />
         <Row label="Síntese (TTS)" value={tts.voice} id={tts.model} />

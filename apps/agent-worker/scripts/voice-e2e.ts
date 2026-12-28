@@ -30,7 +30,9 @@ import {
   type AgentStateEvent,
   type AnswerEnding,
   agentStateEventSchema,
+  type SessionPipeline,
   sessionEventSchemas,
+  sttModeOf,
   studentCallCredentialsSchema,
   TUTOR_TEMPERATURE,
 } from '@monibot/types'
@@ -116,9 +118,11 @@ const session = (
     id: string
     ragEnabled: boolean
     avatarEnabled: boolean
+    pipeline: SessionPipeline | null
   }[]
 ).find(({ id }) => id === sessionId)
 if (!session) throw new Error(`Session ${sessionId} not found`)
+const isLive = sttModeOf(session.pipeline) === 'streaming'
 
 const { samples, rate } = await synthesizeQuestion()
 // Some Piper voices are 22 050 Hz, where 10 ms is not a whole number of samples.
@@ -137,6 +141,13 @@ const speechUpdates = new Map<string, number>()
 function noteSpeech(json: string) {
   const { speechId } = sessionEventSchemas['agent-speech'].parse(JSON.parse(json))
   speechUpdates.set(speechId, (speechUpdates.get(speechId) ?? 0) + 1)
+}
+
+/** The student's words before the end of the first question, as the page got them. */
+const studentWords: string[] = []
+function noteStudentSpeech(json: string) {
+  const { text } = sessionEventSchemas['student-speech'].parse(JSON.parse(json))
+  if (!events.some(({ studentTranscript }) => studentTranscript)) studentWords.push(text)
 }
 
 /** The page lets the student in once MoniBot is in the call. */
@@ -168,6 +179,7 @@ async function followSessionEvents(signal: AbortSignal): Promise<void> {
       if (!data) continue
       if (event === 'agent-state') recordEvent(data)
       if (event === 'agent-speech') noteSpeech(data)
+      if (event === 'student-speech') noteStudentSpeech(data)
       if (event === 'agent-presence' || event === 'snapshot') noteAgentPresence(event, data)
     }
   }
@@ -344,7 +356,9 @@ const interactions = (await apiJson(
   temperature: number | null
   ragLatencyMs: number
   retrievedChunkCount: number
-  sttLatencyMs: number
+  sttLatencyMs: number | null
+  sttFirstPartialMs: number | null
+  sttFinalizationMs: number | null
   llmTtftMs: number
   llmTotalLatencyMs: number
   ttsLatencyMs: number
@@ -405,6 +419,21 @@ const checks = [
       (session.ragEnabled
         ? (row?.ragLatencyMs ?? -1) >= 0
         : row?.ragLatencyMs === 0 && row.retrievedChunkCount === 0),
+  },
+  {
+    name: isLive
+      ? `the student's words reached the page while they spoke (${studentWords.length} times)`
+      : 'the question came whole, after the speech',
+    ok: isLive ? studentWords.some(Boolean) : studentWords.length === 0,
+  },
+  {
+    name: 'the transcription is measured by its own mode',
+    ok: isLive
+      ? row?.sttLatencyMs === null &&
+        (row.sttFirstPartialMs ?? 0) > 0 &&
+        (row.sttFinalizationMs ?? 0) > 0 &&
+        (row.sttFinalizationMs ?? 0) <= row.totalE2eLatencyMs
+      : (row?.sttLatencyMs ?? 0) > 0 && row?.sttFinalizationMs === null,
   },
   {
     name: 'session records what it was answered with',

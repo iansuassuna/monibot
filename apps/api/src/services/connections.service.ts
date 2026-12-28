@@ -9,7 +9,12 @@ import {
   type TutoringSessionRow,
 } from '@monibot/db'
 import { createLogger } from '@monibot/logger'
-import { checkEndpoint, createPinnedFetch, EndpointRefusedError } from '@monibot/outbound'
+import {
+  checkEndpoint,
+  createPinnedConnect,
+  createPinnedFetch,
+  EndpointRefusedError,
+} from '@monibot/outbound'
 import {
   type Connection,
   type ConnectionList,
@@ -35,6 +40,7 @@ import type { StageService } from '../lib/stage-check'
 const logger = createLogger('ConnectionsService')
 
 const pinnedFetch = createPinnedFetch({ trusted: trustedEndpoints })
+const connect = createPinnedConnect({ trusted: trustedEndpoints })
 
 export const ENVIRONMENT = environmentConnections({
   ollamaUrl: env.OLLAMA_BASE_URL,
@@ -83,6 +89,7 @@ async function describeEnvironment(
         credential: connection.id === 'env-hosted-llm' ? hostedLlm?.apiKey : undefined,
         // Set by whoever deploys, as every other service in the environment.
         fetch: (input, init) => fetch(input, init),
+        connect,
         timeoutMs: ENVIRONMENT_PROBE_TIMEOUT_MS,
       }),
     }
@@ -369,6 +376,7 @@ export async function openService(
       credential: own.id === 'env-hosted-llm' ? hostedLlm?.apiKey : undefined,
       // Set by whoever deploys, as every other service in the environment.
       fetch: (input, init) => fetch(input, init),
+      connect,
     }
   }
   const connection = (await readRevisions())
@@ -378,11 +386,11 @@ export async function openService(
   if (connection.credential === 'missing') return { problem: 'credential_missing' }
   const { adapterId, endpoint } = connection
   if (connection.credential !== 'set') {
-    return { adapterId, endpoint, credential: undefined, fetch: pinnedFetch }
+    return { adapterId, endpoint, credential: undefined, fetch: pinnedFetch, connect }
   }
   try {
     const { credential } = await openCredential(revisionId)
-    return { adapterId, endpoint, credential, fetch: pinnedFetch }
+    return { adapterId, endpoint, credential, fetch: pinnedFetch, connect }
   } catch (error) {
     logger.error('Could not open a connection credential', { revisionId, error })
     return { problem: 'credential_unreadable' }
@@ -411,6 +419,7 @@ async function probeManaged(connection: Connection): Promise<ProbeResult & { sea
     endpoint: connection.endpoint,
     credential: opened?.credential,
     fetch: pinnedFetch,
+    connect,
   })
   return { ...result, sealed: opened?.sealed }
 }

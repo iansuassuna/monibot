@@ -2,7 +2,13 @@ import { ReadableStream } from 'node:stream/web'
 import { normalizeLanguage, stt, type VAD, VADEventType } from '@livekit/agents'
 import type { AudioFrame } from '@livekit/rtc-node'
 import { createLogger } from '@monibot/logger'
-import { type Question, QuestionAssembler, type SpeechPhase } from './question-assembler'
+import type { LiveTranscriber, LiveTranscription } from './live-transcriber'
+import {
+  type PendingSpeech,
+  type Question,
+  QuestionAssembler,
+  type SpeechPhase,
+} from './question-assembler'
 
 const logger = createLogger('QuestionStream')
 
@@ -12,9 +18,14 @@ const logger = createLogger('QuestionStream')
  */
 const TRANSCRIPTION_TIMEOUT_MS = 30_000
 
+/** What transcribes: each stretch of speech after its end, or while it is spoken. */
+export type Recognizer =
+  | { mode: 'batch'; stt: stt.STT }
+  | { mode: 'streaming'; transcriber: LiveTranscriber }
+
 interface QuestionStreamOptions {
   vad: VAD
-  stt: stt.STT
+  recognizer: Recognizer
   language: string
   /** See `QuestionAssembler`. */
   onResumed: () => void
@@ -23,6 +34,13 @@ interface QuestionStreamOptions {
   /** See `QuestionAssembler`. */
   onCaption?: (text: string) => void
   transcriptionTimeoutMs?: number
+}
+
+/** A stretch of speech being transcribed as it is spoken. */
+interface LiveSpeechInProgress {
+  transcription: LiveTranscription
+  abort: AbortController
+  firstPartialMs: number | null
 }
 
 /**
@@ -81,13 +99,30 @@ export class QuestionStream {
     }
 
     const transcribeSpeech = async () => {
+      const { recognizer } = this.options
       let queue = Promise.resolve()
+      let live: LiveSpeechInProgress | undefined
       for await (const event of vadStream) {
-        if (event.type === VADEventType.START_OF_SPEECH) this.assembler.onSpeechStart()
+        if (event.type === VADEventType.INFERENCE_DONE) {
+          for (const frame of event.frames) live?.transcription.push(frame)
+        }
+        if (event.type === VADEventType.START_OF_SPEECH) {
+          const speech = this.assembler.onSpeechStart()
+          if (recognizer.mode === 'batch') continue
+          const startedAt = Date.now() - event.speechDuration
+          live = this.startLive(recognizer.transcriber, speech, startedAt, abort.signal)
+          // They reach back to a little before the speech. The next ones come as inferences.
+          for (const frame of event.frames) live.transcription.push(frame)
+        }
         if (event.type !== VADEventType.END_OF_SPEECH) continue
         const endedAt = Date.now() - event.silenceDuration - event.inferenceDuration
         this.assembler.onSpeechEnd()
-        queue = queue.then(() => this.transcribe(event.frames, endedAt, abort.signal))
+        const settle =
+          recognizer.mode === 'batch'
+            ? () => this.transcribe(recognizer.stt, event.frames, endedAt, abort.signal)
+            : live && this.finishLive(live, endedAt, abort.signal)
+        live = undefined
+        if (settle) queue = queue.then(settle)
       }
       await queue
     }
@@ -126,17 +161,70 @@ export class QuestionStream {
     })
   }
 
-  private async transcribe(
+  private startLive(
+    transcriber: LiveTranscriber,
+    speech: PendingSpeech,
+    startedAt: number,
+    signal: AbortSignal
+  ): LiveSpeechInProgress {
+    const abort = new AbortController()
+    const live: LiveSpeechInProgress = {
+      abort,
+      firstPartialMs: null,
+      transcription: transcriber.start({
+        signal: AbortSignal.any([signal, abort.signal]),
+        onPartial: (text) => {
+          if (text) live.firstPartialMs ??= Math.max(0, Date.now() - startedAt)
+          this.assembler.onPartial(speech, text)
+        },
+      }),
+    }
+    return live
+  }
+
+  /** Asks for the final text at once. What it returns hands it over, when its turn comes. */
+  private finishLive(
+    { transcription, abort, firstPartialMs }: LiveSpeechInProgress,
+    endedAt: number,
+    signal: AbortSignal
+  ): () => Promise<void> {
+    const { transcriptionTimeoutMs = TRANSCRIPTION_TIMEOUT_MS } = this.options
+    const timer = setTimeout(
+      () => abort.abort(new DOMException('No final text in time', 'TimeoutError')),
+      transcriptionTimeoutMs
+    )
+    const finished = transcription.finish().finally(() => clearTimeout(timer))
+    // The failure is told when its turn comes, maybe after another speech is settled.
+    finished.catch(() => undefined)
+    return () =>
+      this.settle(
+        finished.then((text) => text && { text, endedAt, live: { firstPartialMs } }),
+        signal
+      )
+  }
+
+  private transcribe(
+    model: stt.STT,
     frames: AudioFrame[],
     endedAt: number,
     signal: AbortSignal
   ): Promise<void> {
-    const { stt, transcriptionTimeoutMs = TRANSCRIPTION_TIMEOUT_MS } = this.options
+    const { transcriptionTimeoutMs = TRANSCRIPTION_TIMEOUT_MS } = this.options
     const timeout = AbortSignal.timeout(transcriptionTimeoutMs)
-    try {
-      const event = await stt.recognize(frames, AbortSignal.any([signal, timeout]))
+    const heard = model.recognize(frames, AbortSignal.any([signal, timeout])).then((event) => {
       const text = event.alternatives?.[0]?.text.trim()
-      this.assembler.onTranscribed(text ? { text, endedAt } : undefined)
+      return text ? { text, endedAt } : undefined
+    })
+    return this.settle(heard, signal)
+  }
+
+  /** Every speech that ended is settled once, in the order they were spoken. */
+  private async settle(
+    heard: Promise<Parameters<QuestionAssembler['onTranscribed']>[0] | ''>,
+    signal: AbortSignal
+  ): Promise<void> {
+    try {
+      this.assembler.onTranscribed((await heard) || undefined)
     } catch (error) {
       // The voice session is closing: nothing was lost that anyone still waits for.
       if (signal.aborted) return this.assembler.onTranscribed(undefined)

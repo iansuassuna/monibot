@@ -7,6 +7,7 @@ import {
   type PipelineIssue,
   type PipelineTest,
   type StageProblem,
+  type SttMode,
   validatePipelineConfig,
   voiceOfModel,
 } from '@monibot/types'
@@ -145,8 +146,19 @@ export function withConnection(
       },
     }
   }
-  const next = { ...config, [stage]: { ...config[stage], ...selection, model } }
-  return stage === 'tts' ? withVoiceModel(next, model) : next
+  if (stage === 'stt') {
+    const mode = sttModeWith(connection.adapterId, config.stt.mode)
+    return { ...config, stt: { ...config.stt, ...selection, model, mode } }
+  }
+  return withVoiceModel({ ...config, tts: { ...config.tts, ...selection } }, model)
+}
+
+/** The mode stays when the protocol has it; otherwise the first it has. */
+const sttModeWith = (adapterId: string, current: SttMode): SttMode => {
+  const modes = PIPELINE_ADAPTERS.flatMap((adapter) =>
+    adapter.id === adapterId && adapter.stage === 'stt' ? adapter.modes : []
+  )
+  return modes.includes(current) ? current : (modes[0] ?? current)
 }
 
 export const withVoiceModel = (config: PipelineConfigV2, model: string): PipelineConfigV2 => ({

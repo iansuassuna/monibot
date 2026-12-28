@@ -1,4 +1,10 @@
-import { createPinnedFetch, type TrustedEndpoints } from '@monibot/outbound'
+import {
+  createPinnedConnect,
+  createPinnedFetch,
+  type PinnedConnect,
+  type PinnedFetch,
+  type TrustedEndpoints,
+} from '@monibot/outbound'
 import {
   environmentConnections,
   type HostedLlm,
@@ -10,7 +16,7 @@ import {
 } from '@monibot/types'
 import type { WorkerEnv } from './env'
 import { hidingErrorDetails } from './provider-fetch'
-import type { ModelSettings } from './resolved-inference'
+import type { ModelSettings, SttSettings } from './resolved-inference'
 
 /** This worker cannot run the pipeline as it was published. Names settings, never their values. */
 export class PipelineRefusedError extends Error {
@@ -41,7 +47,8 @@ interface Service {
   apiKey: string
   isHosted: boolean
   /** Unset for the environment's own, which whoever deploys answers for. */
-  fetch?: ModelSettings['stt']['fetch']
+  fetch?: PinnedFetch
+  connect?: PinnedConnect
 }
 
 /** Clients demand a key even where the service has none. */
@@ -80,6 +87,7 @@ export async function resolvePipeline(
           apiKey: credential ?? NO_KEY,
           isHosted: true,
           fetch: hidingErrorDetails(createPinnedFetch({ trusted })),
+          connect: createPinnedConnect({ trusted }),
         })
       )
 
@@ -93,7 +101,7 @@ export async function resolvePipeline(
     }
     return service
   }
-  const stt = serviceOf('stt', ['speaches'])
+  const stt = serviceOf('stt', ['speaches', 'elevenlabs'])
   const llm = serviceOf('llm', ['ollama', 'openai-compatible'])
   const tts = serviceOf('tts', ['speaches'])
   const clientOf = (service: Service) => ({
@@ -102,8 +110,17 @@ export async function resolvePipeline(
     ...(service.fetch ? { fetch: service.fetch } : {}),
   })
 
+  const sttSettings = (): SttSettings => {
+    const { model, language } = requested.stt
+    if (stt.adapterId === 'speaches') return { mode: 'batch', ...clientOf(stt), model, language }
+    const { endpoint, apiKey, connect } = stt
+    // The environment has no connection of this kind.
+    if (!connect) throw new PipelineRefusedError(['stt.connectionRevisionId'])
+    return { mode: 'streaming', endpoint, apiKey, connect, model, language }
+  }
+
   const settings: ModelSettings = {
-    stt: { ...clientOf(stt), model: requested.stt.model, language: requested.stt.language },
+    stt: sttSettings(),
     llm: {
       ...clientOf(llm),
       model: requested.llm.model,
@@ -127,7 +144,7 @@ export async function resolvePipeline(
       ...on(stt),
       model: settings.stt.model,
       language: settings.stt.language,
-      mode: 'batch',
+      mode: settings.stt.mode,
     },
     retrieval: settings.retrieval,
     llm: {

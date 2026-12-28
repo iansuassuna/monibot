@@ -9,13 +9,22 @@ import {
 export type PinnedFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
 /** Rejects when the signal aborts, for work that cannot be cancelled itself. */
-function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+export function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted()
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason)
     signal.addEventListener('abort', abort, { once: true })
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
   })
+}
+
+/** The same URL at the checked address, and the name its certificate must have. */
+export function pinTo(url: URL, address: string): { target: URL; tls?: { serverName: string } } {
+  const target = new URL(url)
+  target.hostname = isIP(address) === 6 ? `[${address}]` : address
+  // A name, and never an address, is what a certificate is checked against.
+  const hasName = url.protocol === 'https:' && !isIP(url.hostname.replace(/^\[|\]$/g, ''))
+  return { target, ...(hasName ? { tls: { serverName: url.hostname } } : {}) }
 }
 
 /**
@@ -38,8 +47,7 @@ export function createPinnedFetch({
 
     const headers = new Headers(request.headers)
     headers.set('host', url.host)
-    const target = new URL(url)
-    target.hostname = isIP(address) === 6 ? `[${address}]` : address
+    const { target, tls } = pinTo(url, address)
     const response = await fetch(target, {
       method: request.method,
       headers,
@@ -47,10 +55,7 @@ export function createPinnedFetch({
       signal: request.signal,
       redirect: 'manual',
       ...(init?.keepalive === false ? { keepalive: false } : {}),
-      // A name, and never an address, is what a certificate is checked against.
-      ...(url.protocol === 'https:' && !isIP(url.hostname.replace(/^\[|\]$/g, ''))
-        ? { tls: { serverName: url.hostname } }
-        : {}),
+      ...(tls ? { tls } : {}),
     })
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel()

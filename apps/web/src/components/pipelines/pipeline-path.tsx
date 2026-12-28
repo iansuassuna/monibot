@@ -33,7 +33,11 @@ const STAGES: readonly Stage[] = [
     purpose: 'Passa a fala para texto.',
     icon: Captions,
     model: ({ stt }) => stt.model,
-    details: ({ stt }) => [stt.service, languageLabel(stt.language)],
+    details: ({ stt }) => [
+      stt.service,
+      languageLabel(stt.language),
+      ...(stt.isLive ? ['ao vivo, enquanto o aluno fala'] : []),
+    ],
   },
   {
     key: 'retrieval',
