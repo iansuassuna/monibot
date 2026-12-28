@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { type HostedLlm, pipelineMismatches, workerPipelineConfig } from '@monibot/types'
+import {
+  type HostedLlm,
+  type PipelineConfigV2,
+  pipelineMismatches,
+  workerPipelineConfig,
+} from '@monibot/types'
 import { availabilityOf, offeredPipelines, pipelineFingerprint } from './pipeline-catalog'
 
 const speech = { WHISPER_MODEL: 'whisper', STT_LANGUAGE: 'pt', TTS_MODEL: 'piper' }
@@ -50,6 +55,66 @@ describe('pipelineFingerprint', () => {
     const print = pipelineFingerprint({ name, config })
     expect(pipelineFingerprint({ name, config: reversed })).toBe(print)
     expect(pipelineFingerprint({ name, config: { ...config, sttModel: 'outro' } })).not.toBe(print)
+  })
+
+  test('a v1 configuration keeps the fingerprint its recorded versions have', () => {
+    expect(pipelineFingerprint(only(offeredPipelines(deployment)))).toBe(
+      '64ba27f3d805ad62344d5adf967d58a43f2a5f50ff950be6d032713a21e24bb0'
+    )
+  })
+
+  const v2: PipelineConfigV2 = {
+    schemaVersion: 2,
+    vad: { adapterId: 'silero' },
+    stt: {
+      adapterId: 'speaches',
+      connectionRevisionId: 'speech-r1',
+      model: 'whisper',
+      language: 'pt',
+      mode: 'batch',
+    },
+    retrieval: {
+      embeddings: { adapterId: 'ollama', connectionRevisionId: 'ollama-r1', model: 'nomic' },
+      topK: 4,
+      minScore: 0.35,
+    },
+    llm: {
+      adapterId: 'openai-compatible',
+      connectionRevisionId: 'hosted-r2',
+      model: 'llama',
+      temperature: 0.4,
+      reasoningEffort: null,
+    },
+    tts: { adapterId: 'speaches', connectionRevisionId: 'speech-r1', model: 'piper', voice: 'a' },
+  }
+
+  test('v2 ignores the order of the keys at every level', () => {
+    const reverse = (value: object): object =>
+      Object.fromEntries(
+        Object.entries(value)
+          .reverse()
+          .map(([key, nested]) => [
+            key,
+            nested && typeof nested === 'object' ? reverse(nested) : nested,
+          ])
+      )
+    const reversed = reverse(v2) as PipelineConfigV2
+    expect(JSON.stringify(reversed)).not.toBe(JSON.stringify(v2))
+    expect(pipelineFingerprint({ name: 'A', config: reversed })).toBe(
+      pipelineFingerprint({ name: 'A', config: v2 })
+    )
+  })
+
+  test('v2 changes with the name, a nested setting, and the stage a value is in', () => {
+    const embeddings = { ...v2.retrieval.embeddings, connectionRevisionId: 'ollama-r2' }
+    const prints = [
+      { name: 'A', config: v2 },
+      { name: 'B', config: v2 },
+      { name: 'A', config: { ...v2, retrieval: { ...v2.retrieval, embeddings } } },
+      { name: 'A', config: { ...v2, stt: { ...v2.stt, model: 'piper' } } },
+      { name: 'A', config: { ...v2, tts: { ...v2.tts, model: 'whisper' } } },
+    ].map(pipelineFingerprint)
+    expect(new Set(prints).size).toBe(prints.length)
   })
 })
 
