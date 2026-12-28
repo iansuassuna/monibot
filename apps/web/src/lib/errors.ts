@@ -10,6 +10,8 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'Não encontrado.',
   CONFLICT: 'Esta ação já foi realizada.',
   SESSION_OUTDATED: SESSION_OUTDATED_MESSAGE,
+  PIPELINE_UNAVAILABLE:
+    'A versão escolhida da pipeline não pode ser usada agora. Escolha outra ou tente novamente.',
   UPSTREAM_UNAVAILABLE: 'Um serviço do MoniBot está indisponível no momento. Tente novamente.',
   VALIDATION_ERROR: 'Verifique os dados informados.',
 }

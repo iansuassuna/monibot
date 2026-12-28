@@ -17,9 +17,26 @@ export async function createCallRoom(name: string): Promise<string> {
   // First, so that a homeserver without the account's registration leaves no room behind.
   await registerCallAccount()
   const roomId = await createRoom(callRoomCreation({ name, botUserId: env.MATRIX_BOT_USER_ID }))
-  await addCallAccountToRoom(roomId)
+  try {
+    await addCallAccountToRoom(roomId)
+  } catch (error) {
+    await abandonCallRoom(roomId)
+    throw error
+  }
   logger.info('Call room created', { roomId })
   return roomId
+}
+
+/** Leaves a new room whose session could not be created. Best effort, as is `closeCallRoom`. */
+export async function abandonCallRoom(roomId: string): Promise<void> {
+  try {
+    for (const userId of membersToRemove(await getRoomState(roomId), env.MATRIX_BOT_USER_ID)) {
+      await kickFromRoom(roomId, userId, CLOSED_REASON)
+    }
+    await leaveRoom(roomId)
+  } catch (error) {
+    logger.warn('Could not leave the room of a session that was not created', { roomId, error })
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   DEFAULT_LLM_MODEL,
   type InferenceConfig,
   type RetrievedChunkRef,
+  type SessionPipeline,
   TURN_DISCARD_REASONS,
   TUTORING_SESSION_STATUSES,
 } from '@monibot/types'
@@ -20,6 +21,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 import { users } from './auth'
+import { pipelineVersions } from './pipelines'
 
 export const tutoringSessionStatusEnum = pgEnum(
   'tutoring_session_status',
@@ -52,6 +54,17 @@ export const tutoringSessions = pgTable(
     ragEnabled: boolean('rag_enabled').notNull().default(true),
     avatarEnabled: boolean('avatar_enabled').notNull().default(true),
     llmModel: text('llm_model').notNull().default(DEFAULT_LLM_MODEL),
+    /** Null, with `pipeline`, in sessions created without choosing a version. */
+    pipelineVersionId: uuid('pipeline_version_id').references(() => pipelineVersions.id),
+    /**
+     * What the session was asked to run with, copied at creation and fixed from then on. What did
+     * run is `inferenceConfig`, reported by the agent.
+     */
+    pipeline: jsonb('pipeline').$type<SessionPipeline>(),
+    /** See `requestId` in `createTutoringSessionSchema`. */
+    creationRequestId: uuid('creation_request_id').unique(
+      'tutoring_sessions_creation_request_unique'
+    ),
     /**
      * No longer written. The sealed call password of sessions from before 2026-12-26 that were never
      * ended; ending one clears it.

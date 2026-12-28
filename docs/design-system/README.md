@@ -1,6 +1,6 @@
 # Design system do MoniBot
 
-O PR #100 reverteu a implementação de movimento da versão 2.1. O movimento atual tem duas partes, as duas de 27/12/2026: o piloto, no seletor de estatística e na transcrição, e as fases 1 e 2, no painel do pesquisador. O plano anterior fica como referência histórica.
+O PR #100 reverteu a implementação de movimento da versão 2.1. O movimento atual tem duas partes, as duas de 27/12/2026: o piloto, no seletor de estatística e na transcrição, e as fases 1 e 2, no painel do pesquisador. No mesmo dia entraram as regras de listas, o diálogo "Nova sessão" e a proposta da página Pipelines. O plano anterior fica como referência histórica.
 
 - `DESIGN.md` reúne cores, tipografia, componentes e critérios de movimento.
 - `PLAN-DESIGN-SYSTEM-MONIBOT.md` registra a proposta original da versão 2.1.
@@ -18,4 +18,6 @@ O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em
 - **Tela da chamada:** as citações numeradas nas respostas, o selo "Element Call · Conectado", os botões de chamada próprios e a moldura brilhante são só da maquete. O Element Call desenha os próprios controles.
 - **Questionário:** as três perguntas da maquete são ilustrativas. Valem os 10 itens do SUS que estão no app.
 - **Movimento:** os painéis "Motion Híbrido v2.1" e "Pipeline CLI" da tela `researcher-design-system-showcase` descrevem a camada revertida no PR #100. Vale a seção de movimento do `DESIGN.md`.
+- **Formulário "Nova sessão":** na tela `researcher-sessions-management` ele abre acima da tabela, com duas chaves. Vale o diálogo descrito no `DESIGN.md`, aprovado em 27/12/2026.
+- **Página Pipelines:** a tela do Stitch traz coluna de condição e latências inventadas. A pipeline não define a condição, e só há latência medida por sessão. Vale a proposta do `DESIGN.md`.
 - **Barra de proporção da latência:** as etapas não somam a latência total, então ela não deve ser implementada.

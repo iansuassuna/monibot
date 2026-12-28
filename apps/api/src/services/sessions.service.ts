@@ -1,13 +1,16 @@
 import { isDeepStrictEqual } from 'node:util'
 import { getDb, interactionLogs, type TutoringSessionRow, tutoringSessions } from '@monibot/db'
-import type {
-  CreateTutoringSession,
-  InferenceConfig,
-  ListTutoringSessionsQuery,
-  SessionTurnCount,
-  StudentSession,
-  TutoringSession,
-  WorkerInferenceConfig,
+import {
+  type CreateTutoringSession,
+  type InferenceConfig,
+  type ListTutoringSessionsQuery,
+  type PipelineConfig,
+  pipelineMismatches,
+  type SessionPipeline,
+  type SessionTurnCount,
+  type StudentSession,
+  type TutoringSession,
+  type WorkerInferenceConfig,
 } from '@monibot/types'
 import { and, count, desc, eq, isNull, ne } from 'drizzle-orm'
 import { defaultLlmModel, env } from '../env'
@@ -21,6 +24,7 @@ export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => (
   ragEnabled: row.ragEnabled,
   avatarEnabled: row.avatarEnabled,
   llmModel: row.llmModel,
+  pipeline: row.pipeline,
   status: row.status,
   startedAt: row.startedAt?.toISOString() ?? null,
   endedAt: row.endedAt?.toISOString() ?? null,
@@ -40,10 +44,22 @@ export function hasAdoptedCallRoom(row: TutoringSessionRow): boolean {
   return row.callRoomAdopted
 }
 
+/** The session an earlier attempt with this id created, if it got that far. */
+export async function findSessionByRequest(
+  requestId: string
+): Promise<TutoringSession | undefined> {
+  const [row] = await getDb()
+    .select()
+    .from(tutoringSessions)
+    .where(eq(tutoringSessions.creationRequestId, requestId))
+  return row && toTutoringSession(row)
+}
+
 /** Stores a new session for an encrypted call room that already exists. */
 export async function insertSession(
-  input: CreateTutoringSession,
-  matrixRoomId: string
+  { requestId, pipelineVersionId, llmModel, ...input }: CreateTutoringSession,
+  matrixRoomId: string,
+  pipeline: SessionPipeline | undefined
 ): Promise<TutoringSession> {
   const [row] = await getDb()
     .insert(tutoringSessions)
@@ -51,7 +67,10 @@ export async function insertSession(
       ...input,
       matrixRoomId,
       callRoomEncrypted: true,
-      llmModel: input.llmModel ?? defaultLlmModel,
+      llmModel: pipeline?.config.llmModel ?? llmModel ?? defaultLlmModel,
+      pipelineVersionId,
+      pipeline,
+      creationRequestId: requestId,
       livekitRoomName: `${PLACEHOLDER_ROOM_PREFIX}${crypto.randomUUID()}`,
       callClient: 'element_call',
     })
@@ -104,8 +123,22 @@ export async function getSessionRow(id: string): Promise<TutoringSessionRow> {
   return row
 }
 
-export async function getSession(id: string): Promise<TutoringSession> {
-  return toTutoringSession(await getSessionRow(id))
+/**
+ * The session as the agent reads it before joining the call. Refused when retrieval would use
+ * another embedding model than the pipeline's; the agent checks what it runs itself.
+ */
+export async function getSessionForAgent(id: string): Promise<TutoringSession> {
+  const session = toTutoringSession(await getSessionRow(id))
+  assertPipelineMatches(session.pipeline, { embeddingModel: env.OLLAMA_EMBED_MODEL })
+  return session
+}
+
+function assertPipelineMatches(pipeline: SessionPipeline | null, actual: Partial<PipelineConfig>) {
+  const mismatches = pipeline ? pipelineMismatches(pipeline.config, actual) : []
+  if (mismatches.length === 0) return
+  throw new HttpError(409, 'PIPELINE_UNAVAILABLE', 'The pipeline of this session is not running', {
+    mismatches,
+  })
 }
 
 /**
@@ -117,6 +150,7 @@ export async function recordInferenceConfig(
   worker: WorkerInferenceConfig
 ): Promise<InferenceConfig> {
   const inferenceConfig = { ...worker, embeddingModel: env.OLLAMA_EMBED_MODEL }
+  assertPipelineMatches((await getSessionRow(id)).pipeline, inferenceConfig)
   const [recorded] = await getDb()
     .update(tutoringSessions)
     .set({ inferenceConfig })

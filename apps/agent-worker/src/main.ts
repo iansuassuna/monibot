@@ -33,7 +33,11 @@ import { publishAvatarVideo } from './avatar/avatar-video'
 import { MouthEnvelope } from './avatar/mouth-envelope'
 import { newCallIdentity, openEncryptedCall } from './encrypted-call'
 import { env, hostedLlm } from './env'
-import { describeInference, PREEMPTIVE_GENERATION } from './inference-config'
+import {
+  describeInference,
+  PREEMPTIVE_GENERATION,
+  unsupportedPipelineFields,
+} from './inference-config'
 import { QuestionStream } from './question-stream'
 import { RepeatRequest } from './repeat-request'
 import { redactSdkTranscripts } from './sdk-log-redaction'
@@ -71,6 +75,15 @@ export default defineAgent<ProcessData>({
     const session = await fetchSession(sessionId)
     if (session.status === 'ended') {
       logger.warn('Dispatched to an ended session; leaving', { sessionId })
+      return
+    }
+    const unsupported = unsupportedPipelineFields(session, { env, hosted: hostedLlm })
+    if (unsupported.length > 0) {
+      logger.error('This worker does not run the pipeline of the session; leaving', {
+        sessionId,
+        pipelineVersionId: session.pipeline?.versionId,
+        unsupported,
+      })
       return
     }
 

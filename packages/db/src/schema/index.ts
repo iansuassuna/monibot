@@ -1,5 +1,6 @@
 export * from './auth'
 export * from './evaluations'
 export * from './knowledge'
+export * from './pipelines'
 export * from './relations'
 export * from './sessions'

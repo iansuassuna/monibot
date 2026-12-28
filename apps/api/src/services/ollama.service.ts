@@ -8,6 +8,7 @@ const logger = createLogger('OllamaService')
 
 const EMBED_TIMEOUT_MS = 60_000
 const CHAT_TIMEOUT_MS = 180_000
+const TAGS_TIMEOUT_MS = 3000
 const EMBED_BATCH_SIZE = 32
 
 const embedResponseSchema = z.object({
@@ -47,6 +48,22 @@ async function post<T>(path: string, body: unknown, schema: z.ZodType<T>, timeou
     throw upstreamUnavailable('Ollama')
   }
   return parsed.data
+}
+
+const tagsResponseSchema = z.object({ models: z.array(z.object({ name: z.string() })) })
+
+/** Models Ollama has installed, or undefined when it does not answer. */
+export async function listInstalledModels(): Promise<string[] | undefined> {
+  try {
+    const response = await fetch(new URL('/api/tags', env.OLLAMA_BASE_URL), {
+      signal: AbortSignal.timeout(TAGS_TIMEOUT_MS),
+    })
+    if (!response.ok) throw new Error(`Ollama answered ${response.status}`)
+    return tagsResponseSchema.parse(await response.json()).models.map(({ name }) => name)
+  } catch (error) {
+    logger.warn('Could not list the installed models', { error })
+    return undefined
+  }
 }
 
 /**

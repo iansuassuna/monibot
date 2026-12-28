@@ -1,4 +1,4 @@
-import { hostedLlmEnvSchema } from '@monibot/types'
+import { hostedLlmEnvSchema, speechEnvSchema } from '@monibot/types'
 import { z } from 'zod'
 
 const envSchema = z.object({
@@ -11,9 +11,7 @@ const envSchema = z.object({
   OLLAMA_BASE_URL: z.url().default('http://localhost:11434'),
   /** OpenAI-compatible speech server (speaches): faster-whisper STT + Piper TTS. */
   SPEACHES_BASE_URL: z.url().default('http://localhost:8000'),
-  WHISPER_MODEL: z.string().min(1).default('Systran/faster-whisper-small'),
-  STT_LANGUAGE: z.string().min(2).default('pt'),
-  TTS_MODEL: z.string().min(1).default('speaches-ai/piper-pt_BR-faber-medium'),
+  ...speechEnvSchema.shape,
   /** Commit being run, recorded with each session; the scripts that start the worker set it. */
   APP_COMMIT: z.preprocess((value) => (value === '' ? undefined : value), z.string().optional()),
 })
