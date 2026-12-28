@@ -148,7 +148,7 @@ Em 2026-12-25, a migração para o `matrix_2_0` entrou entre as etapas 6 e 7, em
 | 6.1 | Element Call no `matrix_2_0`, ainda com a senha compartilhada | Modo trocado em 2026-12-25 (PRs 50, 51, 53 e 54). Chamadas de voz reais feitas no mesmo dia, local e no Railway. Latência medida nos dois modos, sem diferença clara |
 | 6.2 | Uma chave por participante | Em uso desde 2026-12-26, local e no Railway; senha compartilhada removida no mesmo dia (ondas 1 a 5). Latência medida no mesmo dia, sem sinal de piora |
 | 7 | Frontend da chamada | Feita em 2026-12-26. Telas refeitas no mesmo dia (PRs 79 a 91), com chamadas reais, local e no Railway |
-| 8 | Ports & Adapters | Aguarda |
+| 8 | Ports & Adapters no pipeline de inferência, conexões e página Pipelines | Em andamento desde 2026-12-28 |
 
 ### Etapa 1 — Backup e testes
 
@@ -538,10 +538,28 @@ Onda 5, depois que a chamada no Railway funcionar:
   - **Para a metodologia (2026-12-26):** nas sessões com RAG, cada fonte do painel da chamada mostra, abaixo do título, o tipo do material (como "Notas de aula") e a página, quando o trecho tem uma. Hoje nenhum trecho tem, porque só arquivos de texto são indexados. É mais informação na tela do aluno só com RAG: como nas outras notas da Etapa 7, sessões anteriores e posteriores devem ser separadas na análise. O texto enviado ao modelo é o mesmo, sem o tipo nem a página. Prompt, modelos, busca, voz e definição das latências não mudaram.
 - [x] **Chamada no Railway com as telas novas (2026-12-26), no commit `a609563`:** repetição do teste em duas redes, com dados de teste, depois dos PRs 79 a 91. Segundo o pesquisador, tudo funcionou. Os registros do servidor mostram o MoniBot cerca de 4 minutos na chamada, sem erros do worker. As latências dessa chamada não foram medidas nem comparadas. Os serviços foram desligados depois.
 
-### Etapa 8 — Ports & Adapters
+### Etapa 8 — Ports & Adapters e Pipelines
 
-- Portas só para o que varia: STT, LLM, TTS, embeddings, busca, chamada e Matrix. No worker, usar as interfaces do LiveKit Agents. Modelos locais por padrão.
-- Trocar o modelo de embeddings exige reindexar o material; outra dimensão exige migração.
+Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (STT, LLM, TTS, embeddings e busca). A chamada, o Matrix, a autenticação e o avatar ficam como estão. O monólito modular continua, sem serviço, contêiner ou gateway novo: o worker cria e executa os adaptadores de voz, e a API cuida de configuração, credenciais, permissões, busca e embeddings. No worker, valem as interfaces do LiveKit Agents. Modelos locais por padrão.
+
+**Termos:** *porta* é o que o pipeline precisa de uma etapa; *adaptador* é o código que fala um protocolo; *conexão* é um endereço com a sua credencial; *modelo* é o que a conexão oferece; *pipeline* é a escolha de cada etapa; *versão* é uma pipeline publicada, que não muda mais.
+
+**Ordem fixa das etapas:** detecção de voz → transcrição → montagem da pergunta → busca (só com RAG) → LLM → voz → reprodução. Um editor de grafo livre fica para depois.
+
+- [ ] **1. Extrair os modelos do worker**, sem mudar o comportamento. A configuração gravada e os clientes passam a sair do mesmo lugar.
+- [ ] **2. Contratos da configuração v2:** adaptadores, capacidades, validação e comparação completa. As sessões e versões gravadas continuam legíveis e iguais.
+- [ ] **3. Conexões:** cadastro, teste, troca de credencial e desativação pela página, com a credencial cifrada e os endereços de destino restritos. As conexões das variáveis de ambiente continuam, só para leitura.
+- [ ] **4. Uma versão publicada por sessão:** rascunho, publicação, histórico e arquivamento; duas chamadas simultâneas com pipelines diferentes.
+- [ ] **5a. Página Pipelines** com dados reais, a partir do protótipo aprovado.
+- [ ] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada.
+- [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.
+
+**Regras que valem para todos os passos**
+
+- Texto provisório do aluno nunca inicia busca nem resposta, e não é gravado.
+- Se um serviço falha, nenhum outro entra no lugar dele sem aviso.
+- Quem lê a v2 entra em uso antes de alguém poder gravá-la.
+- Trocar o modelo de embeddings exige reindexar o material; outra dimensão exige migração. Até haver escolha de índice, a pipeline só aceita o modelo do índice em uso.
 
 ## 5.1 Pendências do diagnóstico, fora da ordem aprovada
 
@@ -724,10 +742,10 @@ As decisões 1 e 8 dependem de outras pessoas (comitê de ética, laboratório) 
 
 ### Funcionalidades, depois da refatoração
 
-Decididas em 2026-12-22 e só iniciadas depois da etapa 8. Falta definir se vêm antes ou depois da coleta: as duas podem mudar o que é medido.
+Decididas em 2026-12-22. A página de pipelines entrou na etapa 8 em 2026-12-28; a outra só começa depois dela. Falta definir se vêm antes ou depois da coleta: as duas podem mudar o que é medido.
 
 - **Vários alunos na mesma sessão.** A sala do MoniBot passa a comportar mais de um aluno. Hoje ele ouve só o primeiro que entra ([seção 5.2](#52-pontos-de-interesse-para-a-refatoração)): será preciso ouvir cada um e registrar quem falou em cada turno. Por isso, o registro de participantes (D3) já deve aceitar vários alunos por sessão.
-- **Página de montagem do pipeline.** Editar o pipeline e os protocolos, ver onde cada parte roda e as métricas associadas. Depende das portas da etapa 8. Há uma proposta de interface desde 2026-12-27, sem gravação ([seção 8](#8-registro-de-decisões)).
+- **Página de montagem do pipeline.** Editar o pipeline e os protocolos, ver onde cada parte roda e as métricas associadas. Faz parte da [etapa 8](#etapa-8--ports--adapters-e-pipelines), a partir da proposta de interface de 2026-12-27 ([seção 8](#8-registro-de-decisões)).
 
 ## 6. Decisões em aberto
 
@@ -809,5 +827,7 @@ Cada sugestão só é executada depois de aprovada.
 | 2026-12-28 | Chamada de voz completa com as telas novas e a pipeline registrada | Feita por uma pessoa, na instalação local, com RAG e avatar e o LLM `nvidia/nemotron-3.5-super-vl:free`. Foram 9 turnos válidos e nenhum descartado, com espera total de 2,3 a 3,4 s. Em 5 deles a resposta foi interrompida de propósito, e a parte ouvida foi gravada. Ao voltar à sala, o MoniBot entrou de novo. **Nenhum turno teve fontes:** a base local só tem um arquivo de código Java, e perguntas gerais de programação chegam a 0,23 de similaridade, abaixo do mínimo de 0,35. Sem material sobre o assunto, uma sessão com RAG se comporta como uma sem RAG. |
 | 2026-12-28 | Movimento, pipelines e toque duplo na `main` e no Railway | PRs #101, #102 e #103 mesclados (`ec5f335`) e implantados no Railway no mesmo dia, só para testes. A migração 0015 foi aplicada sem backup anterior: o banco de lá só tem dados de teste. Faltam uma chamada e uma avaliação em um celular real. |
 | 2026-12-28 | Resposta do MoniBot ao vivo na transcrição | Pedido e aprovado pelo pesquisador, depois de uma chamada de voz na instalação local. O texto aparece palavra por palavra, no ritmo da voz; antes, só quando a fala terminava. Igual nas quatro condições, sem modelo ou serviço novo. As palavras parciais não são gravadas. **Muda um dado:** a parte ouvida de uma resposta interrompida (`agentResponse`) passa a ser contada pela duração real do áudio. O SDK contava sílabas do inglês, em um ritmo cerca de um terço mais lento que a voz, e gravava menos do que o aluno ouviu. As respostas interrompidas de antes não foram corrigidas, e as latências são medidas como antes. Ponto a considerar na análise: o texto em movimento pode disputar atenção com o avatar. Conferido em três chamadas de voz automáticas na instalação local; na última, já com o ritmo atual, a última palavra apareceu de 0,1 a 0,2 s antes do fim da voz. |
-| 2026-12-28 | Transcrição ao vivo da fala do aluno | Em aberto. O pesquisador vai definir o que precisa antes de qualquer mudança. |
+| 2026-12-28 | Transcrição ao vivo da fala do aluno | Definida pelo pesquisador (substitui o "em aberto" do mesmo dia). Transcrição por trecho e ao vivo convivem, e a pipeline sabe o que cada modelo faz. Com um modelo ao vivo, o texto provisório aparece durante a fala e dá lugar ao final. Com o Whisper, a conversa mostra "Ouvindo você…" e "Entendendo sua pergunta…". O MoniBot só busca e responde com o texto final. Passos 5b e 6 da etapa 8. |
 | 2026-12-28 | Voz do Piper tocada 8,8% mais rápida | Encontrado, sem correção. A voz `faber` gera áudio a 22 050 Hz, e o plugin de TTS o toca como 24 000 Hz: a fala sai mais rápida e mais aguda. Decidir antes da coleta, porque a correção muda a voz que o aluno ouve. |
+| 2026-12-28 | Ports & Adapters no pipeline de inferência | Aprovado pelo pesquisador, em seis passos ([etapa 8](#etapa-8--ports--adapters-e-pipelines)). Substitui o escopo de 2026-12-17, que incluía a chamada e o Matrix. Ordem fixa das etapas, com peças trocáveis. |
+| 2026-12-28 | Conexões com serviços de inferência | Aprovado, no modelo misto: um protocolo novo entra por código; endereço, credencial e modelo são cadastrados na página, sem novo deploy, dentro do que a instalação permite. |
