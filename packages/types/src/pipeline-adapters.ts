@@ -49,8 +49,6 @@ export const adapterDescriptorSchema = z.discriminatedUnion('stage', [
     ...adapterBase,
     stage: z.literal('tts'),
     voices: z.array(z.string().min(1)).nullable(),
-    /** Rate at which the adapter plays the audio, whatever rate the model speaks at. */
-    playbackSampleRateHz: z.number().int().positive(),
   }),
 ])
 export type AdapterDescriptor = z.infer<typeof adapterDescriptorSchema>
@@ -77,7 +75,7 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
     label: 'API compatível com OpenAI',
     reasoningEfforts: [...LLM_REASONING_EFFORTS],
   },
-  { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null, playbackSampleRateHz: 24_000 },
+  { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null },
 ]
 
 /** `external`: what the student says leaves the installation. */

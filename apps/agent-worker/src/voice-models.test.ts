@@ -94,6 +94,7 @@ describe('createVoiceModels', () => {
       voice: 'alloy',
       response_format: 'pcm',
       speed: 1,
+      sample_rate: 24_000,
     })
   })
 })

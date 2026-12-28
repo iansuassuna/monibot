@@ -82,6 +82,26 @@ beforeEach(async () => {
 afterEach(() => session.close())
 
 describe('TutorTts', () => {
+  test('a voice generated at another rate plays at its own speed', async () => {
+    // Like speaches with Piper: one second of speech, at the voice's rate unless another is asked.
+    answerRequest = async (request) => {
+      const { sample_rate: rate = 22_050 } = (await request.json()) as { sample_rate?: number }
+      return new Response(new Uint8Array(rate * 2))
+    }
+    const tts = new TutorTts({
+      apiKey: 'local',
+      voice: 'alloy',
+      baseURL: `${server.url}v1`,
+      model: 'piper',
+    })
+    const frames = await Array.fromAsync(tts.synthesize('Um segundo de fala.'))
+    const seconds = frames.reduce(
+      (total, { frame }) => total + frame.samplesPerChannel / frame.sampleRate,
+      0
+    )
+    expect(seconds).toBeCloseTo(1, 2)
+  })
+
   test('a long answer cut before its first audio leaves the session able to speak', async () => {
     const firstSentence = Promise.withResolvers<Response>()
     const allRequested = Promise.withResolvers<void>()

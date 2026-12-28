@@ -297,17 +297,14 @@ describe('validatePipelineConfig', () => {
     expect(issuesOf(V2, { models })).toEqual(['warning llm.model model_unverified'])
   })
 
-  test('warns of a voice that would play at the wrong speed, and refuses one that is missing', () => {
+  test('refuses a voice that the model does not have', () => {
     const withTts = (changes: Partial<ModelOption>) => ({
       models: [
         ...CATALOG.models.filter(({ stage }) => stage !== 'tts'),
         model('tts', 'piper', 'speech-r1', changes),
       ],
     })
-    expect(issuesOf(V2, withTts({ sampleRateHz: 24_000 }))).toEqual([])
-    expect(issuesOf(V2, withTts({ sampleRateHz: 22_050 }))).toEqual([
-      'warning tts.model sample_rate_mismatch',
-    ])
+    expect(issuesOf(V2, withTts({ sampleRateHz: 22_050 }))).toEqual([])
     expect(issuesOf(V2, withTts({ voices: ['faber'] }))).toEqual([
       'error tts.voice voice_unsupported',
     ])

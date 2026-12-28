@@ -52,11 +52,18 @@ export class TutorTts extends openai.TTS {
     connOptions?: APIConnectOptions,
     abortSignal?: AbortSignal
   ): openai.ChunkedStream {
-    const request = this.client.audio.speech.create(
-      // What the plugin sends by default: its request is built from private options.
-      { input: text, model: this.model, voice: this.voice, response_format: 'pcm', speed: 1 },
-      { signal: abortSignal }
-    )
+    // What the plugin sends by default, whose request is built from private options, and the rate it
+    // plays at: PCM does not say its own, and Piper's 22,050 Hz would play 8.8% too fast. speaches
+    // converts the audio; the field is its own, not OpenAI's.
+    const body = {
+      input: text,
+      model: this.model,
+      voice: this.voice,
+      response_format: 'pcm' as const,
+      speed: 1,
+      sample_rate: this.sampleRate,
+    }
+    const request = this.client.audio.speech.create(body, { signal: abortSignal })
     return new SentenceSpeech(this, text, request, connOptions, abortSignal)
   }
 }
