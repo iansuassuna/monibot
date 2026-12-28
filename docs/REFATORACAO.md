@@ -565,7 +565,7 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
 - [ ] **6. Transcrição do aluno ao vivo**, com um primeiro adaptador (ElevenLabs Realtime). O Whisper continua. Antes: definir as medidas novas e registrá-las na metodologia.
   - [x] **6a. Medidas novas**, no banco, nos exports e no painel, separadas por modo. Feito em 2026-12-28.
   - [x] **6b. Palavras do aluno na conversa** enquanto ele fala. Feito em 2026-12-28. Só aparecem quando o serviço de transcrição as envia (6c); com o Whisper, nada muda. Um evento próprio (`student-speech`), que não é gravado.
-  - [x] **6c. Adaptador do ElevenLabs Realtime.** Feito em 2026-12-28, testado em chamadas com um serviço simulado. Falta a chamada com o serviço real, que depende da chave do pesquisador na página Conexões.
+  - [x] **6c. Adaptador do ElevenLabs Realtime.** Feito em 2026-12-28, testado com um serviço simulado e, no mesmo dia, em uma chamada do pesquisador com o ElevenLabs real: 3 turnos medidos, nenhum descartado, texto final de 0,80 a 0,82 s depois do fim da fala.
 
 **Regras que valem para todos os passos**
 
