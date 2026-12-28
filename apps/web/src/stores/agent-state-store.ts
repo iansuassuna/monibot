@@ -10,20 +10,28 @@ import { devtools } from 'zustand/middleware'
 
 export interface TranscriptEntry {
   id: string
+  /** The same from the first sign of a message to its final text, unlike `id`: see `turnId`. */
+  key: string
   role: 'student' | 'agent'
   text: string
   at: number
   /** Still being said: the text changes until the final one arrives. */
   live?: boolean
-  /** The student saw it being written: it is not a new message. */
-  wasLive?: boolean
+  /** Of the student's words, while `live`. */
+  confirmedLength?: number
+  awaitingWords?: boolean
+}
+
+/** The question being asked. Its turn is known only when it is complete, or goes on. */
+interface StudentSpeech extends StudentSpeechEvent {
+  key: string
 }
 
 interface AgentStateStore {
   state: AgentState
   transcript: TranscriptEntry[]
   /** The question being asked, while the student speaks. Shown through `conversationOf`. */
-  studentSpeech: StudentSpeechEvent | null
+  studentSpeech: StudentSpeech | null
   sources: AgentSource[]
   /**
    * Whether any answer has brought sources. Answers without them send an empty list, with or
@@ -46,7 +54,7 @@ interface AgentStateStore {
 const initialState = {
   state: 'idle' as AgentState,
   transcript: [] as TranscriptEntry[],
-  studentSpeech: null as StudentSpeechEvent | null,
+  studentSpeech: null as StudentSpeech | null,
   sources: [] as AgentSource[],
   sourcesShown: false,
   lastEventAt: 0,
@@ -55,15 +63,18 @@ const initialState = {
   agentArrived: false,
 }
 
+const studentEntryId = (turnId: string) => `${turnId}-student`
+
 /** The transcript with what the student is saying now, in the place where it will stay. */
 export function conversationOf({
   transcript,
   studentSpeech,
 }: Pick<AgentStateStore, 'transcript' | 'studentSpeech'>): TranscriptEntry[] {
   if (!studentSpeech) return transcript
-  const { turnId, text, at } = studentSpeech
-  const id = turnId ? `${turnId}-student` : 'student-speech'
-  const entry = { id, role: 'student', text, at, live: true } as const
+  const { key, turnId, text, at, confirmedLength, awaitingWords } = studentSpeech
+  const id = turnId ? studentEntryId(turnId) : key
+  const words = { text, confirmedLength, awaitingWords }
+  const entry = { id, key, role: 'student', at, live: true, ...words } as const
   const shown = transcript.findIndex((known) => known.id === id)
   return shown === -1 ? [...transcript, entry] : transcript.with(shown, entry)
 }
@@ -81,23 +92,29 @@ export const useAgentStateStore = create<AgentStateStore>()(
           const transcript = [...current.transcript]
           const turnId = event.turnId ?? String(event.at)
           if (event.studentTranscript) {
-            const id = `${turnId}-student`
+            const id = studentEntryId(turnId)
+            // A question the student went on with comes again, complete, under the same turn.
+            const partial = transcript.findIndex((shown) => shown.id === id)
             const entry = {
               id,
+              key: transcript[partial]?.key ?? current.studentSpeech?.key ?? id,
               role: 'student',
               text: event.studentTranscript,
               at: event.at,
-              ...(current.studentSpeech && { wasLive: true }),
             } as const
-            // A question the student went on with comes again, complete, under the same turn.
-            const partial = transcript.findIndex((shown) => shown.id === id)
             if (partial === -1) transcript.push(entry)
             else transcript[partial] = entry
           }
           if (event.agentResponse) {
             const id = `${event.speechId ?? turnId}-agent`
             const spoken = transcript.findIndex((shown) => shown.id === id)
-            const entry = { id, role: 'agent', text: event.agentResponse, at: event.at } as const
+            const entry = {
+              id,
+              key: id,
+              role: 'agent',
+              text: event.agentResponse,
+              at: event.at,
+            } as const
             if (spoken === -1) transcript.push(entry)
             // It keeps its place and the time it began, even if the student has spoken since.
             else transcript[spoken] = { ...entry, at: transcript[spoken]?.at ?? event.at }
@@ -118,7 +135,7 @@ export const useAgentStateStore = create<AgentStateStore>()(
           const index = current.transcript.findIndex((shown) => shown.id === id)
           const shown = current.transcript[index]
           if (!shown) {
-            const entry = { id, role: 'agent', text, at, live: true } as const
+            const entry = { id, key: id, role: 'agent', text, at, live: true } as const
             return { transcript: [...current.transcript, entry] }
           }
           // The final text has already arrived, or the words came out of order.
@@ -130,7 +147,11 @@ export const useAgentStateStore = create<AgentStateStore>()(
           if (event.at < current.lastEventAt || event.at < (current.studentSpeech?.at ?? 0)) {
             return current
           }
-          return { studentSpeech: event.text ? event : null }
+          if (!event.text && !event.awaitingWords) return { studentSpeech: null }
+          const { turnId } = event
+          const shown = turnId && current.transcript.find(({ id }) => id === studentEntryId(turnId))
+          const key = (shown || current.studentSpeech)?.key ?? `student-speech-${event.at}`
+          return { studentSpeech: { ...event, key } }
         }),
       applyPresence: (present) =>
         set((current) => ({

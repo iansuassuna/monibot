@@ -328,6 +328,19 @@ A resposta do MoniBot aparece na transcrição no ritmo da voz, em uma só mensa
 - **Reabrir o painel no meio da fala** mostra o que já foi dito, sem repetir entradas.
 - Igual nas quatro condições.
 
+**A fala do aluno**, só em sessões com transcrição ao vivo. É uma mensagem só, do começo da fala até a pergunta pronta.
+
+| Momento | Aparência | Tempo |
+| --- | --- | --- |
+| Começou a falar | A bolha entra na hora (`transcript-arrival`), clara, com três pontos: fundo `accent` e contorno `primary` a 40%. Substitui o aviso "Ouvindo você…". | 140 ms |
+| Palavras que ainda podem mudar | Em `muted-foreground`. Uma palavra nova só ganha opacidade. | 140 ms |
+| Palavras já confirmadas, antes de uma pausa | Em `accent-foreground`, na mesma bolha. | 140 ms |
+| Pergunta pronta | A bolha se preenche com `primary`, no mesmo lugar. | 140 ms |
+
+- **O aluno continua a pergunta:** a bolha volta a ficar clara, com o que já foi dito confirmado e os três pontos no fim.
+- **Barulho ou fala perdida:** a bolha sai na hora.
+- **Leitor de tela:** só lê a pergunta pronta, para não falar por cima do aluno.
+
 #### Qual tecnologia usar
 
 1. **CSS** (`transition` e `@starting-style`): o padrão. Reverte sozinho no meio do caminho.

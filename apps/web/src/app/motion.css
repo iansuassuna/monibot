@@ -200,6 +200,21 @@
   }
 }
 
+/* The student's words settle from provisional to final where they are: only colors change. */
+@media (prefers-reduced-motion: no-preference) {
+  .student-bubble {
+    transition:
+      background-color var(--motion-short) var(--ease-out-ui),
+      box-shadow var(--motion-short) var(--ease-out-ui);
+  }
+
+  .student-word {
+    transition:
+      opacity var(--motion-short) var(--ease-out-ui),
+      color var(--motion-short) var(--ease-out-ui);
+  }
+}
+
 /* One value among others that stay: shorter than an arrival, so that it reads as an update. */
 .value-change {
   transition:

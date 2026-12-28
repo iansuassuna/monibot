@@ -98,6 +98,9 @@ describe('QuestionStream', () => {
         language: 'pt',
         onResumed: () => {},
         onPhase: (phase) => phases.push(phase),
+        onCaption: () => {
+          throw new Error('Whisper has no words to show before the end')
+        },
       })
       for await (const _ of questions.listen(new ReadableStream({ start: (c) => c.close() })));
       return phases.at(-1)
@@ -158,7 +161,7 @@ describe('QuestionStream, live', () => {
       language: 'pt',
       onResumed: () => {},
       onPhase: (phase) => phases.push(phase),
-      onCaption: (text) => captions.push(text),
+      onCaption: ({ text }) => captions.push(text),
       transcriptionTimeoutMs,
     })
     const output = questions.listen(new ReadableStream({ start: (c) => c.close() }))
@@ -219,7 +222,8 @@ describe('QuestionStream, live', () => {
     live.speeches[0]?.end.resolve('O que é')
     await live.close()
     expect(live.heard).toEqual(['O que é um laço?'])
-    expect(live.captions).toEqual(['o que é', 'o que é um laço', 'O que é um laço'])
+    expect(live.captions.at(0)).toBe('')
+    expect(live.captions.at(-1)).toBe('O que é um laço')
     const question = live.questions.take()
     // From the start of the speech, 100 ms before it was noticed, to its first words.
     expect(question?.live?.firstPartialMs).toBeGreaterThanOrEqual(100)

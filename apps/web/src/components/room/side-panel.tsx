@@ -11,6 +11,8 @@ import { inlineActivityOf, sourceDetail } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { conversationOf, useAgentStateStore } from '@/stores/agent-state-store'
 import { AgentMessage } from './agent-message'
+import { CalmThreeDots } from './calm-three-dots'
+import { StudentMessage } from './student-message'
 import { useTranscriptScroll } from './transcript-scroll'
 
 const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -22,42 +24,6 @@ const timeFormatter = new Intl.DateTimeFormat('pt-BR', {
 function formatTurnTimestamp(epochMs: number): string {
   if (!Number.isFinite(epochMs) || epochMs <= 0) return '--:--'
   return timeFormatter.format(new Date(epochMs))
-}
-
-/** Still on wide screens, where the header's pill already shows the same activity moving. */
-function CalmThreeDots() {
-  return (
-    <svg
-      width="20"
-      height="8"
-      viewBox="0 0 20 8"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <circle
-        cx="3"
-        cy="4"
-        r="2"
-        fill="currentColor"
-        className="max-sm:animate-pulse motion-reduce:animate-none"
-      />
-      <circle
-        cx="10"
-        cy="4"
-        r="2"
-        fill="currentColor"
-        className="max-sm:animate-pulse [animation-delay:220ms] motion-reduce:animate-none"
-      />
-      <circle
-        cx="17"
-        cy="4"
-        r="2"
-        fill="currentColor"
-        className="max-sm:animate-pulse [animation-delay:440ms] motion-reduce:animate-none"
-      />
-    </svg>
-  )
 }
 
 interface SidePanelProps {
@@ -83,7 +49,7 @@ export function SidePanel({ arriving }: SidePanelProps) {
   )
   const inlineActivity = useAgentStateStore(inlineActivityOf)
   // Reopening the panel should paint existing history immediately.
-  const [history] = useState(() => new Set(transcript.map((entry) => entry.id)))
+  const [history] = useState(() => new Set(transcript.map((entry) => entry.key)))
   const [initialSources] = useState(sources)
   const duplicates = new Map<string, number>()
 
@@ -141,11 +107,11 @@ export function SidePanel({ arriving }: SidePanelProps) {
                 ) : (
                   transcript.map((entry) => {
                     const time = formatTurnTimestamp(entry.at)
-                    const arrival = !history.has(entry.id) && !entry.wasLive && 'transcript-arrival'
+                    const arrival = !history.has(entry.key) && 'transcript-arrival'
                     if (entry.role === 'agent')
                       return (
                         <div
-                          key={entry.id}
+                          key={entry.key}
                           className={cn('flex flex-col items-start gap-1', arrival)}
                         >
                           <AgentMessage
@@ -157,17 +123,12 @@ export function SidePanel({ arriving }: SidePanelProps) {
                       )
                     return (
                       <div
-                        key={entry.id}
+                        key={entry.key}
                         className={cn('flex flex-col items-end gap-1', arrival)}
                         // Read once, when it is final: before that it would talk over the student.
                         aria-hidden={entry.live}
                       >
-                        <div className="max-w-[88%] break-words rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-[13px] text-primary-foreground leading-[1.6]">
-                          {entry.text}
-                        </div>
-                        <span className="pr-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-                          Você · {entry.live ? 'falando…' : time}
-                        </span>
+                        <StudentMessage entry={entry} time={time} />
                       </div>
                     )
                   })

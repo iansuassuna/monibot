@@ -1,6 +1,7 @@
 'use client'
 
 import { useLayoutEffect, useRef, useState } from 'react'
+import { wordsOf } from '@/lib/spoken-words'
 
 interface AgentMessageProps {
   text: string
@@ -8,11 +9,6 @@ interface AgentMessageProps {
   caption: string
   /** The surface sets off, with this timing, to a bubble taller than it. */
   onGrow: (timing: KeyframeAnimationOptions) => void
-}
-
-/** The words of a text, each with the space before it, so that they wrap as plain text does. */
-function wordsOf(text: string): string[] {
-  return text.match(/\s*\S+/g) ?? []
 }
 
 /**
