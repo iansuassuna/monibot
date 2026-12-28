@@ -1,15 +1,17 @@
 'use client'
 
 import type { AgentState } from '@monibot/types'
-import { BookOpen, MessagesSquare } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { ArrowDown, BookOpen, MessagesSquare } from 'lucide-react'
+import { useState } from 'react'
 import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { sourceDetail } from '@/lib/labels'
 import { cn } from '@/lib/utils'
 import { useAgentStateStore } from '@/stores/agent-state-store'
+import { useTranscriptScroll } from './transcript-scroll'
 
 const INLINE_ACTIVITY_LABELS: Partial<Record<AgentState, string>> = {
   understanding: 'Entendendo sua pergunta…',
@@ -73,21 +75,12 @@ export function SidePanel() {
   const transcript = useAgentStateStore((state) => state.transcript)
   const sources = useAgentStateStore((state) => state.sources)
   const sourcesShown = useAgentStateStore((state) => state.sourcesShown)
-  const endRef = useRef<HTMLDivElement>(null)
+  const { content, away, jumpToLatest } = useTranscriptScroll()
   const inlineActivity = INLINE_ACTIVITY_LABELS[agentState]
-
-  // Scrolling the DOM is a sync with an external system, respecting prefers-reduced-motion.
-  useEffect(() => {
-    if (transcript.length === 0 && !inlineActivity) return
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    endRef.current?.scrollIntoView({
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      block: 'end',
-    })
-  }, [transcript.length, inlineActivity])
+  // Reopening the panel should paint existing history immediately.
+  const [history] = useState(() => new Set(transcript.map((entry) => entry.id)))
+  const [initialSources] = useState(sources)
+  const duplicates = new Map<string, number>()
 
   return (
     <aside
@@ -97,6 +90,17 @@ export function SidePanel() {
       <section className="flex min-h-0 flex-[54] flex-col">
         <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
           <h2 className="font-semibold text-[13px] text-foreground">Transcrição</h2>
+          {away && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={jumpToLatest}
+              aria-label="Ir para a última mensagem"
+            >
+              <ArrowDown aria-hidden="true" /> Última
+            </Button>
+          )}
           <Badge
             variant="outline"
             className="gap-1.5 border-transparent bg-transparent px-0 py-0 font-medium text-[11.5px] text-agent-searching-fg"
@@ -108,6 +112,7 @@ export function SidePanel() {
 
         <ScrollArea className="min-h-0 flex-1">
           <div
+            ref={content}
             className="typeset-chat flex min-h-full flex-col gap-3 p-4"
             aria-live="polite"
             aria-relevant="additions text"
@@ -131,7 +136,11 @@ export function SidePanel() {
                 return (
                   <div
                     key={entry.id}
-                    className={cn('flex flex-col gap-1', isStudent ? 'items-end' : 'items-start')}
+                    className={cn(
+                      'flex flex-col gap-1',
+                      !history.has(entry.id) && 'transcript-arrival',
+                      isStudent ? 'items-end' : 'items-start'
+                    )}
                   >
                     <div
                       className={cn(
@@ -168,8 +177,6 @@ export function SidePanel() {
                 </span>
               </div>
             )}
-
-            <div ref={endRef} />
           </div>
         </ScrollArea>
       </section>
@@ -202,19 +209,29 @@ export function SidePanel() {
                   </EmptyHeader>
                 </Empty>
               ) : (
-                sources.map((source, idx) => (
-                  <RagSourceCard
-                    key={`${source.documentTitle}:${source.score}:${source.excerpt.slice(0, 64)}`}
-                    index={idx + 1}
-                    documentTitle={source.documentTitle}
-                    detail={sourceDetail(source)}
-                    score={source.score}
-                    excerpt={source.excerpt}
-                    isCode={source.isCode}
-                    density="compact"
-                    copyable
-                  />
-                ))
+                sources.map((source, idx) => {
+                  const identity = JSON.stringify([
+                    source.documentTitle,
+                    source.page,
+                    source.excerpt,
+                  ])
+                  const occurrence = duplicates.get(identity) ?? 0
+                  duplicates.set(identity, occurrence + 1)
+                  return (
+                    <RagSourceCard
+                      key={`${identity}:${occurrence}`}
+                      className={sources !== initialSources ? 'source-arrival' : undefined}
+                      index={idx + 1}
+                      documentTitle={source.documentTitle}
+                      detail={sourceDetail(source)}
+                      score={source.score}
+                      excerpt={source.excerpt}
+                      isCode={source.isCode}
+                      density="compact"
+                      copyable
+                    />
+                  )
+                })
               )}
             </div>
           </ScrollArea>

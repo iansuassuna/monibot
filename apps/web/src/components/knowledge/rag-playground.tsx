@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
+  type PlaygroundResponse,
   playgroundRequestSchema,
   RETRIEVAL_DEFAULT_MIN_SCORE,
   RETRIEVAL_DEFAULT_TOP_K,
@@ -29,6 +30,8 @@ const isComposing = (event: KeyboardEvent) => event.nativeEvent.isComposing || e
 
 export function RagPlayground() {
   const playground = usePlayground()
+  // A new comparison clears the mutation's data; the last one holds its place until the next arrives.
+  const [comparison, setComparison] = useState<{ id: number; result: PlaygroundResponse }>()
   const [diffShown, setDiffShown] = useState(false)
   // `isPending` changes only on the next render, too late for a quick second Enter.
   const comparing = useRef(false)
@@ -46,6 +49,7 @@ export function RagPlayground() {
     if (comparing.current) return
     comparing.current = true
     playground.mutate(values, {
+      onSuccess: (result) => setComparison((last) => ({ id: (last?.id ?? 0) + 1, result })),
       onSettled: () => {
         comparing.current = false
       },
@@ -141,12 +145,18 @@ export function RagPlayground() {
         </form>
 
         {playground.error && <Alert variant="destructive">{describeError(playground.error)}</Alert>}
-        {playground.data && (
-          <PlaygroundResult
-            result={playground.data}
-            diffShown={diffShown}
-            onToggleDiff={() => setDiffShown((shown) => !shown)}
-          />
+        {comparison && !playground.error && (
+          <div
+            aria-busy={playground.isPending}
+            className="transition-opacity duration-(--motion-hover) aria-busy:opacity-50"
+          >
+            <PlaygroundResult
+              key={comparison.id}
+              result={comparison.result}
+              diffShown={diffShown}
+              onToggleDiff={() => setDiffShown((shown) => !shown)}
+            />
+          </div>
         )}
       </CardContent>
     </Card>

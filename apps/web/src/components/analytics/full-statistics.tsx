@@ -1,7 +1,8 @@
 import { LATENCY_METRICS, type MetricSummary } from '@monibot/types'
 import { ChevronDown } from 'lucide-react'
+import { CollapsibleReveal } from '@/components/domain/collapsible-reveal'
 import { Card } from '@/components/ui/card'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   Table,
   TableBody,
@@ -26,12 +27,12 @@ export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
           <CollapsibleTrigger className="group flex w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left font-medium text-base outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset">
             Estatísticas completas
             <ChevronDown
-              className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+              className="collapsible-trigger-chevron size-4 text-muted-foreground group-data-[state=open]:rotate-180"
               aria-hidden="true"
             />
           </CollapsibleTrigger>
         </h2>
-        <CollapsibleContent>
+        <CollapsibleReveal>
           <p className="px-4 pb-3 text-muted-foreground text-xs">
             Quantidade (n) de turnos ou de avaliações, média, p50, p95 e desvio padrão amostral (DP)
             de cada métrica. Com um só valor, o DP não existe e aparece como “—”.
@@ -54,7 +55,7 @@ export function FullStatistics({ cells }: { cells: readonly ConditionCell[] }) {
             </TableHeader>
             <TableBody>{cells.flatMap(conditionRows)}</TableBody>
           </Table>
-        </CollapsibleContent>
+        </CollapsibleReveal>
       </Card>
     </Collapsible>
   )

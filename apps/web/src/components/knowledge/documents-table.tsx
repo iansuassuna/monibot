@@ -1,7 +1,8 @@
 'use client'
 
-import type { KnowledgeDocumentStatus } from '@monibot/types'
+import type { KnowledgeDocument, KnowledgeDocumentStatus } from '@monibot/types'
 import { BookOpen, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { Alert } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -40,7 +41,6 @@ const STATUS_VARIANT = {
 export function DocumentsTable() {
   const documents = useKnowledgeDocuments()
   const deleteDocument = useDeleteDocument()
-
   const totalDocuments = documents.data?.length ?? 0
   const totalChunks = documents.data?.reduce((sum, item) => sum + item.chunkCount, 0) ?? 0
 
@@ -86,60 +86,7 @@ export function DocumentsTable() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {documents.data.map((document) => (
-                <TableRow key={document.id}>
-                  <TableCell
-                    className="h-9 max-w-0 truncate py-0 font-medium"
-                    title={document.title}
-                  >
-                    {document.title}
-                  </TableCell>
-                  <TableCell className="h-9 py-0 text-muted-foreground">
-                    {CATEGORY_LABELS[document.category]}
-                  </TableCell>
-                  <TableCell className="h-9 py-0 text-right font-mono text-xs tabular-nums">
-                    {document.chunkCount}
-                  </TableCell>
-                  <TableCell className="h-9 py-0">
-                    <Badge variant={STATUS_VARIANT[document.status]} className="rounded-full">
-                      {DOCUMENT_STATUS_LABELS[document.status]}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="h-9 py-0 text-right">
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`Remover ${document.title}`}
-                          disabled={deleteDocument.isPending}
-                          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="size-3.5" aria-hidden="true" />
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Remover material da base?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            O documento &ldquo;{document.title}&rdquo; e todos os seus{' '}
-                            {document.chunkCount} vetores indexados serão excluídos permanentemente.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                          <AlertDialogAction
-                            variant="destructive"
-                            onClick={() => deleteDocument.mutate(document.id)}
-                          >
-                            Remover material
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </TableCell>
-                </TableRow>
-              ))}
+              <DocumentRows documents={documents.data} deleteDocument={deleteDocument} />
             </TableBody>
           </Table>
         )}
@@ -150,5 +97,83 @@ export function DocumentsTable() {
         )}
       </CardContent>
     </Card>
+  )
+}
+
+interface DocumentRowsProps {
+  documents: KnowledgeDocument[]
+  deleteDocument: ReturnType<typeof useDeleteDocument>
+}
+
+/** Mounted with the first list, so only what is added later arrives. */
+function DocumentRows({ documents, deleteDocument }: DocumentRowsProps) {
+  const [history] = useState(() => new Set(documents.map(({ id }) => id)))
+
+  return (
+    <>
+      {documents.map((document) => (
+        <TableRow key={document.id} className={history.has(document.id) ? undefined : 'arrival'}>
+          <TableCell className="h-9 max-w-0 truncate py-0 font-medium" title={document.title}>
+            {document.title}
+          </TableCell>
+          <TableCell className="h-9 py-0 text-muted-foreground">
+            {CATEGORY_LABELS[document.category]}
+          </TableCell>
+          <TableCell className="h-9 py-0 text-right font-mono text-xs tabular-nums">
+            {document.chunkCount}
+          </TableCell>
+          <TableCell className="h-9 py-0">
+            <DocumentStatus status={document.status} />
+          </TableCell>
+          <TableCell className="h-9 py-0 text-right">
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Remover ${document.title}`}
+                  disabled={deleteDocument.isPending}
+                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Remover material da base?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    O documento &ldquo;{document.title}&rdquo; e todos os seus {document.chunkCount}{' '}
+                    vetores indexados serão excluídos permanentemente.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    onClick={() => deleteDocument.mutate(document.id)}
+                  >
+                    Remover material
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </TableCell>
+        </TableRow>
+      ))}
+    </>
+  )
+}
+
+function DocumentStatus({ status }: { status: KnowledgeDocumentStatus }) {
+  const [initial] = useState(status)
+  return (
+    // As wide as the longest label: a change of status must not move the columns.
+    <div className="w-23">
+      <Badge variant={STATUS_VARIANT[status]} className="document-status rounded-full">
+        <span key={status} className={status === initial ? undefined : 'arrival'}>
+          {DOCUMENT_STATUS_LABELS[status]}
+        </span>
+      </Badge>
+    </div>
   )
 }

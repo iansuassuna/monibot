@@ -4,15 +4,23 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { createKnowledgeDocumentSchema, DEFAULT_COURSE, KNOWLEDGE_CATEGORIES } from '@monibot/types'
 import { ChevronDown } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import type { z } from 'zod'
+import { CollapsibleReveal } from '@/components/domain/collapsible-reveal'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { NativeSelect } from '@/components/ui/native-select'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useCreateDocument } from '@/hooks/queries/knowledge'
@@ -64,7 +72,7 @@ export function DocumentForm() {
     }
 
     setFileError(null)
-    setLoadedFile({ name: file.name, edited: false })
+    setLoadedFile({ name: file.name, reading: read, edited: false })
     form.setValue('rawText', result.text, { shouldValidate: true })
     const title = form.getValues('title')
     if (title.trim() === '' || title === titleFromFile.current) {
@@ -120,13 +128,31 @@ export function DocumentForm() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="doc-category">Categoria</Label>
-              <NativeSelect id="doc-category" {...form.register('category')}>
-                {KNOWLEDGE_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {CATEGORY_LABELS[category]}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Controller
+                control={form.control}
+                name="category"
+                render={({ field: { ref, value, onChange, onBlur, name, disabled } }) => (
+                  <Select value={value} onValueChange={onChange} name={name} disabled={disabled}>
+                    <SelectTrigger
+                      ref={ref}
+                      id="doc-category"
+                      onBlur={onBlur}
+                      className="w-full rounded-md px-3 shadow-xs data-[size=default]:h-9 dark:bg-transparent"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                      <SelectGroup>
+                        {KNOWLEDGE_CATEGORIES.map((category) => (
+                          <SelectItem key={category} value={category} className="pl-[9px]">
+                            {CATEGORY_LABELS[category]}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
             </div>
 
             <div className="flex min-w-0 flex-col gap-2 @xl:col-span-2">
@@ -144,13 +170,13 @@ export function DocumentForm() {
                 <CollapsibleTrigger asChild>
                   <Button type="button" variant="ghost" size="sm" className="group -ml-2 px-2">
                     <ChevronDown
-                      className="transition-transform group-data-[state=closed]:-rotate-90"
+                      className="collapsible-trigger-chevron group-data-[state=closed]:-rotate-90"
                       aria-hidden="true"
                     />
                     Colar texto
                   </Button>
                 </CollapsibleTrigger>
-                <CollapsibleContent className="pt-1">
+                <CollapsibleReveal className="pt-1">
                   <Textarea
                     rows={9}
                     aria-label="Conteúdo do material"
@@ -164,7 +190,7 @@ export function DocumentForm() {
                       },
                     })}
                   />
-                </CollapsibleContent>
+                </CollapsibleReveal>
               </Collapsible>
               {errors.rawText && (
                 <p id="doc-text-error" role="alert" className="text-destructive text-xs">

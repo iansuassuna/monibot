@@ -1,9 +1,9 @@
 # Design system do MoniBot
 
-Material de projeto da etapa 7, feito no Stitch em 2026-12-25, copiado para cá em 2026-12-26 e atualizado para **v2.1 (Motion Híbrido: `@animate-ui/cli` seletivo + CSS nativo)** em 2026-12-26.
+O PR #100 reverteu a implementação de movimento da versão 2.1. O movimento atual tem duas partes, as duas de 27/12/2026: o piloto, no seletor de estatística e na transcrição, e as fases 1 e 2, no painel do pesquisador. O plano anterior fica como referência histórica.
 
-- `DESIGN.md`: cores, tipografia, componentes, estados e contrato de motion (v2.1).
-- `PLAN-DESIGN-SYSTEM-MONIBOT.md`: plano usado para construir o design system e a camada de motion (v2.1).
+- `DESIGN.md` reúne cores, tipografia, componentes e critérios de movimento.
+- `PLAN-DESIGN-SYSTEM-MONIBOT.md` registra a proposta original da versão 2.1.
 - `MONIBOT-AUDIT.md`: auditoria do frontend **antes** da etapa 7.
 - `refs/`: resumo de cada design system de referência.
 - `screens/`: imagens das sete telas do Stitch. São maquetes, com dados inventados. O HTML não foi copiado porque não passa no Biome; ele pode ser exportado do [projeto no Stitch](https://stitch.google.com/projects/17166642287336710912), com a conta que tem acesso.
@@ -17,4 +17,5 @@ O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em
 - **Estados do MoniBot:** o material tem cinco; o app tem seis.
 - **Tela da chamada:** as citações numeradas nas respostas, o selo "Element Call · Conectado", os botões de chamada próprios e a moldura brilhante são só da maquete. O Element Call desenha os próprios controles.
 - **Questionário:** as três perguntas da maquete são ilustrativas. Valem os 10 itens do SUS que estão no app.
+- **Movimento:** os painéis "Motion Híbrido v2.1" e "Pipeline CLI" da tela `researcher-design-system-showcase` descrevem a camada revertida no PR #100. Vale a seção de movimento do `DESIGN.md`.
 - **Barra de proporção da latência:** as etapas não somam a latência total, então ela não deve ser implementada.

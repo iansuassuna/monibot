@@ -1,0 +1,263 @@
+/*
+ * Motion of the shared primitives, keyed by data-slot so the shadcn files stay as generated.
+ * Unlayered: these rules replace the timing utilities those files carry. Reduced motion is the global
+ * override in globals.css, which zeroes durations but not delays, hence the media query below.
+ */
+@theme static {
+  --ease-out-ui: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  --motion-hover: 100ms;
+  --motion-menu: 110ms;
+  --motion-short: 140ms;
+  --motion-select: 180ms;
+  --motion-expand: 200ms;
+}
+
+/*
+ * Floating surfaces enter by transition and leave by the tw-animate-css keyframe, which has no start
+ * value: closed halfway, a surface leaves from the scale and opacity it had reached. On entry both
+ * share the curve, or the scale would end while the surface is still transparent. The exit uses a
+ * milder one: the entry curve would drop most of the opacity in a single frame.
+ */
+[data-slot="alert-dialog-content"],
+[data-slot="alert-dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  --tw-exit-scale: 0.98;
+  transition:
+    opacity var(--motion-short) var(--ease-out-ui),
+    scale var(--motion-short) var(--ease-out-ui);
+
+  &[data-state="open"] {
+    animation: none;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  &[data-state="closed"] {
+    animation-duration: var(--motion-hover);
+    animation-timing-function: ease-out;
+  }
+}
+
+[data-slot="alert-dialog-content"][data-state="open"] {
+  @starting-style {
+    scale: 0.98;
+  }
+}
+
+/* The overlays cover the window: scaling them would show its edges. */
+[data-slot="alert-dialog-overlay"],
+[data-slot="sheet-overlay"] {
+  --tw-exit-scale: 1;
+}
+
+[data-slot="dropdown-menu-content"],
+[data-slot="dropdown-menu-sub-content"],
+[data-slot="popover-content"],
+[data-slot="select-content"]:not([data-align-trigger="true"]),
+[data-slot="tooltip-content"] {
+  --tw-exit-scale: 0.98;
+  transition:
+    opacity var(--motion-menu) var(--ease-out-ui),
+    scale var(--motion-menu) var(--ease-out-ui);
+
+  &:is([data-state="open"], [data-state="delayed-open"]) {
+    animation: none;
+    @starting-style {
+      opacity: 0;
+      scale: 0.98;
+    }
+  }
+
+  &[data-state="closed"] {
+    animation-duration: var(--motion-hover);
+    animation-timing-function: ease-out;
+  }
+}
+
+.collapsible-reveal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  visibility: hidden;
+
+  [data-state="open"] > & {
+    grid-template-rows: 1fr;
+    visibility: visible;
+  }
+}
+
+/* On a chevron inside the trigger, which has the state; utilities say how far it turns. */
+.collapsible-trigger-chevron {
+  transition: rotate var(--motion-short) ease-out;
+
+  [data-state="open"] > & {
+    transition: rotate var(--motion-expand) var(--ease-out-ui);
+  }
+}
+
+/* The margin and the padding cancel out: they leave room for focus rings and card borders. */
+.collapsible-reveal-clip {
+  min-height: 0;
+  margin: -4px;
+  padding: 4px;
+  overflow: clip;
+}
+
+.collapsible-reveal-chevron {
+  [data-state="closed"] > .collapsible-reveal & {
+    rotate: 180deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Closing is shorter, and the content fades before its box gets too low for it. */
+  .collapsible-reveal {
+    transition:
+      grid-template-rows var(--motion-short) ease-out,
+      visibility 0s var(--motion-short);
+
+    [data-state="open"] > & {
+      transition:
+        grid-template-rows var(--motion-expand) var(--ease-out-ui),
+        visibility 0s;
+    }
+  }
+
+  .collapsible-reveal-content {
+    transition: opacity var(--motion-hover) ease-out;
+
+    [data-state="closed"] > .collapsible-reveal & {
+      opacity: 0;
+    }
+
+    [data-state="open"] > .collapsible-reveal & {
+      transition: opacity var(--motion-short) var(--ease-out-ui);
+    }
+  }
+
+  .collapsible-reveal-chevron {
+    transition: rotate var(--motion-short) ease-out;
+
+    [data-state="open"] > .collapsible-reveal & {
+      transition: rotate var(--motion-expand) var(--ease-out-ui);
+    }
+  }
+}
+
+.sidebar-highlight {
+  transition: translate var(--motion-select) var(--ease-out-ui);
+
+  [data-mobile="true"] & {
+    transition: none;
+  }
+}
+
+/* A state changes in place: the box stays put and only its color travels. */
+.condition-preview [data-slot="condition-swatch"],
+.document-status {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    color var(--motion-hover) ease-out;
+}
+
+/* Marking what differs replaces no text, so a selection survives it. */
+.answer-difference {
+  transition:
+    background-color var(--motion-short) ease-out,
+    color var(--motion-short) ease-out;
+}
+
+/* The target answers the file at once and lets go of it slowly. */
+.file-drop-area {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    border-color var(--motion-hover) ease-out;
+
+  &[data-dragging] {
+    transition-duration: 0s;
+  }
+}
+
+/* New content arrives as a transcript line does, readable from the first frame. */
+.arrival,
+.condition-preview [data-slot="condition-label"] {
+  transition:
+    opacity var(--motion-short) var(--ease-out-ui),
+    translate var(--motion-short) var(--ease-out-ui);
+
+  @starting-style {
+    opacity: 0.65;
+    translate: 0 4px;
+  }
+}
+
+.chart-tooltip {
+  transition: opacity var(--motion-menu) var(--ease-out-ui);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* The mobile menu stays opaque and travels its full width: faded, its text mixes with the page's. */
+[data-sidebar="sidebar"][data-mobile="true"] {
+  --tw-exit-opacity: 1;
+  --tw-exit-translate-x: -100%;
+  transition: translate var(--motion-expand) var(--ease-out-ui);
+
+  &[data-state="open"] {
+    animation: none;
+    @starting-style {
+      translate: -100% 0;
+    }
+  }
+
+  &[data-state="closed"] {
+    animation-duration: var(--motion-short);
+    animation-timing-function: ease-out;
+  }
+}
+
+/* The rail, the page beside it and everything inside share one clock and one curve. */
+[data-slot="sidebar-gap"],
+[data-slot="sidebar-container"] {
+  transition: width var(--motion-expand) var(--ease-out-ui);
+}
+
+[data-slot="sidebar-group-label"] {
+  transition:
+    margin var(--motion-expand) var(--ease-out-ui),
+    opacity var(--motion-hover) ease-out;
+}
+
+[data-slot="sidebar-header"],
+[data-slot="sidebar-footer"] {
+  transition: padding var(--motion-expand) var(--ease-out-ui);
+}
+
+/* Hover answers at once and only fades on the way out. */
+[data-slot="sidebar-menu-button"] {
+  transition:
+    height var(--motion-expand) var(--ease-out-ui),
+    padding var(--motion-expand) var(--ease-out-ui),
+    background-color var(--motion-hover) ease-out,
+    color var(--motion-hover) ease-out;
+
+  &:hover:not([data-active="true"]) {
+    transition-duration: var(--motion-expand), var(--motion-expand), 0s, 0s;
+  }
+}
+
+/* The label is gone before the rail reaches it, and never shows an ellipsis on the way. */
+[data-slot="sidebar-menu-button"] > span:last-child {
+  text-overflow: clip;
+  transition: opacity var(--motion-hover) var(--ease-out-ui);
+
+  [data-collapsible="icon"] & {
+    opacity: 0;
+  }
+}

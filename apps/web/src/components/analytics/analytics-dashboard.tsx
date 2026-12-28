@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react'
 import { Alert } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useSessionParticipants } from '@/hooks/queries/sessions'
 import { useAnalytics } from '@/hooks/queries/telemetry'
 import { describeError } from '@/lib/errors'
@@ -16,6 +15,7 @@ import { FullStatistics } from './full-statistics'
 import { LatencyChartCard } from './latency-chart-card'
 import { LatencyTable } from './latency-table'
 import { SusCard, TamCard } from './score-cards'
+import { StatisticSelector } from './statistic-selector'
 
 const timeFormatter = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'short' })
 
@@ -50,28 +50,7 @@ export function AnalyticsDashboard() {
             Latência do pipeline de voz e escores SUS/TAM nos quatro grupos do desenho RAG × Avatar.
           </p>
         </div>
-        <ToggleGroup
-          type="single"
-          value={statistic.key}
-          onValueChange={(value) => {
-            const next = STATISTICS.find(({ key }) => key === value)
-            if (next) setStatistic(next)
-          }}
-          size="sm"
-          spacing={1}
-          className="border border-border bg-muted p-0.5"
-          aria-label="Estatística da latência"
-        >
-          {STATISTICS.map(({ key, label }) => (
-            <ToggleGroupItem
-              key={key}
-              value={key}
-              className="text-muted-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:ring-1 data-[state=on]:ring-foreground/10"
-            >
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <StatisticSelector statistic={statistic} onChange={setStatistic} />
         {/* Out of the flow, so that a failed refresh does not move the page. */}
         <p
           role="status"

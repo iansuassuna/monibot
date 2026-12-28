@@ -2,6 +2,7 @@
 
 import { BarChart3, BookOpen, CalendarClock, LogOut } from 'lucide-react'
 import Link from 'next/link'
+import { useState } from 'react'
 import { BrandLink } from '@/components/layout/brand-link'
 import { THEME_OPTIONS } from '@/components/layout/theme-toggle'
 import { Kbd } from '@/components/ui/kbd'
@@ -42,6 +43,19 @@ export const NAV_ITEMS = [
   },
 ] as const
 
+/** Collapsed, the button keeps the width of the rail, which is closing, instead of one of its own. */
+const FOLLOWS_RAIL = 'min-w-8 group-data-[collapsible=icon]:w-full!'
+
+/**
+ * The highlight behind the buttons is the only full wash. A hovered button with the same one would
+ * hide its arrival, so hover is lighter and clears on the click.
+ */
+const NAV_BUTTON =
+  'hover:bg-sidebar-accent/50 active:bg-sidebar-accent/50 data-active:bg-transparent data-active:active:bg-transparent data-active:hover:bg-transparent'
+
+/** From one item to the next, in spacing units: the 32 px button (`h-8`) and the `gap-1`. */
+const NAV_ITEM_STEP = 9
+
 interface DashboardSidebarProps {
   researcherName: string
   activeHref: string | undefined
@@ -49,32 +63,59 @@ interface DashboardSidebarProps {
 
 /** Researcher navigation: full height, 48 px of icons when collapsed, a sheet on phones. */
 export function DashboardSidebar({ researcherName, activeHref }: DashboardSidebarProps) {
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
   const signOut = useSignOut()
   const closeOnPhone = () => setOpenMobile(false)
 
+  // The highlight leaves on the click, without waiting for the server; a route change settles it.
+  const [move, setMove] = useState({ from: activeHref, to: activeHref })
+  if (move.from !== activeHref) setMove({ from: activeHref, to: activeHref })
+  const headTo = (href: string) => {
+    // On phones the sheet is already leaving: a second movement would compete with it.
+    if (!isMobile) setMove({ from: activeHref, to: href })
+  }
+  const highlighted = NAV_ITEMS.findIndex((item) => item.href === move.to)
+
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="h-12 flex-row items-center justify-between border-sidebar-border border-b px-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-        <BrandLink href="/dashboard/sessions" onClick={closeOnPhone} />
-        <Kbd className="group-data-[collapsible=icon]:hidden">Ctrl B</Kbd>
+      <SidebarHeader className="h-12 flex-row items-center justify-between overflow-hidden border-sidebar-border border-b px-3 group-data-[collapsible=icon]:pl-[9.5px]">
+        <BrandLink
+          href="/dashboard/sessions"
+          onClick={closeOnPhone}
+          onNavigate={() => headTo('/dashboard/sessions')}
+        />
+        <Kbd className="shrink-0 whitespace-nowrap group-data-[collapsible=icon]:hidden">
+          Ctrl B
+        </Kbd>
       </SidebarHeader>
 
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupLabel>Laboratório</SidebarGroupLabel>
-          <SidebarGroupContent>
+          <SidebarGroupContent className="relative isolate">
+            {highlighted >= 0 && (
+              <span
+                aria-hidden="true"
+                className="sidebar-highlight pointer-events-none absolute top-0 left-0 -z-10 h-8 w-full min-w-8 rounded-md bg-sidebar-accent"
+                style={{ translate: `0 calc(var(--spacing) * ${highlighted * NAV_ITEM_STEP})` }}
+              />
+            )}
             <SidebarMenu className="gap-1">
-              {NAV_ITEMS.map((item) => {
+              {NAV_ITEMS.map((item, index) => {
                 const Icon = item.icon
-                const isActive = item.href === activeHref
                 return (
                   <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton asChild isActive={isActive} tooltip={item.label}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={index === highlighted}
+                      tooltip={item.label}
+                      className={cn(FOLLOWS_RAIL, NAV_BUTTON)}
+                    >
                       <Link
                         href={item.href}
-                        aria-current={isActive ? 'page' : undefined}
+                        aria-current={item.href === activeHref ? 'page' : undefined}
                         onClick={closeOnPhone}
+                        onNavigate={() => headTo(item.href)}
                       >
                         <Icon aria-hidden="true" />
                         <span>{item.label}</span>
@@ -88,7 +129,7 @@ export function DashboardSidebar({ researcherName, activeHref }: DashboardSideba
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="border-sidebar-border border-t p-3 group-data-[collapsible=icon]:p-2">
+      <SidebarFooter className="overflow-hidden border-sidebar-border border-t p-3 group-data-[collapsible=icon]:p-2">
         <p className="truncate font-medium text-sidebar-foreground text-xs group-data-[collapsible=icon]:hidden">
           {researcherName}
         </p>
@@ -97,7 +138,7 @@ export function DashboardSidebar({ researcherName, activeHref }: DashboardSideba
           variant="outline"
           tooltip="Sair"
           onClick={signOut}
-          className="justify-center font-medium"
+          className={cn(FOLLOWS_RAIL, 'justify-center font-medium')}
         >
           <LogOut aria-hidden="true" />
           <span className="group-data-[collapsible=icon]:sr-only">Sair</span>

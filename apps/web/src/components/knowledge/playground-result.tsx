@@ -7,6 +7,7 @@ import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { diffAnswer } from '@/lib/answer-diff'
+import { cn } from '@/lib/utils'
 
 interface PlaygroundResultProps {
   result: PlaygroundResponse
@@ -30,7 +31,14 @@ function Answer({ children }: { children: ReactNode }) {
   )
 }
 
-function HighlightedAnswer({ answer, baseline }: { answer: string; baseline: string }) {
+interface ComparedAnswerProps {
+  answer: string
+  baseline: string
+  diffShown: boolean
+}
+
+/** The same nodes with and without the highlight, so that turning it on keeps a text selection. */
+function ComparedAnswer({ answer, baseline, diffShown }: ComparedAnswerProps) {
   let offset = 0
   return diffAnswer(answer, baseline).map((segment) => {
     const key = offset
@@ -38,7 +46,11 @@ function HighlightedAnswer({ answer, baseline }: { answer: string; baseline: str
     return segment.highlighted ? (
       <mark
         key={key}
-        className="-mx-0.5 rounded-sm bg-diff-highlight px-0.5 text-diff-highlight-fg"
+        role={diffShown ? undefined : 'presentation'}
+        className={cn(
+          'answer-difference -mx-0.5 rounded-sm px-0.5',
+          diffShown ? 'bg-diff-highlight text-diff-highlight-fg' : 'bg-transparent text-inherit'
+        )}
       >
         {segment.text}
       </mark>
@@ -89,7 +101,8 @@ export function PlaygroundResult({ result, diffShown, onToggleDiff }: Playground
   const { withoutRag, withRag, model } = result
 
   return (
-    <div className="flex flex-col gap-3">
+    // Both conditions arrive as one block: neither may come first or draw more attention.
+    <div className="arrival flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 break-words font-mono text-muted-foreground text-xs">
           Modelo: {model}
@@ -130,11 +143,11 @@ export function PlaygroundResult({ result, diffShown, onToggleDiff }: Playground
             </div>
           </header>
           <Answer>
-            {diffShown ? (
-              <HighlightedAnswer answer={withRag.answer} baseline={withoutRag.answer} />
-            ) : (
-              withRag.answer
-            )}
+            <ComparedAnswer
+              answer={withRag.answer}
+              baseline={withoutRag.answer}
+              diffShown={diffShown}
+            />
           </Answer>
           <Sources chunks={withRag.chunks} />
         </section>

@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./typeset.css";
+@import "./motion.css";
 
 @custom-variant dark (&:is(.dark *));
 /* The call and its panel side by side: a wide window, or a low one such as a phone on its side. */
@@ -361,6 +362,28 @@
       transition-duration: 0.01ms !important;
       /* biome-ignore lint/complexity/noImportantStyles: WCAG 2.3.3 global reduced-motion override must defeat utility classes */
       scroll-behavior: auto !important;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .transcript-arrival {
+    transition:
+      opacity 140ms ease-out,
+      translate 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    @starting-style {
+      opacity: 0.65;
+      translate: 0 4px;
+    }
+  }
+
+  .source-arrival {
+    transition:
+      opacity 120ms ease-out,
+      background-color 150ms,
+      border-color 150ms;
+    @starting-style {
+      opacity: 0;
     }
   }
 }
