@@ -36,6 +36,7 @@ import { usePipelines } from '@/hooks/queries/pipelines'
 import { usePageShortcut } from '@/hooks/use-page-shortcut'
 import { describeError } from '@/lib/errors'
 import { filterPipelines, type PipelineEntry, UNAVAILABLE_REASONS } from '@/lib/pipelines'
+import { cn } from '@/lib/utils'
 import { useSessionDraftStore } from '@/stores/session-draft-store'
 import { type DemoPipeline, useDemoPipelinesStore } from './demo-pipelines'
 import { PipelineEditor } from './pipeline-editor'
@@ -149,7 +150,7 @@ export function PipelinesPrototype() {
 
       <Card className="gap-0 overflow-visible py-0 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
         <div className="flex flex-col border-b lg:border-r lg:border-b-0">
-          <div className="border-b p-2">
+          <div className="px-2 pt-2 pb-1">
             <PipelineSearch value={search} onChange={setSearch} listRef={listRef} />
           </div>
           {server.isPending ? (
@@ -181,7 +182,14 @@ export function PipelinesPrototype() {
           )}
         </div>
 
-        <section aria-label="Pipeline escolhida" className="flex min-w-0 flex-col">
+        <section
+          aria-label="Pipeline escolhida"
+          className={cn(
+            'flex min-w-0 flex-col rounded-b-xl lg:rounded-r-xl lg:rounded-bl-none',
+            // The fields need the card's white behind them to stand out.
+            !editing && 'bg-accent/25'
+          )}
+        >
           {editing && shown ? (
             <PipelineEditor
               key={editorKey}
@@ -201,7 +209,7 @@ export function PipelinesPrototype() {
             />
           ) : (
             shown && (
-              <div className="flex flex-col gap-5 p-4">
+              <div className="flex flex-col gap-5 px-4.5 py-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1 basis-60">
                     <h2 className="font-semibold text-lg leading-6 tracking-tight">

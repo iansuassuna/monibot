@@ -224,7 +224,7 @@ export function PipelineEditor({
             <SelectContent position="popper">
               {llms.map(({ provider, model }) => (
                 <SelectItem key={model} value={model}>
-                  {model}, {serviceLabel(provider)}
+                  {model} · {serviceLabel(provider)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -235,7 +235,7 @@ export function PipelineEditor({
     ),
     tts: modelField('ttsModel', 'Voz', TTS_OPTIONS, (option) => {
       const voice = voiceOf(option)
-      return voice ? `${voice.voice}, ${voice.language}` : option
+      return voice ? `${voice.voice} · ${voice.language}` : option
     }),
   }
 

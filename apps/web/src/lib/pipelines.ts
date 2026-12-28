@@ -72,6 +72,18 @@ export function voiceOf(ttsModel: string): { voice: string; language: string } |
   }
 }
 
+/** A model's id without the organization that publishes it: the whole id goes in a tooltip. */
+export const modelLabel = (id: string) => id.slice(id.lastIndexOf('/') + 1)
+
+/** "Piper · Faber medium · pt-BR", or the id when the name does not say the voice. */
+export function ttsLabel(ttsModel: string): string {
+  const [, language, voice, quality] =
+    /piper-([a-z]{2}_[A-Z]{2})-([^-]+)(?:-(.+))?$/.exec(ttsModel) ?? []
+  if (!language || !voice) return `${modelLabel(ttsModel)} · voz e idioma não informados`
+  const name = voice.charAt(0).toUpperCase() + voice.slice(1)
+  return ['Piper', quality ? `${name} ${quality}` : name, language.replace('_', '-')].join(' · ')
+}
+
 /** Why no session can be created with this version now. */
 export const UNAVAILABLE_REASONS: Record<
   Exclude<PipelineVersion['availability'], 'available'>,

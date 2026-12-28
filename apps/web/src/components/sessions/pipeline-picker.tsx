@@ -68,16 +68,16 @@ export function PipelinePicker({
   const isFiltered = search.trim() !== ''
 
   return (
-    <section aria-labelledby="pipeline-label" className="flex flex-col gap-1.5">
-      <div className="flex min-h-5 items-baseline justify-between gap-3">
-        <h3 id="pipeline-label" className="font-medium text-sm">
+    <section aria-labelledby="pipeline-label" className="flex flex-col gap-2">
+      <div className="flex min-h-5 items-center justify-between gap-3">
+        <h3 id="pipeline-label" className="font-semibold text-[13px]">
           Pipeline
           {catalog && (
             <span
               role="status"
               className="ml-1.5 font-normal text-muted-foreground text-xs tabular-nums"
             >
-              {isFiltered ? `${matches.length} de ${catalog.length}` : catalog.length}
+              {isFiltered ? `${matches.length} de ${catalog.length}` : `(${catalog.length})`}
             </span>
           )}
         </h3>
@@ -87,7 +87,7 @@ export function PipelinePicker({
             href={PIPELINE_MANAGEMENT_HREF}
             aria-disabled={disabled}
             onNavigate={(event) => (disabled ? event.preventDefault() : setManaging(true))}
-            className="inline-flex items-center gap-1 rounded-sm font-medium text-primary text-xs outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="inline-flex items-center gap-1 rounded-sm font-medium text-[13px] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             Gerenciar pipelines
             <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -95,9 +95,9 @@ export function PipelinePicker({
         )}
       </div>
 
-      <div className="grid overflow-hidden rounded-lg border grid-cols-[minmax(0,1fr)] sm:h-88 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid overflow-hidden rounded-lg border grid-cols-[minmax(0,1fr)] sm:h-72 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="flex h-44 min-h-0 flex-col border-b sm:h-auto sm:border-r sm:border-b-0">
-          <div className="border-b p-2">
+          <div className="px-2 pt-2 pb-1">
             <PipelineSearch
               value={search}
               onChange={(pipelineSearch) => edit({ pipelineSearch })}
@@ -163,7 +163,7 @@ export function PipelinePicker({
 
         <section
           aria-label="Configuração da pipeline"
-          className="min-h-72 bg-muted/30 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:overflow-y-auto"
+          className="min-h-72 bg-accent/25 p-3 sm:min-h-0 sm:overflow-y-auto sm:px-4.5 sm:py-4"
         >
           {selected ? (
             <PipelineDetails pipeline={selected} ragEnabled={ragEnabled} />

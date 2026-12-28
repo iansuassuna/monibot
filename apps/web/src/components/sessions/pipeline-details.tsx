@@ -1,44 +1,34 @@
-import type { ReactNode } from 'react'
 import { ChangingValue } from '@/components/domain/changing-value'
 import {
   isHostedLlm,
-  languageLabel,
+  modelLabel,
   type PipelineEntry,
   serviceLabel,
-  voiceOf,
+  ttsLabel,
 } from '@/lib/pipelines'
+import { cn } from '@/lib/utils'
 
-function Row({ label, value, detail }: { label: string; value: ReactNode; detail?: ReactNode }) {
+/** `id` is the whole name of the model, for whoever needs to tell two alike apart. */
+function Row({ label, value, id }: { label: string; value: string; id?: string }) {
   return (
-    <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-baseline gap-3 py-1.5">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="text-right text-xs">
-        {value}
-        {detail}
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd title={id} className="text-right font-medium">
+        <ChangingValue value={value} className="wrap-anywhere" />
       </dd>
-    </div>
+    </>
   )
 }
-
-const Model = ({ id }: { id: string }) => (
-  <ChangingValue value={id} className="wrap-anywhere font-mono" />
-)
-const Detail = ({ text }: { text: string }) => (
-  <ChangingValue value={text} className="text-muted-foreground" />
-)
 
 /** Where the student's words go, from the provider the server resolved and not from the name. */
 function describeData({ config }: PipelineEntry, ragEnabled: boolean | undefined) {
   if (!isHostedLlm(config)) {
-    return 'As respostas são geradas no Ollama desta instalação. Nada vai para um provedor externo de LLM.'
+    return 'Respostas geradas no Ollama desta instalação, sem provedor externo.'
   }
-  const material =
-    ragEnabled === false
-      ? ''
-      : ragEnabled
-        ? ', com os trechos recuperados do material'
-        : ' e, com RAG, os trechos recuperados do material'
-  return `O texto da conversa${material} vai para ${config.llmProvider}. O áudio não é enviado a esse provedor.`
+  const provider = serviceLabel(config.llmProvider)
+  if (ragEnabled === false) return `O texto da conversa vai para ${provider}. O áudio não.`
+  const material = ragEnabled ? 'os trechos do material' : 'os trechos do material (com RAG)'
+  return `O texto da conversa e ${material} vão para ${provider}. O áudio não.`
 }
 
 interface PipelineDetailsProps {
@@ -50,53 +40,42 @@ interface PipelineDetailsProps {
 /** What a session would run with. Only the values that differ from the last selection move. */
 export function PipelineDetails({ pipeline, ragEnabled }: PipelineDetailsProps) {
   const { config } = pipeline
-  const voice = voiceOf(config.ttsModel)
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="min-w-0 font-medium text-sm">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="min-w-0 font-semibold text-[15px] leading-5 tracking-tight">
           <ChangingValue value={pipeline.name} className="wrap-anywhere" />
         </h3>
-        <ChangingValue
-          value={`v${pipeline.version}`}
-          className="shrink-0 text-muted-foreground text-xs tabular-nums"
-        />
+        <span className="shrink-0 rounded-sm border bg-card px-1.5 py-0.5 text-muted-foreground text-xs leading-4 tabular-nums">
+          <ChangingValue value={`v${pipeline.version}`} />
+        </span>
       </div>
-      <dl className="mt-1.5 divide-y divide-border">
+      <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[13px] leading-[18px]">
         <Row
           label="Modelo LLM"
-          value={<Model id={config.llmModel} />}
-          detail={<Detail text={serviceLabel(config.llmProvider)} />}
+          value={`${modelLabel(config.llmModel)} · ${serviceLabel(config.llmProvider)}`}
+          id={config.llmModel}
         />
         <Row
           label="Embeddings"
-          value={<Model id={config.embeddingModel} />}
-          detail={ragEnabled === false && <Detail text="Sem uso nesta sessão (Sem RAG)" />}
+          value={ragEnabled === false ? 'Inativo · Sem RAG' : modelLabel(config.embeddingModel)}
+          id={config.embeddingModel}
         />
-        <Row
-          label="Serviço de voz"
-          value={<ChangingValue value={serviceLabel(config.speechService)} />}
-        />
-        <Row
-          label="Detecção de fala"
-          value={<ChangingValue value={serviceLabel(config.vadModel)} />}
-        />
+        <Row label="Serviço de voz" value={serviceLabel(config.speechService)} />
+        <Row label="Detecção de fala" value={serviceLabel(config.vadModel)} />
         <Row
           label="Transcrição (STT)"
-          value={<Model id={config.sttModel} />}
-          detail={<Detail text={languageLabel(config.sttLanguage)} />}
+          value={`${modelLabel(config.sttModel)} · ${config.sttLanguage}`}
+          id={config.sttModel}
         />
-        <Row
-          label="Síntese (TTS)"
-          value={<Model id={config.ttsModel} />}
-          detail={
-            <Detail
-              text={voice ? `Voz ${voice.voice}, ${voice.language}` : 'Voz e idioma não informados'}
-            />
-          }
-        />
+        <Row label="Síntese (TTS)" value={ttsLabel(config.ttsModel)} id={config.ttsModel} />
       </dl>
-      <p className="mt-2 text-muted-foreground text-xs">
+      <p
+        className={cn(
+          'mt-3 border-t pt-2.5 text-xs',
+          isHostedLlm(config) ? 'text-warning-ink' : 'text-muted-foreground'
+        )}
+      >
         <ChangingValue value={describeData(pipeline, ragEnabled)} />
       </p>
     </>

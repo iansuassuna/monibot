@@ -9,7 +9,7 @@ import {
   useLayoutEffect,
   useRef,
 } from 'react'
-import { type PipelineEntry, serviceLabel } from '@/lib/pipelines'
+import { modelLabel, type PipelineEntry, serviceLabel } from '@/lib/pipelines'
 import { cn } from '@/lib/utils'
 
 /** The list's `p-1`, kept between its edge and the row brought into view. */
@@ -106,7 +106,7 @@ export function PipelineListbox<Entry extends PipelineEntry>({
         }
       }}
       className={cn(
-        'group/listbox overflow-y-auto overscroll-contain p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'group/listbox overflow-y-auto overscroll-contain p-1 px-2 outline-none [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         className
       )}
     >
@@ -134,24 +134,24 @@ export function PipelineListbox<Entry extends PipelineEntry>({
                   title={entry.name}
                   onClick={() => !disabled && onSelect(entry)}
                   className={cn(
-                    'flex min-h-11 cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm',
-                    selected ? 'bg-accent text-accent-foreground' : !disabled && 'hover:bg-muted'
+                    'flex min-h-13 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] leading-[18px] transition-colors duration-100',
+                    selected
+                      ? 'bg-accent/70 text-accent-foreground'
+                      : !disabled && 'hover:bg-muted/60'
                   )}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-1.5">
-                      <span className={cn('truncate', selected && 'font-medium')}>
-                        {entry.name}
-                      </span>
-                      <span className="shrink-0 text-xs tabular-nums opacity-75">
-                        v{entry.version}
-                      </span>
+                    <span className={cn('block truncate font-medium', selected && 'text-primary')}>
+                      {entry.name}
                     </span>
                     <span
-                      className={cn('block truncate text-xs', !selected && 'text-muted-foreground')}
+                      className={cn(
+                        'mt-0.5 block truncate text-xs leading-4',
+                        !selected && 'text-muted-foreground'
+                      )}
                     >
-                      {entry.config.llmModel}, {serviceLabel(entry.config.llmProvider)}
-                      {note && `. ${note}`}
+                      {modelLabel(entry.config.llmModel)} · {serviceLabel(entry.config.llmProvider)}
+                      {note && ` · ${note}`}
                     </span>
                   </span>
                   <Check

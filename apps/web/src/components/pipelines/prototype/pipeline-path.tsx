@@ -119,12 +119,12 @@ export function PipelinePath({ config, fields }: PipelinePathProps) {
                 <p className="text-muted-foreground text-xs">{purpose}</p>
               </div>
               {field ?? (
-                <div className="min-w-0 text-xs leading-5">
-                  <ChangingValue value={model(config)} className="wrap-anywhere font-mono" />
+                <div className="min-w-0 text-[13px] leading-5">
+                  <ChangingValue value={model(config)} className="wrap-anywhere font-medium" />
                   {details(config).length > 0 && (
                     <ChangingValue
-                      value={details(config).join(', ')}
-                      className="text-muted-foreground"
+                      value={details(config).join(' · ')}
+                      className="text-muted-foreground text-xs"
                     />
                   )}
                 </div>

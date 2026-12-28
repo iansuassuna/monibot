@@ -23,6 +23,7 @@ export function PipelineSearch({
         <Search className="size-3.5" aria-hidden="true" />
       </InputGroupAddon>
       <InputGroupInput
+        className="md:text-[13px]"
         type="search"
         value={value}
         disabled={disabled}

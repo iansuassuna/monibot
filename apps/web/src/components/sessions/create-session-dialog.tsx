@@ -74,7 +74,7 @@ function CreateSessionContent({ onCreatingChange, onClose }: CreateSessionConten
         else titleRef.current?.focus()
         setManagingPipelines(false)
       }}
-      className="flex max-h-[calc(100dvh-1.5rem)] max-w-[calc(100%-1.5rem)] flex-col gap-0 p-0 sm:max-w-196"
+      className="flex max-h-[calc(100dvh-1.5rem)] max-w-[calc(100%-1.5rem)] flex-col gap-0 p-0 shadow-xl sm:max-w-196"
     >
       <CreateSessionForm
         titleRef={titleRef}
@@ -171,8 +171,10 @@ function CreateSessionForm({
 
   return (
     <form noValidate onSubmit={create} className="flex min-h-0 flex-col">
-      <header className="flex items-center justify-between gap-3 border-b py-2.5 pr-2.5 pl-4 sm:pl-5">
-        <DialogTitle className="font-semibold">Nova sessão</DialogTitle>
+      <header className="flex items-center justify-between gap-3 px-4 pt-4 pb-1 sm:px-6 sm:pt-5">
+        <DialogTitle className="font-semibold text-lg leading-6 tracking-tight">
+          Nova sessão
+        </DialogTitle>
         <DialogDescription className="sr-only">
           Informe o título, a condição experimental e a pipeline da sessão.
         </DialogDescription>
@@ -184,22 +186,24 @@ function CreateSessionForm({
         </DialogClose>
       </header>
 
-      <div className="flex min-h-0 flex-1 scroll-py-4 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+      <div className="flex min-h-0 flex-1 scroll-py-4 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-3 pb-2 [scrollbar-width:thin] sm:px-6">
         {createSession.error && (
           <Alert variant="destructive">
             {describeError(createSession.error)} O que você preencheu foi mantido.
           </Alert>
         )}
 
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="session-title">Título da sessão</Label>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="session-title" className="text-[13px]">
+            Título da sessão
+          </Label>
           <Input
             ref={titleRef}
             id="session-title"
             value={title}
             disabled={creating}
             autoComplete="off"
-            placeholder="Monitoria sobre laços de repetição"
+            placeholder="Ex. Monitoria sobre laços de repetição"
             aria-invalid={submitted && Boolean(titleError)}
             aria-describedby={submitted && titleError ? 'session-title-error' : undefined}
             onChange={(event) => edit({ title: event.target.value })}
@@ -211,8 +215,8 @@ function CreateSessionForm({
           )}
         </div>
 
-        <fieldset ref={conditionRef} className="flex flex-col gap-1.5">
-          <span id="condition-label" className="font-medium text-sm leading-none">
+        <fieldset ref={conditionRef} className="flex flex-col gap-2">
+          <span id="condition-label" className="font-medium text-[13px] leading-none">
             Condição experimental
           </span>
           <ConditionPicker
@@ -247,13 +251,19 @@ function CreateSessionForm({
         </div>
       </div>
 
-      <footer className="flex justify-end gap-2 border-t bg-muted/50 px-4 py-3 sm:px-5">
+      <footer className="mx-4 flex justify-end gap-2.5 border-t py-3 sm:mx-6 sm:pb-4">
         <DialogClose asChild>
-          <Button type="button" variant="outline" disabled={creating} onClick={discard}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={creating}
+            onClick={discard}
+            className="px-3 text-[13px]"
+          >
             Cancelar
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={creating} className="grid">
+        <Button type="submit" disabled={creating} className="grid px-3 text-[13px]">
           {/* The longer label holds the width in both states. */}
           <span className={cn('col-start-1 row-start-1', creating && 'invisible')}>
             Criar sessão

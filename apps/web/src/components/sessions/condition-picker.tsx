@@ -51,10 +51,12 @@ export function ConditionPicker({
         <label
           key={key}
           className={cn(
-            'flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-sm has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
+            'flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 font-medium text-[13px] leading-[18px] sm:min-h-10 has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring/50',
             invalid && 'border-destructive',
             !disabled && 'cursor-pointer',
-            key !== selectedKey && !disabled && 'hover:bg-muted/50'
+            key === selectedKey
+              ? 'border-transparent text-accent-foreground'
+              : !disabled && 'hover:bg-muted/50'
           )}
         >
           <span
@@ -62,13 +64,16 @@ export function ConditionPicker({
             className={cn('relative z-10 size-2 shrink-0 rounded-full', swatchClassName)}
           />
           <span className="relative z-10 flex-1">{label}</span>
-          <RadioGroupItem value={key} className="relative z-10 focus-visible:ring-0" />
+          <RadioGroupItem
+            value={key}
+            className="relative z-10 border-muted-foreground/60 focus-visible:ring-0 data-checked:bg-transparent dark:data-checked:bg-transparent [&_[data-slot=radio-group-indicator]>span]:bg-primary"
+          />
         </label>
       ))}
       {selected >= 0 && (
         <span
           aria-hidden="true"
-          className="condition-surface pointer-events-none absolute top-0 left-0 h-[calc(50%-var(--spacing))] w-[calc(50%-var(--spacing))] rounded-lg border border-primary bg-accent"
+          className="condition-surface pointer-events-none absolute top-0 left-0 h-[calc(50%-var(--spacing))] w-[calc(50%-var(--spacing))] rounded-lg border border-primary bg-accent/60"
           style={{
             translate: `calc(${selected % 2} * (100% + var(--spacing) * 2)) calc(${Math.floor(selected / 2)} * (100% + var(--spacing) * 2))`,
           }}

@@ -127,7 +127,7 @@ colors:
 Icons: lucide
 
 - **Geist Sans** (`next/font/google`, `--font-geist-sans`): Geometric grotesque for all UI chrome, headings, tutoring transcripts, and questionnaire statements. Tight negative tracking on headings (`-0.02em` to `-0.03em`); crisp legibility down to `13px` in dense laboratory rows.
-- **Geist Mono** (`next/font/google`, `--font-geist-mono`): Matrix room IDs, RAG code excerpts, cosine scores, latency metrics (`ms`), `Kbd` shortcut caps, token counts, and numeric inputs.
+- **Geist Mono** (`next/font/google`, `--font-geist-mono`): Matrix room IDs, RAG code excerpts, cosine scores, latency metrics (`ms`), `Kbd` shortcut caps, token counts, and numeric inputs. **Not** for model names: they are read as names, in Geist medium.
 - **Mandatory `tabular-nums`**: All latency KPIs, table metrics, dates, timestamps, chunk counts, similarity scores, and Likert scale points (`1–5`) enforce `font-variant-numeric: tabular-nums` to eliminate layout jitter.
 - **`shadcn/typeset` Prose & Streaming Contract**: Adopt `typeset.css` (zero-specificity `@layer components` with `:where()`, `margin-block-start` unidirectional flow, no `:last-child`/`:has()`/`:empty` in layout rules so streaming tokens never shift preceding nodes):
   - **`.typeset-chat`** (`--typeset-leading: 1.6; --typeset-flow: 1em`): Live MoniBot transcript & RAG Playground LLM answers (pair with `not-typeset` around embedded `RagSourceCard` / code blocks).
@@ -301,7 +301,10 @@ Quem escolhe precisa comparar? Essa pergunta decide o componente.
 **Lista aberta com detalhes:**
 
 - **Estrutura.** Uma só região com borda: à esquerda a busca e a lista, à direita os detalhes, cerca de 40/60. No celular, a lista fica em cima. A altura não muda com a busca, a escolha nem o estado, e cada lado rola sozinho.
-- **Linha de 48 px.** Nome em 14 px, versão ao lado em `text-xs`, e abaixo o que mais diferencia os itens. Nome longo termina em reticências na lista e aparece inteiro nos detalhes. A escolhida usa Indigo Wash e um ✓, para não depender só da cor.
+- **Linha de 52 px, `rounded-lg`, sem divisória.** Nome em 13 px médio e, abaixo, em `text-xs`, o que mais diferencia os itens. Nome longo termina em reticências na lista e aparece inteiro nos detalhes. A escolhida usa Indigo Wash a 70%, o nome em `primary` e um ✓, para não depender só da cor.
+- **Detalhes.** Fundo `accent` a 25%. Nome em 15 px semibold, com a versão em um selo de borda. Cada linha tem o rótulo à esquerda, em `muted-foreground`, e o valor à direita, em Geist médio, os dois em 13 px. **Sem linhas entre os valores:** o espaço de 8 px basta. Uma só linha fina separa a observação do fim.
+- **Valores em uma linha.** Partes unidas por " · " (`llama3.1:8b · Ollama`). O nome do modelo aparece sem a organização que o publica; o identificador completo fica na dica do valor e nas exportações.
+- **Busca** no topo da lista, também sem linha abaixo.
 - **Grupos.** Rótulo em `text-xs`, só quando a origem dos itens muda o que se pode fazer com eles.
 - **Teclado.** Um só ponto de parada para o Tab. Setas, Home e End escolhem ao mover. Na busca, a seta para baixo leva à lista e o Enter não envia nada.
 - **Busca sempre visível**, sem diferenciar maiúsculas nem acentos, com a contagem "3 de 12". Buscar, passar o mouse ou atualizar os dados nunca muda a escolha.
@@ -311,10 +314,10 @@ Quem escolhe precisa comparar? Essa pergunta decide o componente.
 
 ### Nova sessão · 27/12/2026
 
-Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botão ou pela tecla `N`. Título e rodapé ficam sempre à vista; o miolo rola. A ordem é título, condição experimental, pipeline e ações.
+Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botão ou pela tecla `N`. Segue o protótipo aprovado, com os tamanhos deste documento. Título em 18 px semibold, rótulos em 13 px médio. O fundo é o do cartão, do título ao rodapé, e só o rodapé tem uma linha, recuada nas laterais. A página atrás escurece 35%, sem desfoque, e a caixa tem sombra (`shadow-xl`): é a única superfície que flutua sobre a tela inteira. Título e rodapé ficam sempre à vista; o miolo rola. A ordem é título, condição experimental, pipeline e ações.
 
-- **Condição.** Um `RadioGroup` 2×2: RAG na linha, avatar na coluna, com a cor fixa de cada condição. Começa sem escolha, para ninguém criar uma sessão na condição padrão por descuido.
-- **Pipeline.** Lista aberta com detalhes. Em sessões sem RAG, a linha de embeddings diz que não será usada. Com LLM externo, os detalhes dizem o que sai da instalação.
+- **Condição.** Um `RadioGroup` 2×2, com a escolhida em `accent` a 60%, borda `primary` e o ponto do seletor em `primary` sobre fundo claro: RAG na linha, avatar na coluna, com a cor fixa de cada condição. Começa sem escolha, para ninguém criar uma sessão na condição padrão por descuido.
+- **Pipeline.** Lista aberta com detalhes. Em sessões sem RAG, a linha de embeddings diz que não será usada. Com LLM externo, a observação diz, em `warning-ink`, o que sai da instalação.
 - **Rascunho.** Esc, × e clique fora fecham e guardam o que foi preenchido; "Cancelar" descarta. Durante a criação, o diálogo não fecha e o botão mantém a largura com "Criando…".
 - **Erros** aparecem junto do campo, e o foco vai para o primeiro. Uma falha de rede não apaga nada.
 
@@ -324,6 +327,7 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 
 - **Lista à esquerda, com dois grupos:** "Desta instalação", só para leitura, e "De demonstração".
 - **O caminho de uma fala, à direita:** detecção de fala, transcrição, busca no material, modelo LLM e síntese, na ordem em que acontecem. A linha é tracejada na busca, porque ela só acontece em sessões com RAG.
+- **Mesmo estilo de "Nova sessão":** lista, busca e painel iguais, sem linhas entre os valores. O traço vertical fica, porque liga as etapas em vez de separá-las. Aqui o identificador do modelo aparece inteiro. Ao editar, o painel fica branco.
 - **Edição no próprio lugar:** os campos ocupam a posição dos valores, sem diálogo. Cada campo alterado mostra o valor anterior.
 - **Salvar cria a próxima versão.** As anteriores ficam para consulta, porque sessões já criadas apontam para elas.
 - **Excluir** pede confirmação e oferece "Desfazer". Sair com alterações também pede confirmação.
