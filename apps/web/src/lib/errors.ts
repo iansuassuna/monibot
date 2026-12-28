@@ -12,6 +12,9 @@ const MESSAGES: Record<string, string> = {
   SESSION_OUTDATED: SESSION_OUTDATED_MESSAGE,
   PIPELINE_UNAVAILABLE:
     'A versão escolhida da pipeline não pode ser usada agora. Escolha outra ou tente novamente.',
+  CONNECTIONS_DISABLED:
+    'Esta instalação ainda não pode guardar credenciais. Quem cuida do servidor precisa definir CONNECTIONS_KEYS.',
+  TOO_MANY_REQUESTS: 'Muitas tentativas seguidas. Espere alguns segundos.',
   UPSTREAM_UNAVAILABLE: 'Um serviço do MoniBot está indisponível no momento. Tente novamente.',
   VALIDATION_ERROR: 'Verifique os dados informados.',
 }

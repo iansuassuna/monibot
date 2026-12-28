@@ -548,7 +548,11 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
 
 - [x] **1. Extrair os modelos do worker**, sem mudar o comportamento. A configuração gravada e os clientes passam a sair do mesmo lugar. Feito em 2026-12-28: pedidos aos serviços e configuração gravada iguais aos de antes, com quatro chamadas de voz automáticas (RAG × avatar) e a recusa de um worker com outra voz.
 - [x] **2. Contratos da configuração v2:** adaptadores, capacidades, validação e comparação completa. As sessões e versões gravadas continuam legíveis e iguais. Feito em 2026-12-28, só como contrato: nenhuma tela, rota ou chamada grava ou executa a v2 ainda.
-- [ ] **3. Conexões:** cadastro, teste, troca de credencial e desativação pela página, com a credencial cifrada e os endereços de destino restritos. As conexões das variáveis de ambiente continuam, só para leitura.
+- [x] **3. Conexões:** cadastro, teste, troca de credencial e desativação pela página, com a credencial cifrada e os endereços de destino restritos. As conexões das variáveis de ambiente continuam, só para leitura. Feito em 2026-12-28; nenhuma chamada usa uma conexão cadastrada antes do passo 4. Decisões:
+  - **Credencial:** cifrada (AES-256-GCM) com `CONNECTIONS_KEYS`, que só a API tem. Pertence a um endereço: mudar o endereço pede a credencial de novo. Sem a chave, não há cadastro; perdida a chave, as credenciais são digitadas de novo.
+  - **Entrega ao worker:** a API assina, a cada envio do MoniBot a uma sessão, uma autorização de 5 minutos. Com ela e o `AGENT_SECRET`, o worker recebe só as credenciais da pipeline daquela sessão. Nenhum dos dois basta sozinho.
+  - **Endereços:** fora da instalação, só HTTPS público. Os internos precisam estar em `TRUSTED_ENDPOINTS`. A ligação é feita ao mesmo endereço IP que foi conferido.
+  - **Limite:** o teste sai da API; o worker pode estar em outra rede. Um serviço que lista os modelos sem conferir a credencial aparece como "Responde", não "Funciona".
 - [ ] **4. Uma versão publicada por sessão:** rascunho, publicação, histórico e arquivamento; duas chamadas simultâneas com pipelines diferentes.
 - [ ] **5a. Página Pipelines** com dados reais, a partir do protótipo aprovado.
 - [ ] **5b. Aviso na conversa enquanto o aluno fala e é transcrito:** "Ouvindo você…" e "Entendendo sua pergunta…", sem gravar nada.

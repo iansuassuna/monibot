@@ -18,6 +18,7 @@ apps/web/src/
 │   ├── dashboard/knowledge/        # knowledge studio + RAG playground
 │   ├── dashboard/sessions/         # session management
 │   ├── dashboard/pipelines/        # prototype, only under `next dev` (404 in a production build)
+│   ├── dashboard/connections/      # services the pipelines run on; credentials go in and never come back
 │   ├── dashboard/analytics/        # scientific telemetry dashboard
 │   ├── room/[sessionId]/           # live tutoring room (Element Call widget); passes the site header to the client room as a slot
 │   └── not-found.tsx               # 404, with the site header
@@ -95,6 +96,11 @@ export function useSessions() {
 ## Forms
 
 - Validate with the **same** Zod schema from `@monibot/types` that the API's `zValidator` uses (react-hook-form + `zodResolver`).
+
+## Connections
+
+- A credential lives only in the open form. Its mutation has `gcTime: 0`, or TanStack Query would keep the variables, and the key with them, after the form closes. Never put one in a store, a query, a URL or a toast.
+- Explain a problem by its code (`PROBLEM_MESSAGES` in `lib/connections.ts`).
 
 ## Experimental controls in the UI
 

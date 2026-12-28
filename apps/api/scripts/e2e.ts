@@ -20,6 +20,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { SIGN_UP_CODE_HEADER, SIGN_UP_CODE_INVALID } from '@monibot/auth/client'
 import {
   connectionCredentials,
+  connectionRevisions,
+  connections,
   createDb,
   interactionLogs,
   tutoringSessions,
@@ -34,7 +36,7 @@ import {
   type SessionEventType,
   sessionEventSchemas,
 } from '@monibot/types'
-import { eq, sql } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { AccessToken, AgentDispatchClient } from 'livekit-server-sdk'
 import { callAccountUserId } from '../src/lib/matrix-rtc'
 
@@ -323,6 +325,7 @@ await check('a pipeline that cannot run is refused before any call room exists',
 const PROVIDER = 'http://127.0.0.1:4011'
 const PROVIDER_KEY = `sk-e2e-${crypto.randomUUID()}`
 const receivedKeys: (string | null)[] = []
+const createdConnectionIds: string[] = []
 Bun.serve({
   port: 4011,
   hostname: '127.0.0.1',
@@ -402,6 +405,7 @@ await check('a connection keeps its key to itself', async () => {
   }
   assert(added.status === 201, `status ${added.status}: ${added.text}`)
   connection = dataOf<E2EConnection>(added.json)
+  createdConnectionIds.push(connection.id)
   assert(connection.credential === 'set', `credential ${connection.credential}`)
   assert(connection.endpoint === `${PROVIDER}/v1`, `endpoint ${connection.endpoint}`)
   const list = await call('/api/connections', { cookie: researcher })
@@ -510,7 +514,9 @@ if (canAddConnections) {
       cookie: researcher,
       body: { ...NEW_CONNECTION, name: 'E2E interna', endpoint: 'https://localhost:5432/v1' },
     })
-    const { status, json: tested } = await testOf(dataOf<E2EConnection>(json).id)
+    const { id } = dataOf<E2EConnection>(json)
+    createdConnectionIds.push(id)
+    const { status, json: tested } = await testOf(id)
     const { problem, reachability } = dataOf<E2EConnection>(tested)
     assert(problem === 'private_address', `problem ${problem}`)
     assert(reachability === 'unreachable', `reachability ${reachability}`)
@@ -1888,8 +1894,8 @@ if (canAddConnections) {
     const { connections } = await listConnections()
     const environment = (name: string) =>
       connections.find(({ id }) => id === name)?.revisionId ?? ''
-    const add = async (name: string, credential: string) =>
-      dataOf<E2EConnection>(
+    const add = async (name: string, credential: string) => {
+      const added = dataOf<E2EConnection>(
         (
           await call('/api/connections', {
             cookie: researcher,
@@ -1897,6 +1903,9 @@ if (canAddConnections) {
           })
         ).json
       )
+      createdConnectionIds.push(added.id)
+      return added
+    }
     const used = await add('E2E usada', 'sk-e2e-usada')
     const unused = await add('E2E sem uso', 'sk-e2e-sem-uso')
     const speech = { adapterId: 'speaches', connectionRevisionId: environment('env-speaches') }
@@ -2150,6 +2159,19 @@ for (const id of createdDocumentIds) {
   })
   if (status !== 200)
     logger.warn('Could not delete an e2e fixture document', { documentId: id, status })
+}
+
+// Only what this run added: the installation may have connections of its own.
+if (createdConnectionIds.length > 0) {
+  const revisions = db
+    .select({ id: connectionRevisions.id })
+    .from(connectionRevisions)
+    .where(inArray(connectionRevisions.connectionId, createdConnectionIds))
+  await db.delete(connectionCredentials).where(inArray(connectionCredentials.revisionId, revisions))
+  await db
+    .delete(connectionRevisions)
+    .where(inArray(connectionRevisions.connectionId, createdConnectionIds))
+  await db.delete(connections).where(inArray(connections.id, createdConnectionIds))
 }
 
 await db.$client.end()

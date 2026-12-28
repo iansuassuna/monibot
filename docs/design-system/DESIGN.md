@@ -406,6 +406,16 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 - **Salvar cria a próxima versão.** As anteriores ficam para consulta, porque sessões já criadas apontam para elas.
 - **Excluir** pede confirmação e oferece "Desfazer". Sair com alterações também pede confirmação.
 
+### Página Conexões · 28/12/2026
+
+Os serviços que as pipelines usam. São registros com várias colunas e ações, então a página usa `Table`, em dois cartões: "Desta instalação", só para leitura e teste, e "Adicionadas aqui".
+
+- **Situação.** Um selo e, só quando há algo a fazer ou a saber, uma frase que diz o que fazer. "Responde", em `warning`, não é "Funciona": o serviço respondeu sem conferir a credencial.
+- **Fora da instalação** aparece em `warning-ink`, como em "Nova sessão".
+- **Formulários em diálogo** (até 512 px), um por tarefa: criar, mudar endereço, trocar credencial e renomear. O foco começa no primeiro campo, e o endereço recusado é explicado no próprio campo.
+- **Credencial só entra.** O campo é de senha, começa vazio e nunca mostra a atual, nem em parte. Mudar o endereço pede a credencial de novo.
+- **Testar** mantém a largura com "Testando…". Nada se move além do diálogo e do menu.
+
 ### Radius Scale (`--radius: 0.625rem` / `10px` base, `base-nova` derived)
 - `rounded-sm` (`6px`): `Kbd`, compact badges, checkboxes
 - `rounded-md` (`8px`): sidebar items, dense table controls
