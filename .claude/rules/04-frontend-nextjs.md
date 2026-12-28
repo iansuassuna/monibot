@@ -73,7 +73,7 @@ export function useSessions() {
 ## Client state — Zustand
 
 - Synchronous UI, room controls, and real-time voice/avatar state live in `src/stores/`:
-  - `room-store.ts`: layout of the room page (side panel).
+  - `room-store.ts`: layout of the room page (side panel), and how many times it was toggled by hand.
   - `agent-state-store.ts`: `AgentState` (`idle | listening | understanding | searching_rag | thinking | speaking`), live transcript, last retrieved sources — from the session's event stream (`AgentEventsListener`, see *Element Call room*).
 - Select narrowly: `useRoomStore((s) => s.sidePanelOpen)`. Never subscribe to the whole store.
   - `session-draft-store.ts`: what the *Nova sessão* dialog holds until the session exists. A retry of the same content reuses its `requestId`, so the API never creates a second room.
@@ -134,6 +134,10 @@ export function useSessions() {
   - One value among others that stay uses `ChangingValue`, which animates only a value that changed.
   - A control never moves because the text beside it changed: reserve the width of the longest label.
   - Give Recharts' `Tooltip` an element as `content`, never an inline function, which remounts the tooltip on every render.
+  - Values that change on every frame go straight to the DOM through a subscription, never through React state (`MicrophoneMeter`). Only measured audio may look like audio: the state pill's cues come from the state.
+  - `AgentStatePill` shows one moving cue per state, the same in every condition. The panel's `panel-arrival` runs only when the student opens the panel, never when the call opens with it.
+  - Skeletons have the height of what they stand for.
+  - In the evaluation, every point of a scale reacts exactly alike: same color, time and size, and no surface sliding between options. Choosing an answer never moves the page or the focus.
   - Use `CollapsibleReveal` for expanding content: Radix zeroes the duration of its own node while measuring, so the transition sits on an inner element.
 - Respect `prefers-reduced-motion` per interaction: the global rule zeroes CSS durations, but not delays, JavaScript scrolling or the Web Animations API. Keep keyboard focus, data updates and screen-reader announcements immediate.
 - **Before declaring it done**, compare the rendered page with the design in light and dark, at 1440 px and 375 px wide.

@@ -141,10 +141,12 @@ export function AccessibleLikertRow({
                 key={option.point}
                 htmlFor={optionId}
                 className={cn(
-                  'flex min-h-12 cursor-pointer flex-row items-center justify-start gap-3 rounded-lg border border-input bg-card px-3 py-2 text-left transition-colors hover:bg-muted/60 sm:min-h-[56px] sm:flex-col sm:justify-center sm:gap-1 sm:px-2 sm:py-1.5 sm:text-center',
+                  'likert-option relative flex min-h-12 cursor-pointer flex-row items-center justify-start gap-3 rounded-lg border border-input bg-card px-3 py-2 text-left hover:bg-muted/60 sm:min-h-[56px] sm:flex-col sm:justify-center sm:gap-1 sm:px-2 sm:py-1.5 sm:text-center',
                   'has-[:focus-visible]:border-focus-high-contrast-ink has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-focus-high-contrast-ink has-[:focus-visible]:outline-offset-0 has-[:focus-visible]:shadow-[0_0_0_6px_var(--focus-high-contrast)]',
+                  // The 2px frame lies over the 1px border: a thicker border would move the text.
+                  'after:pointer-events-none after:absolute after:-inset-px after:rounded-lg after:border-2 after:border-primary after:opacity-0',
                   selected &&
-                    'border-2 border-primary bg-accent text-accent-foreground hover:bg-accent'
+                    'border-primary bg-accent text-accent-foreground after:opacity-100 hover:bg-accent'
                 )}
               >
                 <span className="flex shrink-0 items-center gap-2 sm:gap-1.5">

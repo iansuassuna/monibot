@@ -43,8 +43,8 @@ export function AuthForm({ mode }: AuthFormProps) {
             fetchOptions: signUpCode ? { headers: { [SIGN_UP_CODE_HEADER]: signUpCode } } : {},
           })
         : await authClient.signIn.email({ email, password })
-    setPending(false)
     if (result.error) {
+      setPending(false)
       setError(
         mode === 'sign-in'
           ? 'E-mail ou senha incorretos.'
@@ -54,6 +54,7 @@ export function AuthForm({ mode }: AuthFormProps) {
       )
       return
     }
+    // Still pending: the button would offer to sign in again while the next page loads.
     router.replace(next)
     router.refresh()
   }

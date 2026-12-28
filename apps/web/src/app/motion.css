@@ -8,6 +8,7 @@
 }
 
 :root {
+  --motion-press: 80ms;
   --motion-hover: 100ms;
   --motion-menu: 110ms;
   --motion-short: 140ms;
@@ -151,7 +152,8 @@
 }
 
 /* A state changes in place: the box stays put and only its color travels. */
-.document-status {
+.document-status,
+.microphone-status {
   transition:
     background-color var(--motion-hover) ease-out,
     color var(--motion-hover) ease-out;
@@ -263,5 +265,138 @@
 
   [data-collapsible="icon"] & {
     opacity: 0;
+  }
+}
+
+/* Only the main action of a screen answers the press; the others already change their background. */
+.primary-press {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    opacity var(--motion-hover) ease-out,
+    scale var(--motion-short) var(--ease-out-ui);
+
+  &:active {
+    transition-duration: var(--motion-hover), var(--motion-hover), var(--motion-press);
+  }
+}
+
+[data-slot="progress-indicator"] {
+  transition: transform var(--motion-select) var(--ease-out-ui);
+}
+
+/*
+ * An answer changes color in place, the same for all five points. A surface sliding between them
+ * would cross the answers in the middle. The focus ring is left out: it has to show at once.
+ */
+.likert-option {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    border-color var(--motion-hover) ease-out;
+
+  &::after {
+    transition: opacity var(--motion-hover) ease-out;
+  }
+}
+
+.agent-surface {
+  transition:
+    background-color var(--motion-hover) ease-out,
+    border-color var(--motion-hover) ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .primary-press:active {
+    scale: 0.985;
+  }
+
+  /* The call takes its new size at once; only the panel's content travels, from the panel's own edge. */
+  .panel-arrival {
+    transition:
+      opacity var(--motion-expand) var(--ease-out-ui),
+      translate var(--motion-expand) var(--ease-out-ui);
+
+    @starting-style {
+      opacity: 0;
+      translate: var(--panel-from, 0 6px);
+    }
+
+    @variant room-wide {
+      --panel-from: 6px 0;
+    }
+  }
+
+  /* Opacity alone: the page has just jumped to its top, and a second movement would compete. */
+  .step-arrival {
+    transition: opacity var(--motion-short) var(--ease-out-ui);
+
+    @starting-style {
+      opacity: 0.4;
+    }
+  }
+
+  .agent-bar {
+    transform-box: fill-box;
+    transform-origin: center;
+
+    [data-cue="listening"] > & {
+      animation: agent-breathe 2.4s ease-in-out infinite;
+    }
+
+    /* Negative delays: the cue is already running on its first frame. */
+    [data-cue="searching_rag"] > & {
+      animation: agent-sweep 1.6s ease-in-out -0.8s infinite;
+    }
+
+    [data-cue="searching_rag"] > &:nth-child(2) {
+      animation-delay: -0.6s;
+    }
+
+    [data-cue="searching_rag"] > &:nth-child(3) {
+      animation-delay: -0.4s;
+    }
+
+    [data-cue="searching_rag"] > &:nth-child(4) {
+      animation-delay: -0.2s;
+    }
+
+    [data-cue="speaking"] > & {
+      animation: agent-voice 0.9s ease-in-out infinite;
+    }
+
+    [data-cue="speaking"] > &:nth-child(2) {
+      animation-delay: -0.35s;
+    }
+
+    [data-cue="speaking"] > &:nth-child(3) {
+      animation-delay: -0.7s;
+    }
+
+    [data-cue="speaking"] > &:nth-child(4) {
+      animation-delay: -0.2s;
+    }
+  }
+}
+
+@keyframes agent-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes agent-sweep {
+  0%,
+  60%,
+  100% {
+    opacity: 0.4;
+  }
+
+  25% {
+    opacity: 1;
+  }
+}
+
+@keyframes agent-voice {
+  50% {
+    transform: scaleY(0.5);
   }
 }

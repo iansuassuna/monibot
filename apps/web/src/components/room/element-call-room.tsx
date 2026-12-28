@@ -51,6 +51,9 @@ export function ElementCallRoom({
   const agentArrived = useAgentStateStore((state) => state.agentArrived)
   const agentState = useAgentStateStore((state) => state.state)
   const sidePanelOpen = useRoomStore((state) => state.sidePanelOpen)
+  const sidePanelToggles = useRoomStore((state) => state.sidePanelToggles)
+  // The panel that opens with the call is not a movement the student asked for.
+  const [initialToggles] = useState(sidePanelToggles)
 
   const callAgent = () =>
     agentArrival.mutate(
@@ -176,7 +179,7 @@ export function ElementCallRoom({
                 onHangup={() => router.push(`/evaluation/${sessionId}`)}
               />
             </main>
-            {sidePanelOpen && <SidePanel />}
+            {sidePanelOpen && <SidePanel arriving={sidePanelToggles !== initialToggles} />}
           </div>
         </div>
       )}

@@ -55,15 +55,37 @@ export interface UseMicrophonePreviewResult {
   devices: readonly AudioInputDevice[]
   selectedDeviceId: string
   preferredAudioDeviceLabel: string | null
-  levelDb: number
-  levelPercent: number
   isPreviewActive: boolean
+  /** Hears each measured level (0 to 100) as it is read, without rendering React. */
+  subscribeLevel: (listener: MicrophoneLevelListener) => () => void
   startPreview: (deviceIdOverride?: string) => Promise<void>
   selectDevice: (deviceId: string) => Promise<void>
   stopPreview: () => void
 }
 
+export type MicrophoneLevelListener = (levelPercent: number) => void
+
 export const MIN_DBFS = -60
+
+const LEVEL_ATTACK_MS = 35
+const LEVEL_RELEASE_MS = 120
+
+/**
+ * Follows a measured level the way a meter needle does: up fast, down slower. It depends on elapsed
+ * time, not on frames, so every screen shows the same movement, and it never passes the target.
+ */
+export function followLevel(current: number, target: number, elapsedMs: number): number {
+  if (elapsedMs <= 0) return current
+  const reach = target > current ? LEVEL_ATTACK_MS : LEVEL_RELEASE_MS
+  const next = target + (current - target) * Math.exp(-elapsedMs / reach)
+  // An exponential never arrives, and the last bar would stay faintly lit in silence.
+  return Math.abs(next - target) < 0.5 ? target : next
+}
+
+/** The dB value of a level from `0` to `100`, the inverse of `rmsToAudioLevel`. */
+export function levelPercentToDb(levelPercent: number): number {
+  return Math.round(MIN_DBFS + (levelPercent / 100) * Math.abs(MIN_DBFS))
+}
 
 /**
  * Classifies a browser media error (`DOMException` or generic error) into a discrete
@@ -308,8 +330,6 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [devices, setDevices] = useState<readonly AudioInputDevice[]>([])
   const [selectedDeviceId, setSelectedDeviceId] = useState('default')
-  const [levelDb, setLevelDb] = useState(MIN_DBFS)
-  const [levelPercent, setLevelPercent] = useState(0)
   const [isPreviewActive, setIsPreviewActive] = useState(false)
 
   const controllerRef = useRef<PreviewStreamController | null>(null)
@@ -317,13 +337,22 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
     controllerRef.current = createPreviewStreamController()
   }
   const requestGenerationRef = useRef(0)
+  const [levelListeners] = useState(() => new Set<MicrophoneLevelListener>())
+
+  const subscribeLevel = useCallback(
+    (listener: MicrophoneLevelListener) => {
+      levelListeners.add(listener)
+      return () => {
+        levelListeners.delete(listener)
+      }
+    },
+    [levelListeners]
+  )
 
   const stopPreview = useCallback(() => {
     requestGenerationRef.current += 1
     controllerRef.current?.stop()
     setIsPreviewActive(false)
-    setLevelDb(MIN_DBFS)
-    setLevelPercent(0)
   }, [])
 
   const refreshDevices = useCallback(async (): Promise<AudioInputDevice[]> => {
@@ -413,7 +442,8 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
         }
 
         const analyser = audioContext.createAnalyser()
-        analyser.fftSize = 256
+        // About 21 ms at 48 kHz: one reading covers the whole time since the previous frame.
+        analyser.fftSize = 1024
         analyser.smoothingTimeConstant = 0.72
         const sourceNode = audioContext.createMediaStreamSource(stream)
         sourceNode.connect(analyser)
@@ -435,20 +465,15 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
         })
 
         const sampleBuffer = new Float32Array(analyser.fftSize)
-        let lastUiCommitMs = 0
 
-        const sampleLoop = (timestampMs: number) => {
+        const sampleLoop = () => {
           if (requestGenerationRef.current !== generation || !controller.isActive()) {
             return
           }
 
           analyser.getFloatTimeDomainData(sampleBuffer)
-          if (timestampMs - lastUiCommitMs >= 55) {
-            lastUiCommitMs = timestampMs
-            const reading = computeAudioLevelFromSamples(sampleBuffer)
-            setLevelDb(reading.levelDb)
-            setLevelPercent(reading.levelPercent)
-          }
+          const { levelPercent } = computeAudioLevelFromSamples(sampleBuffer)
+          for (const listener of levelListeners) listener(levelPercent)
 
           const nextFrame = window.requestAnimationFrame(sampleLoop)
           controller.setFrameId(nextFrame)
@@ -488,15 +513,13 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
         }
         controllerRef.current?.stop()
         setIsPreviewActive(false)
-        setLevelDb(MIN_DBFS)
-        setLevelPercent(0)
         const classified = classifyMicrophoneError(error)
         setStatus(classified.status)
         setErrorMessage(classified.message)
         void refreshDevices()
       }
     },
-    [refreshDevices, selectedDeviceId, stopPreview]
+    [levelListeners, refreshDevices, selectedDeviceId, stopPreview]
   )
 
   const selectDevice = useCallback(
@@ -550,9 +573,8 @@ export function useMicrophonePreview(): UseMicrophonePreviewResult {
     devices,
     selectedDeviceId,
     preferredAudioDeviceLabel,
-    levelDb,
-    levelPercent,
     isPreviewActive,
+    subscribeLevel,
     startPreview,
     selectDevice,
     stopPreview,
