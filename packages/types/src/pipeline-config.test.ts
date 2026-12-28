@@ -9,6 +9,7 @@ import {
   type PipelineCatalog,
   type PipelineConfigV2,
   pipelineConfigV2Schema,
+  pipelineDifferences,
   storedPipelineConfigSchema,
   validatePipelineConfig,
 } from './pipeline-config'
@@ -141,6 +142,35 @@ describe('storedPipelineConfigSchema', () => {
   test('a v2 configuration of a later format is refused, not cut down to what is known', () => {
     expect(storedPipelineConfigSchema.safeParse({ ...V2, schemaVersion: 3 }).success).toBe(false)
     expect(storedPipelineConfigSchema.safeParse({ ...V2, avatar: {} }).success).toBe(false)
+  })
+})
+
+describe('pipelineDifferences', () => {
+  test('finds none between equal configurations, whatever the order of their keys', () => {
+    const { stt, ...rest } = V2
+    const reordered = { ...rest, stt: Object.fromEntries(Object.entries(stt).reverse()) }
+    expect(pipelineDifferences(V2, reordered)).toEqual([])
+  })
+
+  test('a setting that was not reported is a difference, and not the same as a null one', () => {
+    const llm = { ...V2.llm, reasoningEffort: undefined }
+    expect(pipelineDifferences(V2, { ...V2, llm })).toEqual(['llm.reasoningEffort'])
+    expect(pipelineDifferences(V2.vad, undefined)).toEqual(['adapterId'])
+  })
+
+  test('so is one that was reported without being requested', () => {
+    expect(pipelineDifferences(V2, { ...V2, tts: { ...V2.tts, speed: 1.2 } })).toEqual([
+      'tts.speed',
+    ])
+  })
+
+  test('the same model through another revision of the connection is a difference', () => {
+    const llm = { ...V2.llm, connectionRevisionId: 'hosted-r3' }
+    expect(pipelineDifferences(V2, { ...V2, llm })).toEqual(['llm.connectionRevisionId'])
+  })
+
+  test('a number and its text are not the same value', () => {
+    expect(pipelineDifferences({ topK: 4 }, { topK: '4' })).toEqual(['topK'])
   })
 })
 

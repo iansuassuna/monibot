@@ -54,6 +54,52 @@ export const storedPipelineConfigSchema = z.union([
 ])
 export type StoredPipelineConfig = z.infer<typeof storedPipelineConfigSchema>
 
+/** What a session did run with, in every part that can change an answer or a latency. */
+export const effectiveInferenceV2Schema = z.strictObject({
+  /** Commit the worker runs, with `-dirty` when files differ from it; `null` when unknown. */
+  codeVersion: z.string().min(1).nullable(),
+  agentsVersion: z.string().min(1),
+  promptVersion: z.string().min(1),
+  preemptiveGeneration: z.boolean(),
+  /** What the clients were built with, never a copy of what was requested. */
+  config: pipelineConfigV2Schema,
+})
+export type EffectiveInferenceV2 = z.infer<typeof effectiveInferenceV2Schema>
+
+/** JSON with the keys of every object sorted. The order of a list is part of its value. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, nested: unknown) =>
+    isRecord(nested)
+      ? Object.fromEntries(Object.entries(nested).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : nested
+  )
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function* settingsOf(value: unknown, path: string): Generator<[path: string, value: string]> {
+  if (!isRecord(value)) {
+    if (value !== undefined) yield [path, canonicalJson(value)]
+    return
+  }
+  for (const [key, nested] of Object.entries(value)) {
+    yield* settingsOf(nested, path ? `${path}.${key}` : key)
+  }
+}
+
+/**
+ * Paths of the settings that are not the same on both sides. Unlike v1's `pipelineMismatches`, a
+ * setting that only one side has counts too. To check one stage, pass that stage from both.
+ */
+export function pipelineDifferences<Part extends object>(requested: Part, actual: unknown) {
+  const wanted = new Map(settingsOf(requested, ''))
+  const found = new Map(settingsOf(actual, ''))
+  return [...new Set([...wanted.keys(), ...found.keys()])].filter(
+    (path) => wanted.get(path) !== found.get(path)
+  )
+}
+
 export const PIPELINE_ISSUE_CODES = [
   'adapter_unknown',
   'adapter_wrong_stage',

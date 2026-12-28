@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import {
+  canonicalJson,
   type HostedLlm,
   LOCAL_LLM_PROVIDER,
   type PipelineConfig,
+  type PipelineConfigV2,
   type PipelineVersion,
   type SpeechEnv,
   workerPipelineConfig,
@@ -54,12 +56,22 @@ export function offeredPipelines({
   return hosted.model === localLlmModel ? [remote] : [remote, local]
 }
 
-/** The same for the same configuration, whatever the order of its keys. */
-export function pipelineFingerprint({ name, config }: Pick<OfferedPipeline, 'name' | 'config'>) {
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+
+/**
+ * The same for the same configuration, whatever the order of its keys. Recorded versions are found
+ * by it, so what v1 gives can never change.
+ */
+export function pipelineFingerprint({
+  name,
+  config,
+}: {
+  name: string
+  config: PipelineConfig | PipelineConfigV2
+}): string {
+  if ('schemaVersion' in config) return sha256(canonicalJson([name, config]))
   const entries = Object.entries(config).sort(([a], [b]) => (a < b ? -1 : 1))
-  return createHash('sha256')
-    .update(JSON.stringify([name, entries]))
-    .digest('hex')
+  return sha256(JSON.stringify([name, entries]))
 }
 
 /** Ollama lists a model without a tag as `name:latest`. */

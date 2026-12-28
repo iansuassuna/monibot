@@ -547,7 +547,7 @@ Escopo decidido em 2026-12-28: portas só em volta do pipeline de inferência (S
 **Ordem fixa das etapas:** detecção de voz → transcrição → montagem da pergunta → busca (só com RAG) → LLM → voz → reprodução. Um editor de grafo livre fica para depois.
 
 - [x] **1. Extrair os modelos do worker**, sem mudar o comportamento. A configuração gravada e os clientes passam a sair do mesmo lugar. Feito em 2026-12-28: pedidos aos serviços e configuração gravada iguais aos de antes, com quatro chamadas de voz automáticas (RAG × avatar) e a recusa de um worker com outra voz.
-- [ ] **2. Contratos da configuração v2:** adaptadores, capacidades, validação e comparação completa. As sessões e versões gravadas continuam legíveis e iguais.
+- [x] **2. Contratos da configuração v2:** adaptadores, capacidades, validação e comparação completa. As sessões e versões gravadas continuam legíveis e iguais. Feito em 2026-12-28, só como contrato: nenhuma tela, rota ou chamada grava ou executa a v2 ainda.
 - [ ] **3. Conexões:** cadastro, teste, troca de credencial e desativação pela página, com a credencial cifrada e os endereços de destino restritos. As conexões das variáveis de ambiente continuam, só para leitura.
 - [ ] **4. Uma versão publicada por sessão:** rascunho, publicação, histórico e arquivamento; duas chamadas simultâneas com pipelines diferentes.
 - [ ] **5a. Página Pipelines** com dados reais, a partir do protótipo aprovado.
