@@ -55,6 +55,13 @@ export const workerConnectionsOf = ({ stt, llm, tts }: PipelineConfigV2): string
   ...new Set([stt, llm, tts].map(({ connectionRevisionId }) => connectionRevisionId)),
 ]
 
+/**
+ * The voice a Piper model speaks with, which is in its name (`piper-pt_BR-faber-medium`). Others
+ * get `alloy`, the name that every service compatible with OpenAI's API knows.
+ */
+export const voiceOfModel = (ttsModel: string): string =>
+  /piper-[a-z]{2}_[A-Z]{2}-([^-]+)/.exec(ttsModel)?.[1] ?? 'alloy'
+
 /** A configuration from the database: without `schemaVersion` it is from before v2. */
 export const storedPipelineConfigSchema = z.union([
   pipelineConfigV2Schema,

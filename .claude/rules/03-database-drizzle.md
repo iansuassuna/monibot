@@ -52,6 +52,11 @@ packages/db/
 - A revision's endpoint and adapter never change, and nothing here is deleted: recorded pipelines name revisions. Another endpoint is the next revision, without the previous one's credential.
 - `connection_credentials.sealed` is written and read only through `credential-vault.ts` in the API. Never select it into anything that leaves a service.
 
+## Pipelines
+
+- `pipeline_versions` is append-only: publishing finds the row with the same fingerprint or adds one. `pipelines` holds what may change, the draft and a pointer to the published version. `draft_revision` guards every write, so two researchers never overwrite each other.
+- A session copies its version into `tutoring_sessions.pipeline`: nothing done to a pipeline later reaches it.
+
 ## Evaluations
 
 - One per student and session, by a unique constraint: the service inserts and answers 409 on conflict, never checks first. The answers to every SUS and TAM item are stored, since the reliability of a scale (Cronbach's alpha) cannot be computed from its mean; the TAM ones are null only in evaluations from before 2026-12-23. `evaluationSchemaFor` ties the avatar score to `avatar_enabled`, in the form and in the API.

@@ -1,17 +1,12 @@
-import { getDb, type PipelineVersionRow, pipelineVersions } from '@monibot/db'
-import type { PipelineVersion, SessionPipeline } from '@monibot/types'
+import { type DbExecutor, getDb, type PipelineVersionRow, pipelineVersions } from '@monibot/db'
+import type { PipelineVersion, SessionPipeline, StoredPipelineConfig } from '@monibot/types'
 import { and, eq, max, sql } from 'drizzle-orm'
 import { env, hostedLlm } from '../env'
 import { HttpError } from '../lib/http-error'
-import {
-  availabilityOf,
-  type OfferedPipeline,
-  offeredPipelines,
-  pipelineFingerprint,
-} from '../lib/pipeline-catalog'
+import { availabilityOf, offeredPipelines, pipelineFingerprint } from '../lib/pipeline-catalog'
 import { listInstalledModels } from './ollama.service'
 
-const OFFERED = offeredPipelines({
+export const OFFERED = offeredPipelines({
   speech: env,
   embeddingModel: env.OLLAMA_EMBED_MODEL,
   localLlmModel: env.OLLAMA_LLM_MODEL,
@@ -19,17 +14,20 @@ const OFFERED = offeredPipelines({
 })
 
 /** The recorded version of a configuration, added as the pipeline's next one if it is new. */
-async function versionOf(pipeline: OfferedPipeline): Promise<PipelineVersionRow> {
+export async function versionOf(
+  pipeline: { key: string; name: string; config: StoredPipelineConfig },
+  executor: DbExecutor = getDb()
+): Promise<PipelineVersionRow> {
   const { key, name, config } = pipeline
   const fingerprint = pipelineFingerprint(pipeline)
   const recorded = and(
     eq(pipelineVersions.pipelineKey, key),
     eq(pipelineVersions.fingerprint, fingerprint)
   )
-  const [existing] = await getDb().select().from(pipelineVersions).where(recorded)
+  const [existing] = await executor.select().from(pipelineVersions).where(recorded)
   if (existing) return existing
 
-  return getDb().transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     // Two first requests at once would otherwise both number the same next version.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pipeline:${key}`}))`)
     const [added] = await tx.select().from(pipelineVersions).where(recorded)
@@ -58,8 +56,15 @@ export async function listPipelines(): Promise<PipelineVersion[]> {
     .filter(({ pipeline, availability }) => pipeline.isDefault || availability !== 'model_missing')
   return Promise.all(
     offered.map(async ({ pipeline, availability }) => {
-      const { id, name, version, config } = await versionOf(pipeline)
-      return { id, name, version, config, isDefault: pipeline.isDefault, availability }
+      const { id, name, version } = await versionOf(pipeline)
+      return {
+        id,
+        name,
+        version,
+        config: pipeline.config,
+        isDefault: pipeline.isDefault,
+        availability,
+      }
     })
   )
 }

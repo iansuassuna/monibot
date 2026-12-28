@@ -1,6 +1,6 @@
 'use client'
 
-import type { Connection } from '@monibot/types'
+import type { Connection, ConnectionList } from '@monibot/types'
 import {
   Cable,
   EllipsisVertical,
@@ -60,6 +60,8 @@ const testedAtFormatter = new Intl.DateTimeFormat('pt-BR', {
   timeStyle: 'short',
 })
 
+const listFormatter = new Intl.ListFormat('pt-BR')
+
 /** The services the pipelines run on: the environment's, read-only, and the researchers' own. */
 export function ConnectionsPanel() {
   const { data, error, isPending, refetch } = useConnections()
@@ -110,12 +112,14 @@ export function ConnectionsPanel() {
               title="Desta instalação"
               description="Definidas por quem instalou o MoniBot. Aqui, só para leitura e teste."
               connections={data.connections.filter(({ source }) => source === 'environment')}
+              usage={data.usage}
               onTask={setTask}
             />
             <ConnectionsCard
               title="Adicionadas aqui"
               description="Podem ser mudadas a qualquer momento, sem reinstalar o MoniBot."
               connections={data.connections.filter(({ source }) => source === 'managed')}
+              usage={data.usage}
               onTask={setTask}
             />
           </>
@@ -131,10 +135,11 @@ interface ConnectionsCardProps {
   title: string
   description: string
   connections: readonly Connection[]
+  usage: ConnectionList['usage']
   onTask: (task: ConnectionTask) => void
 }
 
-function ConnectionsCard({ title, description, connections, onTask }: ConnectionsCardProps) {
+function ConnectionsCard({ title, description, connections, usage, onTask }: ConnectionsCardProps) {
   const inTest = useConnectionsInTest()
   return (
     <Card className="gap-0 py-0">
@@ -170,6 +175,7 @@ function ConnectionsCard({ title, description, connections, onTask }: Connection
                 key={connection.id}
                 connection={connection}
                 testing={inTest.has(connection.id)}
+                usedBy={usage[connection.id] ?? []}
                 onTask={onTask}
               />
             ))}
@@ -183,10 +189,12 @@ function ConnectionsCard({ title, description, connections, onTask }: Connection
 interface ConnectionRowProps {
   connection: Connection
   testing: boolean
+  /** Published pipelines that need it. */
+  usedBy: readonly string[]
   onTask: (task: ConnectionTask) => void
 }
 
-function ConnectionRow({ connection, testing, onTask }: ConnectionRowProps) {
+function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowProps) {
   const { name, endpoint, location, adapterId, stages, checkedAt, models } = connection
   const status = connectionStatus(connection)
   const test = useTestConnection()
@@ -243,7 +251,7 @@ function ConnectionRow({ connection, testing, onTask }: ConnectionRowProps) {
             </span>
           </Button>
           {connection.source === 'managed' && (
-            <ConnectionMenu connection={connection} onTask={onTask} />
+            <ConnectionMenu connection={connection} usedBy={usedBy} onTask={onTask} />
           )}
         </div>
       </TableCell>
@@ -251,7 +259,7 @@ function ConnectionRow({ connection, testing, onTask }: ConnectionRowProps) {
   )
 }
 
-function ConnectionMenu({ connection, onTask }: Omit<ConnectionRowProps, 'testing'>) {
+function ConnectionMenu({ connection, usedBy, onTask }: Omit<ConnectionRowProps, 'testing'>) {
   const { id, name, enabled, credential } = connection
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [confirming, setConfirming] = useState(false)
@@ -324,9 +332,12 @@ function ConnectionMenu({ connection, onTask }: Omit<ConnectionRowProps, 'testin
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Desativar “{name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              O MoniBot não entrará em sessões cuja pipeline usa esta conexão. Quem já está em uma
-              chamada continua até o fim. Você pode ativá-la de novo.
+            <AlertDialogDescription className="wrap-anywhere">
+              {usedBy.length > 0
+                ? `${usedBy.length === 1 ? 'Uma pipeline publicada deixa' : `${usedBy.length} pipelines publicadas deixam`} de funcionar: ${listFormatter.format(usedBy)}. `
+                : 'Nenhuma pipeline publicada a usa. '}
+              O MoniBot não entrará em sessões que dependem dela. Quem já está em uma chamada
+              continua até o fim. Você pode ativá-la de novo.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

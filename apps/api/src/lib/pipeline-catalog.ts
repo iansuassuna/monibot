@@ -5,8 +5,11 @@ import {
   LOCAL_LLM_PROVIDER,
   type PipelineConfig,
   type PipelineConfigV2,
+  type PipelineConnection,
   type PipelineVersion,
   type SpeechEnv,
+  type StoredPipelineConfig,
+  voiceOfModel,
   workerPipelineConfig,
 } from '@monibot/types'
 
@@ -56,6 +59,41 @@ export function offeredPipelines({
   return hosted.model === localLlmModel ? [remote] : [remote, local]
 }
 
+/** A configuration from before v2 in the terms of v2, over the environment's own connections. */
+export function toConfigV2(
+  config: PipelineConfig,
+  environment: readonly PipelineConnection[]
+): PipelineConfigV2 {
+  const on = (id: string) => {
+    const connection = environment.find((known) => known.id === id)
+    if (!connection) throw new Error(`The environment has no connection ${id}`)
+    return { adapterId: connection.adapterId, connectionRevisionId: connection.revisionId }
+  }
+  const { llmProvider, temperature, reasoningEffort } = config
+  return {
+    schemaVersion: 2,
+    vad: { adapterId: config.vadModel },
+    stt: {
+      ...on('env-speaches'),
+      model: config.sttModel,
+      language: config.sttLanguage,
+      mode: 'batch',
+    },
+    retrieval: {
+      embeddings: { ...on('env-ollama'), model: config.embeddingModel },
+      topK: config.retrievalTopK,
+      minScore: config.retrievalMinScore,
+    },
+    llm: {
+      ...on(llmProvider === LOCAL_LLM_PROVIDER ? 'env-ollama' : 'env-hosted-llm'),
+      model: config.llmModel,
+      temperature,
+      reasoningEffort,
+    },
+    tts: { ...on('env-speaches'), model: config.ttsModel, voice: voiceOfModel(config.ttsModel) },
+  }
+}
+
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /**
@@ -67,9 +105,9 @@ export function pipelineFingerprint({
   config,
 }: {
   name: string
-  config: PipelineConfig | PipelineConfigV2
+  config: StoredPipelineConfig
 }): string {
-  if ('schemaVersion' in config) return sha256(canonicalJson([name, config]))
+  if (config.schemaVersion === 2) return sha256(canonicalJson([name, config]))
   const entries = Object.entries(config).sort(([a], [b]) => (a < b ? -1 : 1))
   return sha256(JSON.stringify([name, entries]))
 }
