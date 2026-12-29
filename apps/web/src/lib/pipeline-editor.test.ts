@@ -108,6 +108,14 @@ describe('withConnection', () => {
     expect(next.stt).toMatchObject({ model: 'scribe_v2_realtime', mode: 'streaming' })
     expect(checkConfig(next, withLive)).toEqual([])
     expect(withConnection(next, 'stt', speaches.revisionId, withLive).stt).toEqual(config.stt)
+
+    // And the model, in a connection that has both: also one that it did not list.
+    const after = withModel(next, 'stt', 'scribe_v4', withLive)
+    expect(after.stt.mode).toBe('batch')
+    expect(checkConfig(after, withLive).map(({ code }) => code)).toEqual(['model_unverified'])
+    expect(withModel(after, 'stt', 'scribe_v2_realtime', withLive).stt).toEqual(next.stt)
+    const mixed = { ...after, stt: { ...after.stt, mode: 'streaming' as const } }
+    expect(checkConfig(mixed, withLive).map(({ code }) => code)).toContain('mode_unsupported')
   })
 
   test('with many models, it asks for one: the first of the list is nobody’s choice', () => {

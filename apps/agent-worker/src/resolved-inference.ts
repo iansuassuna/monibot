@@ -5,6 +5,7 @@ import {
   type WorkerPipelineConfig,
   workerPipelineConfig,
 } from '@monibot/types'
+import type { ElevenLabsSttSettings } from './elevenlabs-stt'
 import type { ElevenLabsSettings } from './elevenlabs-transcriber'
 import type { ElevenLabsTtsSettings } from './elevenlabs-tts'
 import type { WorkerEnv } from './env'
@@ -21,6 +22,7 @@ export interface InferenceSources {
 
 export type SttSettings =
   | {
+      adapterId: 'speaches'
       mode: 'batch'
       baseURL: string
       apiKey: string
@@ -28,7 +30,8 @@ export type SttSettings =
       language: string
       fetch?: PinnedFetch
     }
-  | ({ mode: 'streaming' } & ElevenLabsSettings)
+  | ({ adapterId: 'elevenlabs'; mode: 'batch' } & ElevenLabsSttSettings)
+  | ({ adapterId: 'elevenlabs'; mode: 'streaming' } & ElevenLabsSettings)
 
 export type TtsSettings =
   | ({ adapterId: 'speaches' } & TutorTtsSettings)
@@ -64,6 +67,7 @@ export function resolveInference(
     config,
     settings: {
       stt: {
+        adapterId: 'speaches',
         mode: 'batch',
         baseURL: speechURL,
         apiKey: 'local',

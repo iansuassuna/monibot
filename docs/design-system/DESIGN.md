@@ -432,6 +432,7 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 Diálogo de até 784 px, com o estilo de "Nova sessão", aberto pelo campo "Modelo" de uma pipeline. Uma conexão pode ter centenas de modelos, e quem escolhe precisa comparar: por isso é uma lista aberta com detalhes, e não um `Select`.
 
 - **Lista e detalhes meio a meio.** A segunda linha de cada modelo é o que mais o diferencia: preço e contexto no LLM, o momento do texto na transcrição, a voz na síntese. O identificador, que é o que a pipeline grava, aparece nos detalhes, abaixo do nome.
+- **Ao vivo ou depois da fala** é do modelo, e não um campo à parte: escolher o modelo já escolhe o modo.
 - **Detalhes na ordem do que pesa em uma chamada:** raciocínio, temperatura, contexto e preço. Raciocinar e sair do ar ficam em `warning-ink`.
 - **"Quem roda",** só na OpenRouter: até três empresas pelo nome e quantas mais. Aparece por último, porque vem de uma consulta feita na hora.
 - **"O serviço não informa",** em `muted-foreground`, nunca vira "não" nem zero.

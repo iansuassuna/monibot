@@ -210,7 +210,7 @@ describe('checkTts, ElevenLabs', () => {
 })
 
 describe('checkStt', () => {
-  const stt = { model: 'w', language: 'pt' }
+  const stt = { model: 'w', language: 'pt', mode: 'batch' } as const
   test('sends silence, and an empty transcription is a success', async () => {
     let form: FormData | undefined
     const service = serve(async (request) => {
@@ -237,8 +237,42 @@ describe('checkStt', () => {
   })
 })
 
+describe('checkStt, ElevenLabs after the speech', () => {
+  const stt = { model: 'scribe_v3', language: 'pt', mode: 'batch' } as const
+  const serveElevenLabs = (answer: (request: Request) => Response | Promise<Response>) => {
+    const service = serve(answer)
+    return { ...service, adapterId: 'elevenlabs', endpoint: new URL(service.endpoint).origin }
+  }
+
+  test('sends silence with the key where the worker will, and no words are a success', async () => {
+    let asked: { path: string; key: string | null; form: FormData } | undefined
+    const service = serveElevenLabs(async (request) => {
+      const { pathname: path } = new URL(request.url)
+      asked = { path, key: request.headers.get('xi-api-key'), form: await request.formData() }
+      return Response.json({ text: '', words: [] })
+    })
+    expect(await checkStt({ ...service, credential: 'chave' }, stt)).toBeNull()
+    expect(asked).toMatchObject({ path: '/v1/speech-to-text', key: 'chave' })
+    expect(asked?.form.get('model_id')).toBe('scribe_v3')
+    expect(asked?.form.get('file')).toBeInstanceOf(Blob)
+  })
+
+  test('tells what to do about a refusal, and does not wait forever', async () => {
+    const check = (answer: () => Response | Promise<Response>, timeoutMs?: number) =>
+      checkStt(serveElevenLabs(answer), stt, timeoutMs)
+    const refusing = (status: number, code: string) =>
+      check(() => Response.json({ detail: { status: code, message: 'do serviço' } }, { status }))
+    expect(await refusing(401, 'missing_permissions')).toBe('unauthorized')
+    expect(await refusing(402, 'payment_required')).toBe('limit_reached')
+    expect(await refusing(400, 'invalid_model_id')).toBe('request_refused')
+    expect(await refusing(500, 'oops')).toBe('bad_status')
+    expect(await check(() => new Response('<html>'))).toBe('bad_response')
+    expect(await check(() => new Promise(() => undefined), 50)).toBe('timeout')
+  })
+})
+
 describe('checkStt, live', () => {
-  const stt = { model: 'scribe_v2_realtime', language: 'pt' }
+  const stt = { model: 'scribe_v2_realtime', language: 'pt', mode: 'streaming' } as const
   const serveLive = (answer: (audio: Buffer) => object | undefined): StageService => {
     const server = Bun.serve({
       port: 0,

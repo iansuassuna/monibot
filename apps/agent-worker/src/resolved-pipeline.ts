@@ -6,6 +6,7 @@ import {
   type TrustedEndpoints,
 } from '@monibot/outbound'
 import {
+  elevenLabsSttMode,
   environmentConnections,
   type HostedLlm,
   isOpenRouter,
@@ -113,11 +114,15 @@ export async function resolvePipeline(
 
   const sttSettings = (): SttSettings => {
     const { model, language } = requested.stt
-    if (stt.adapterId === 'speaches') return { mode: 'batch', ...clientOf(stt), model, language }
-    const { endpoint, apiKey, connect } = stt
+    if (stt.adapterId === 'speaches') {
+      return { adapterId: 'speaches', mode: 'batch', ...clientOf(stt), model, language }
+    }
+    const { endpoint, apiKey, fetch, connect } = stt
     // The environment has no connection of this kind.
-    if (!connect) throw new PipelineRefusedError(['stt.connectionRevisionId'])
-    return { mode: 'streaming', endpoint, apiKey, connect, model, language }
+    if (!fetch || !connect) throw new PipelineRefusedError(['stt.connectionRevisionId'])
+    const account = { adapterId: 'elevenlabs', endpoint, apiKey, model, language } as const
+    const mode = elevenLabsSttMode(model)
+    return mode === 'batch' ? { ...account, mode, fetch } : { ...account, mode, connect }
   }
 
   const ttsSettings = (): TtsSettings => {

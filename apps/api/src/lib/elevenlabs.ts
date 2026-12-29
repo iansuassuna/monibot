@@ -5,6 +5,9 @@ import {
   elevenLabsAudioMessage,
   elevenLabsSpeechRequest,
   elevenLabsSttUrl,
+  elevenLabsTranscriptionRequest,
+  elevenLabsTranscriptSchema,
+  type PcmSpeech,
   readElevenLabsMessage,
 } from '@monibot/types'
 import { z } from 'zod'
@@ -132,6 +135,29 @@ export async function requestSpeech(
   return response
 }
 
+/** Transcribes a speech that ended, as the worker does. */
+export async function transcribe(
+  account: Account,
+  speech: { model: string; language: string; speech: PcmSpeech | null }
+): Promise<string> {
+  const { url, body } = elevenLabsTranscriptionRequest(account.endpoint, speech)
+  const response = await account.fetch(url, {
+    method: 'POST',
+    headers: keyOf(account),
+    body,
+    signal: account.signal,
+    keepalive: false,
+  })
+  return (await readAnswer(account, response, elevenLabsTranscriptSchema)).text
+}
+
+/**
+ * Sends no speech, which costs nothing. The key is looked at before the speech is missed, but after
+ * the model, so it has to be one that exists.
+ */
+export const tryToTranscribe = (account: Account, model: string): Promise<void> =>
+  allowingComplaints(transcribe(account, { model, language: 'pt', speech: null }))
+
 /** Both are in ElevenLabs' own examples. Which ones they are does not matter: nothing is spoken. */
 const ANY_SPEECH = { model: 'eleven_flash_v2_5', voice: 'JBFqnCBsd6RMkjVDRZzb' }
 
@@ -139,12 +165,31 @@ const ANY_SPEECH = { model: 'eleven_flash_v2_5', voice: 'JBFqnCBsd6RMkjVDRZzb' }
  * Asks for no text at all, which costs nothing. A key that may not speak is refused before the text
  * is looked at, so a complaint about the request itself means that this one may.
  */
-export async function tryToSpeak(account: Account): Promise<void> {
+export const tryToSpeak = (account: Account): Promise<void> =>
+  allowingComplaints(
+    requestSpeech(account, { ...ANY_SPEECH, text: '' }).then(({ body }) => body?.cancel())
+  )
+
+/** For a request that is incomplete on purpose. */
+async function allowingComplaints(request: Promise<unknown>): Promise<void> {
   try {
-    const response = await requestSpeech(account, { ...ANY_SPEECH, text: '' })
-    await response.body?.cancel()
+    await request
   } catch (error) {
     if (!(error instanceof ElevenLabsRefusal) || error.failure !== 'request_refused') throw error
+  }
+}
+
+async function readAnswer<Answer extends z.ZodType>(
+  account: Account,
+  response: Response,
+  schema: Answer
+): Promise<z.infer<Answer>> {
+  if (!response.ok) throw await refusalOf(response)
+  try {
+    return schema.parse(JSON.parse(await readBounded(response)))
+  } catch (error) {
+    if (account.signal.aborted) throw error
+    throw new ElevenLabsRefusal('bad_message')
   }
 }
 
@@ -157,13 +202,7 @@ async function readList<List extends z.ZodType>(
     headers: keyOf(account),
     signal: account.signal,
   })
-  if (!response.ok) throw await refusalOf(response)
-  try {
-    return schema.parse(JSON.parse(await readBounded(response)))
-  } catch (error) {
-    if (account.signal.aborted) throw error
-    throw new ElevenLabsRefusal('bad_message')
-  }
+  return readAnswer(account, response, schema)
 }
 
 const textSchema = z.string().trim().min(1)

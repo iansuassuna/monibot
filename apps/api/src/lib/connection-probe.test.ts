@@ -331,7 +331,7 @@ describe('probeConnection, OpenRouter', () => {
 })
 
 describe('probeConnection, ElevenLabs', () => {
-  type Part = 'live' | 'speech' | 'models' | 'voices'
+  type Part = 'live' | 'batch' | 'speech' | 'models' | 'voices'
   const VOICE = { voice_id: 'voz1', name: 'Ana' }
   const MODELS = [
     {
@@ -362,7 +362,9 @@ describe('probeConnection, ElevenLabs', () => {
   } = {}) {
     const heard: string[] = []
     const spoken: unknown[] = []
+    const recorded: unknown[] = []
     const good: Record<Exclude<Part, 'live'>, (request: Request) => Response> = {
+      batch: () => refusal(400, 'missing_file'),
       speech: () => refusal(400, 'empty_text'),
       models: () => Response.json(MODELS),
       voices: () => Response.json({ voices: [VOICE], has_more: false, next_page_token: null }),
@@ -381,11 +383,14 @@ describe('probeConnection, ElevenLabs', () => {
         if (!isKeyGood) return refusal(401, 'invalid_api_key')
         const part = pathname.startsWith('/v1/text-to-speech/')
           ? 'speech'
-          : pathname === '/v1/models'
-            ? 'models'
-            : 'voices'
+          : pathname === '/v1/speech-to-text'
+            ? 'batch'
+            : pathname === '/v1/models'
+              ? 'models'
+              : 'voices'
         if (denied.includes(part)) return refusal(401, 'missing_permissions')
         if (part === 'speech') spoken.push(((await request.json()) as { text: string }).text)
+        if (part === 'batch') recorded.push((await request.formData()).get('file'))
         return good[part](request)
       },
       websocket: {
@@ -403,14 +408,14 @@ describe('probeConnection, ElevenLabs', () => {
     servers.push(server)
     const endpoint = `http://127.0.0.1:${server.port}`
     const ask = (credential = 'certa') => probe(endpoint, { adapterId: 'elevenlabs', credential })
-    return { ask, heard, spoken }
+    return { ask, heard, recorded, spoken }
   }
   const stagesOf = ({ models }: Awaited<ReturnType<typeof probe>>) => [
     ...new Set(models.map(({ stage }) => stage)),
   ]
 
   test('lists what the key can use without a second of audio or a letter of text', async () => {
-    const { ask, heard, spoken } = serveElevenLabs()
+    const { ask, heard, recorded, spoken } = serveElevenLabs()
     const result = await ask()
     expect(result).toMatchObject({
       reachability: 'reachable',
@@ -419,7 +424,12 @@ describe('probeConnection, ElevenLabs', () => {
       voices: [{ id: 'voz1', name: 'Ana', languages: null }],
     })
     const heardBy = result.models.filter(({ stage }) => stage === 'stt')
-    expect(heardBy.map(({ modes }) => modes)).toEqual([['streaming'], ['streaming']])
+    expect(heardBy.map(({ modes }) => modes)).toEqual([
+      ['streaming'],
+      ['streaming'],
+      ['batch'],
+      ['batch'],
+    ])
     // A detail in an unknown shape is unknown: it does not cost the model.
     expect(
       result.models.flatMap(({ stage, model, languages }) =>
@@ -430,11 +440,12 @@ describe('probeConnection, ElevenLabs', () => {
       ['eleven_v3', null],
     ])
     expect(heard).toEqual([])
+    expect(recorded).toEqual([null])
     expect(spoken).toEqual([''])
   })
 
   test.each<{ denied: Part[]; stages: ('stt' | 'tts')[]; voices: number }>([
-    { denied: ['live'], stages: ['tts'], voices: 1 },
+    { denied: ['live', 'batch'], stages: ['tts'], voices: 1 },
     { denied: ['speech'], stages: ['stt'], voices: 0 },
     { denied: ['voices'], stages: ['stt', 'tts'], voices: 0 },
     { denied: ['speech', 'models', 'voices'], stages: ['stt'], voices: 0 },
@@ -445,10 +456,22 @@ describe('probeConnection, ElevenLabs', () => {
     expect(result.voices).toHaveLength(voices)
   })
 
+  test.each<{ denied: Part; left: 'batch' | 'streaming' }>([
+    { denied: 'live', left: 'batch' },
+    { denied: 'batch', left: 'streaming' },
+  ])(
+    'without $denied, the other way of transcribing is still offered',
+    async ({ denied, left }) => {
+      const { models } = await serveElevenLabs({ denied: [denied] }).ask()
+      const modes = models.flatMap(({ stage, modes }) => (stage === 'stt' ? modes : []))
+      expect(modes).toEqual([left, left])
+    }
+  )
+
   test('a wrong key and one that may do nothing are both refused', async () => {
     const refused = { problem: 'unauthorized', credentialProved: false, models: [], voices: null }
     expect(await serveElevenLabs().ask('errada')).toMatchObject(refused)
-    const useless = serveElevenLabs({ denied: ['live', 'speech', 'models', 'voices'] })
+    const useless = serveElevenLabs({ denied: ['live', 'batch', 'speech', 'models', 'voices'] })
     expect(await useless.ask()).toMatchObject(refused)
   })
 
