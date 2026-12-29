@@ -50,7 +50,7 @@ import {
   useSaveConnection,
   useTestConnection,
 } from '@/hooks/queries/connections'
-import { connectionStatus, protocolLabel, STAGE_LABELS } from '@/lib/connections'
+import { connectionStatus, STAGE_LABELS, serviceName } from '@/lib/connections'
 import { describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { ConnectionDialog, type ConnectionTask } from './connection-dialog'
@@ -164,7 +164,7 @@ function ConnectionsCard({ title, description, connections, usage, onTask }: Con
           <TableHeader>
             <TableRow className="bg-muted/40">
               <TableHead className="h-9 pl-4 text-xs">Conexão</TableHead>
-              <TableHead className="h-9 w-52 text-xs">Protocolo</TableHead>
+              <TableHead className="h-9 w-52 text-xs">Serviço</TableHead>
               <TableHead className="h-9 w-72 text-xs">Situação</TableHead>
               <TableHead className="h-9 w-32 pr-4 text-right text-xs">Ações</TableHead>
             </TableRow>
@@ -195,7 +195,7 @@ interface ConnectionRowProps {
 }
 
 function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowProps) {
-  const { name, endpoint, location, adapterId, stages, checkedAt, models } = connection
+  const { name, endpoint, location, stages, checkedAt, models } = connection
   const status = connectionStatus(connection)
   const test = useTestConnection()
   const tested = checkedAt && [
@@ -212,7 +212,7 @@ function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowPro
         <p className="wrap-anywhere text-muted-foreground text-xs">{endpoint}</p>
       </TableCell>
       <TableCell className="whitespace-normal py-2.5 align-top">
-        <p>{protocolLabel(adapterId)}</p>
+        <p>{serviceName(connection)}</p>
         <p className="text-muted-foreground text-xs">
           {stages.map((stage) => STAGE_LABELS[stage]).join(' · ')}
         </p>

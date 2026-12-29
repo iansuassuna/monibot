@@ -16,10 +16,10 @@ import type { PipelineEntry } from './pipelines'
 
 /** What is wrong and what to do about it. */
 export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
-  adapter_unknown: 'Este MoniBot não conhece mais este protocolo. Escolha outra conexão.',
+  adapter_unknown: 'Este MoniBot não conhece mais este serviço. Escolha outra conexão.',
   adapter_wrong_stage: 'Esta conexão não faz esta etapa. Escolha outra.',
   connection_unknown: 'Esta conexão não existe mais nesta instalação. Escolha outra.',
-  connection_wrong_adapter: 'O protocolo desta conexão mudou. Escolha-a de novo.',
+  connection_wrong_adapter: 'O serviço desta conexão mudou. Escolha-a de novo.',
   connection_wrong_stage: 'Esta conexão não faz esta etapa. Escolha outra.',
   connection_disabled: 'Esta conexão está desativada. Ative-a em Conexões ou escolha outra.',
   credential_missing: 'Falta a credencial desta conexão. Informe-a em Conexões.',
