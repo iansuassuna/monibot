@@ -8,6 +8,7 @@ import {
 import {
   environmentConnections,
   type HostedLlm,
+  isOpenRouter,
   type PipelineConfigV2,
   pipelineDifferences,
   type SessionConnections,
@@ -126,6 +127,10 @@ export async function resolvePipeline(
       model: requested.llm.model,
       temperature: requested.llm.temperature,
       reasoningEffort: requested.llm.reasoningEffort,
+      // Anywhere else it would be ignored: left out, it refuses the session below.
+      ...(requested.llm.provider && isOpenRouter(llm.endpoint)
+        ? { provider: requested.llm.provider }
+        : {}),
       isHosted: llm.isHosted,
       sendsExactly: true,
     },
@@ -152,6 +157,7 @@ export async function resolvePipeline(
       model: settings.llm.model,
       temperature: settings.llm.temperature,
       reasoningEffort: settings.llm.reasoningEffort,
+      ...(settings.llm.provider ? { provider: settings.llm.provider } : {}),
     },
     tts: { ...on(tts), model: settings.tts.model, voice: settings.tts.voice },
   }

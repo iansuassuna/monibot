@@ -420,6 +420,7 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 - **Problemas:** em `destructive`, impedem publicar, mas não salvar o rascunho; em `warning-ink`, só avisam. Cada um diz o que fazer.
 - **Modelo é um botão que abre a escolha,** descrita abaixo. O modelo de embeddings só aparece, porque trocá-lo exige indexar o material de novo.
 - **Temperatura vazia** quer dizer que ela não é enviada, e a tela diz isso. Se o modelo não aceita temperatura, o campo fica vazio e desativado, com o motivo, e o valor digitado volta com um modelo que aceite.
+- **Quem roda o modelo** só aparece com a OpenRouter. É um `Select`, porque são poucas opções, e a primeira é "Qualquer empresa, a cada resposta", com o aviso do que isso faz com o estudo. A linha abaixo mostra preço e contexto da escolhida. Trocar o modelo desfaz a escolha.
 - **Versões:** publicar cria a próxima, e as anteriores ficam para consulta. "Usar no rascunho" copia uma delas, sem publicar.
 - **Padrão:** a que já vem escolhida em "Nova sessão" tem "Padrão" antes do modelo, nas duas listas. "Usar como padrão" vale na hora, porque pode ser desfeito. Para arquivá-la, é preciso antes escolher outra: nenhuma entra no lugar dela sozinha.
 - **Testar** pede confirmação e diz quem pode cobrar. O resultado fica acima do caminho, com uma frase por etapa que falhou, e some quando o rascunho muda.
@@ -432,6 +433,7 @@ Diálogo de até 784 px, com o estilo de "Nova sessão", aberto pelo campo "Mode
 
 - **Lista e detalhes meio a meio.** A segunda linha de cada modelo é o que mais o diferencia: preço e contexto no LLM, o momento do texto na transcrição, a voz na síntese. O identificador, que é o que a pipeline grava, aparece nos detalhes, abaixo do nome.
 - **Detalhes na ordem do que pesa em uma chamada:** raciocínio, temperatura, contexto e preço. Raciocinar e sair do ar ficam em `warning-ink`.
+- **"Quem roda",** só na OpenRouter: até três empresas pelo nome e quantas mais. Aparece por último, porque vem de uma consulta feita na hora.
 - **"O serviço não informa",** em `muted-foreground`, nunca vira "não" nem zero.
 - **Nada muda até confirmar.** Clique e setas escolhem. "Usar modelo", Enter ou clique duplo confirmam. Esc, × e "Cancelar" deixam a pipeline como estava.
 - **A busca** começa com o foco, e o primeiro resultado já fica escolhido. O que tem as palavras juntas vem antes.

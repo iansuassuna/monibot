@@ -1,6 +1,6 @@
 'use client'
 
-import type { Connection } from '@monibot/types'
+import { type Connection, isOpenRouter } from '@monibot/types'
 import { X } from 'lucide-react'
 import { type Ref, useMemo, useRef, useState } from 'react'
 import { ChoiceListbox, type ChoiceListboxHandle } from '@/components/domain/choice-listbox'
@@ -13,6 +13,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useModelProviders } from '@/hooks/queries/connections'
 import {
   findModels,
   type ModelChoice,
@@ -20,6 +21,7 @@ import {
   modelChoices,
   modelFacts,
   modelHint,
+  providersFact,
 } from '@/lib/model-options'
 import type { ChosenStage } from '@/lib/pipeline-editor'
 import { cn } from '@/lib/utils'
@@ -36,7 +38,30 @@ const FACT_TONES: Record<ModelFact['tone'], string> = {
   unknown: 'text-muted-foreground',
 }
 
-function ModelDetails({ choice, adapterId }: { choice: ModelChoice; adapterId: string }) {
+function Fact({ label, value, tone }: ModelFact) {
+  return (
+    <div className="contents">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className={cn('wrap-anywhere text-right', FACT_TONES[tone])}>{value}</dd>
+    </div>
+  )
+}
+
+function ProvidersFact({ revisionId, model }: { revisionId: string; model: string }) {
+  const { data, isPending } = useModelProviders({ revisionId, model })
+  if (isPending) return <Fact label="Quem roda" value="Consultando…" tone="unknown" />
+  return <Fact {...providersFact(data)} />
+}
+
+function ModelDetails({
+  choice,
+  adapterId,
+  connection,
+}: {
+  choice: ModelChoice
+  adapterId: string
+  connection: Connection | undefined
+}) {
   const { id, option } = choice
   const facts = option ? modelFacts(option, adapterId) : []
   const name = option?.details?.name
@@ -48,12 +73,12 @@ function ModelDetails({ choice, adapterId }: { choice: ModelChoice; adapterId: s
       {name && <p className="wrap-anywhere mt-0.5 text-muted-foreground text-xs">{id}</p>}
       {facts.length > 0 ? (
         <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2 text-[13px] leading-[18px]">
-          {facts.map(({ label, value, tone }) => (
-            <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className={cn('wrap-anywhere text-right', FACT_TONES[tone])}>{value}</dd>
-            </div>
+          {facts.map((known) => (
+            <Fact key={known.label} {...known} />
           ))}
+          {connection && option?.stage === 'llm' && isOpenRouter(connection.endpoint) && (
+            <ProvidersFact revisionId={connection.revisionId} model={id} />
+          )}
         </dl>
       ) : (
         <p className="mt-3 text-muted-foreground text-xs leading-4">
@@ -179,7 +204,7 @@ function ModelChooser({
             className="min-h-52 bg-accent/25 p-3 sm:min-h-0 sm:overflow-y-auto sm:px-4.5 sm:py-4"
           >
             {chosen ? (
-              <ModelDetails choice={chosen} adapterId={adapterId} />
+              <ModelDetails choice={chosen} adapterId={adapterId} connection={connection} />
             ) : (
               <p className="text-muted-foreground text-xs">
                 Escolha um modelo para ver os detalhes.

@@ -775,6 +775,22 @@ if (canAddConnections) {
       model: 'e2e-model',
       temperature: 0.3,
     })
+
+    // Only OpenRouter has several companies to choose from.
+    const providers = `/api/connections/revisions/${llm.revisionId}/providers?model=e2e-model`
+    const byStudent = await call(providers, { cookie: student })
+    assert(byStudent.status === 403, `providers for a student: ${byStudent.status}`)
+    const elsewhere = await call(providers, { cookie: researcher })
+    assert(elsewhere.status === 404, `providers of another service: ${elsewhere.status}`)
+    const routed = { ...config, llm: { ...config.llm, provider: 'groq' } }
+    const ignored = pipelineOf(
+      await managed('', 'POST', { name: 'E2E provedor ignorado', config: routed })
+    )
+    createdPipelineIds.push(ignored.id)
+    const { draftRevision } = ignored
+    const published = await managed(`/${ignored.id}/publish`, 'POST', { draftRevision })
+    assert(published.status === 422, `published a provider nobody obeys: ${published.status}`)
+
     const publish = async (name: string) => {
       const draft = pipelineOf(await managed('', 'POST', { name, config }))
       createdPipelineIds.push(draft.id)

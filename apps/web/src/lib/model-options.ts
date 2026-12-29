@@ -1,4 +1,10 @@
-import type { ConnectedStage, Connection, ModelDetails, ModelOption } from '@monibot/types'
+import type {
+  ConnectedStage,
+  Connection,
+  ModelDetails,
+  ModelOption,
+  ModelProvider,
+} from '@monibot/types'
 import { sttModesOf } from './pipeline-editor'
 import { languageLabel, matchesPhrase, matchesSearch } from './pipelines'
 
@@ -167,4 +173,45 @@ export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] 
       ? [fact('Sai do ar em', day.format(new Date(details.retiresOn)), true)]
       : []),
   ]
+}
+
+/** "DeepInfra · fp8". The same company may be there twice, in two versions or two regions. */
+export function providerLabel({ id, name, quantization }: ModelProvider): string {
+  const [, ...variant] = id.split('/')
+  return [...new Set([name, ...variant, ...(quantization ? [quantization] : [])])].join(' · ')
+}
+
+const SHOWN_PROVIDERS = 3
+
+/** Who runs a model, in the details of the list. `undefined`: OpenRouter could not say. */
+export function providersFact(providers: readonly ModelProvider[] | undefined): ModelFact {
+  const names = [...new Set(providers?.map(({ name }) => name))]
+  const others = names.length - SHOWN_PROVIDERS
+  return fact(
+    'Quem roda',
+    others > 0 ? `${names.slice(0, SHOWN_PROVIDERS).join(', ')} e mais ${others}` : names.join(', ')
+  )
+}
+
+/** Under the field: what changes with this choice, once OpenRouter has answered. */
+export function providerHint(
+  chosen: string | undefined,
+  providers: readonly ModelProvider[],
+  temperature: number | null
+): { text: string; tone: 'muted' | 'warning' } | undefined {
+  if (!chosen) return undefined
+  const provider = providers.find(({ id }) => id === chosen)
+  if (!provider) {
+    return { text: 'A OpenRouter não lista mais esta opção para este modelo.', tone: 'warning' }
+  }
+  if (provider.acceptsTemperature === false && temperature !== null) {
+    return {
+      text: 'Não aceita temperatura, e recusaria as perguntas. Deixe-a vazia.',
+      tone: 'warning',
+    }
+  }
+  const { pricePerMillionTokens: price, contextTokens } = provider
+  const parts = [price && priceRange(price), contextTokens && `até ${tokens(contextTokens)}`]
+  const text = parts.filter(Boolean).join(' · ')
+  return text ? { text, tone: 'muted' } : undefined
 }

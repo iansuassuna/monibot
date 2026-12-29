@@ -120,6 +120,30 @@ describe('withConnection', () => {
     expect(withConnection(config, 'llm', 'muitos', many).llm.model).toBe('')
   })
 
+  test('who runs the model stays only while the model and OpenRouter do', () => {
+    const router = { ...hosted, name: 'OpenRouter', endpoint: 'https://openrouter.ai/api/v1' }
+    const routed: PipelineEditorCatalog = {
+      ...catalog,
+      connections: [
+        ...catalog.connections,
+        connection({ ...router, revisionId: 'or-1' }, [
+          ['llm', 'grande'],
+          ['llm', 'outro'],
+        ]),
+        connection({ ...router, revisionId: 'or-2' }, [['llm', 'grande']]),
+      ],
+    }
+    const chosen: PipelineConfigV2 = {
+      ...config,
+      llm: { ...config.llm, connectionRevisionId: 'or-1', provider: 'groq' },
+    }
+    expect(withConnection(chosen, 'llm', 'or-2', routed).llm.provider).toBe('groq')
+    expect(withModel(chosen, 'llm', 'outro', routed).llm.provider).toBeUndefined()
+    const elsewhere = withConnection(chosen, 'llm', hosted.revisionId, routed)
+    expect(elsewhere.llm.provider).toBeUndefined()
+    expect(checkConfig(elsewhere, routed)).toEqual([])
+  })
+
   test('without a list of models, it asks for one instead of keeping the last', () => {
     expect(withConnection(config, 'llm', 'antiga-1', catalog).llm.model).toBe('')
   })

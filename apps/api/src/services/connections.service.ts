@@ -22,7 +22,9 @@ import {
   type CreateConnection,
   type CreateConnectionRevision,
   environmentConnections,
+  isOpenRouter,
   LOCAL_LLM_PROVIDER,
+  type ModelProvider,
   type SessionConnections,
   type SetConnectionCredential,
   stagesOfConnection,
@@ -34,7 +36,8 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import { credentialVault, env, hostedLlm, sessionGrants, trustedEndpoints } from '../env'
 import { type ProbeResult, probeConnection } from '../lib/connection-probe'
 import type { CredentialVault } from '../lib/credential-vault'
-import { HttpError, notFound } from '../lib/http-error'
+import { HttpError, notFound, upstreamUnavailable } from '../lib/http-error'
+import { listProviders } from '../lib/openrouter'
 import type { StageService } from '../lib/stage-check'
 
 const logger = createLogger('ConnectionsService')
@@ -395,6 +398,25 @@ export async function openService(
     logger.error('Could not open a connection credential', { revisionId, error })
     return { problem: 'credential_unreadable' }
   }
+}
+
+/** Who can run a model of a connection to OpenRouter. The list is public: no key is opened. */
+export async function listModelProviders(
+  revisionId: string,
+  model: string
+): Promise<ModelProvider[]> {
+  const known = [...ENVIRONMENT, ...(await readRevisions()).map(describeManaged)]
+  const endpoint = known.find((connection) => connection.revisionId === revisionId)?.endpoint
+  if (!endpoint || !isOpenRouter(endpoint)) throw notFound('Provider list')
+  let providers: ModelProvider[] | undefined
+  try {
+    providers = await listProviders({ endpoint, fetch: pinnedFetch }, model)
+  } catch (error) {
+    logger.warn('Could not list who runs a model', { revisionId, error })
+    throw upstreamUnavailable('OpenRouter', error)
+  }
+  if (!providers) throw notFound('Model')
+  return providers
 }
 
 async function probeManaged(connection: Connection): Promise<ProbeResult & { sealed?: string }> {

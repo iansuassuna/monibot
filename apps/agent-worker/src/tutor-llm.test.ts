@@ -1,24 +1,32 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { initializeLogger, llm } from '@livekit/agents'
 import { resolveInference } from './resolved-inference'
-import { createTutorLlm } from './tutor-llm'
+import { createTutorLlm, type TutorLlmSettings } from './tutor-llm'
 
 initializeLogger({ pretty: false, level: 'silent' })
 
 const SPOKEN = 'minha dúvida sobre laços'
-const received: { path: string; auth: string | null; model: unknown; effort: unknown }[] = []
+interface Received {
+  path: string
+  auth: string | null
+  model: unknown
+  effort: unknown
+  routing?: unknown
+}
+const received: Received[] = []
 let refuse = false
 
 /** Stands for both servers: Ollama under `/ollama`, the hosted provider under `/hosted`. */
 const server = Bun.serve({
   port: 0,
   async fetch(request) {
-    const body = (await request.json()) as { model: unknown; reasoning_effort?: unknown }
+    const body = (await request.json()) as Record<string, unknown>
     received.push({
       path: new URL(request.url).pathname,
       auth: request.headers.get('authorization'),
       model: body.model,
       effort: body.reasoning_effort,
+      routing: body.provider,
     })
     if (refuse) return Response.json({ error: { message: `flagged: ${SPOKEN}` } }, { status: 403 })
     const chunk = { id: 'c', object: 'chat.completion.chunk', created: 0, model: 'm' }
@@ -50,8 +58,8 @@ const sources = {
   },
 }
 
-async function ask(model: string) {
-  const tutor = createTutorLlm(resolveInference(model, sources).settings.llm)
+async function ask(model: string, changes: Partial<TutorLlmSettings> = {}) {
+  const tutor = createTutorLlm({ ...resolveInference(model, sources).settings.llm, ...changes })
   const errors: unknown[] = []
   tutor.on('error', (event) => errors.push(event))
   const chatCtx = llm.ChatContext.empty()
@@ -88,6 +96,16 @@ describe('createTutorLlm', () => {
         effort: undefined,
       },
     ])
+  })
+
+  test('asks OpenRouter for the chosen provider alone, without a substitute', async () => {
+    const answer = await ask('vendor/model', { sendsExactly: true, provider: 'deepinfra/fp8' })
+    expect(answer.answer).toBe('Oi')
+    expect(received[0]?.routing).toEqual({
+      only: ['deepinfra/fp8'],
+      allow_fallbacks: false,
+      require_parameters: true,
+    })
   })
 
   test("keeps the provider's words out of the errors the SDK logs", async () => {

@@ -63,7 +63,7 @@ function withDetails(told: Partial<ModelDetails>): Pick<DiscoveredModel, 'detail
 }
 
 /** A detail in an unknown shape is an unknown detail: it never costs the list. */
-const lenient = <T extends z.ZodType>(schema: T) => schema.nullish().catch(null)
+export const lenient = <T extends z.ZodType>(schema: T) => schema.nullish().catch(null)
 
 const {
   name: nameSchema,
@@ -71,8 +71,17 @@ const {
   retiresOn: dateSchema,
 } = modelDetailsSchema.shape
 
+/** Rounded, because 0.00000002 dollars per token times a million is 0.019999999999999997. */
+const perMillion = (price: number) => Number((price * 1_000_000).toPrecision(6))
+
 /** In US dollars per token, as text. OpenRouter's routers have -1: it depends on each answer. */
 const tokenPriceSchema = z.string().min(1).transform(Number).pipe(z.number().nonnegative())
+export const tokenPricesSchema = z
+  .object({ prompt: tokenPriceSchema, completion: tokenPriceSchema })
+  .transform(({ prompt, completion }) => ({
+    input: perMillion(prompt),
+    output: perMillion(completion),
+  }))
 
 /** The extra fields are OpenRouter's, except `context_window`, which is Groq's. */
 const openAiListSchema = z.object({
@@ -82,7 +91,7 @@ const openAiListSchema = z.object({
       name: lenient(nameSchema),
       context_length: lenient(tokensSchema),
       context_window: lenient(tokensSchema),
-      pricing: lenient(z.object({ prompt: tokenPriceSchema, completion: tokenPriceSchema })),
+      pricing: lenient(tokenPricesSchema),
       /** An empty list says nothing: every model accepts something. */
       supported_parameters: lenient(z.array(z.string()).min(1)),
       reasoning: lenient(
@@ -97,9 +106,6 @@ const openAiListSchema = z.object({
   ),
 })
 type OpenAiListing = z.infer<typeof openAiListSchema>['data'][number]
-
-/** Rounded, because 0.00000002 dollars per token times a million is 0.019999999999999997. */
-const perMillion = (price: number) => Number((price * 1_000_000).toPrecision(6))
 
 function reasoningOf({
   reasoning,
@@ -127,9 +133,7 @@ function openAiDetails(listing: OpenAiListing): Pick<DiscoveredModel, 'details'>
   return withDetails({
     name: listing.name ?? null,
     contextTokens: listing.context_length ?? listing.context_window ?? null,
-    pricePerMillionTokens: pricing
-      ? { input: perMillion(pricing.prompt), output: perMillion(pricing.completion) }
-      : null,
+    pricePerMillionTokens: pricing ?? null,
     acceptsTemperature: parameters ? parameters.includes('temperature') : null,
     ...reasoningOf(listing),
     retiresOn: listing.expiration_date ?? null,

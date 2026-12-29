@@ -18,12 +18,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useModelProviders } from '@/hooks/queries/connections'
+import { providerHint, providerLabel } from '@/lib/model-options'
 import {
   type ChosenStage,
   checkConfig,
   connectionOptions,
   effortsOf,
   hasOwnVoice,
+  hasProviders,
   ISSUE_MESSAGES,
   refusesTemperature,
   servicesOf,
@@ -39,6 +42,7 @@ const NAME_MAX_LENGTH = 80
 /** Whisper has dozens; these are the ones a course here may use. The current one always shows. */
 const LANGUAGES = ['pt', 'en', 'es']
 const NOT_SENT = 'not-sent'
+const ANY_PROVIDER = 'any'
 
 const NUMBER_FIELDS = {
   topK: { label: 'Trechos', min: 1, max: RETRIEVAL_MAX_TOP_K, step: 1, optional: false },
@@ -94,6 +98,68 @@ function Field({
         {hint?.text}
       </p>
     </div>
+  )
+}
+
+/** Who runs the model on OpenRouter, asked each time: it changes without notice. */
+function ProviderField({
+  id,
+  llm,
+  issue,
+  disabled,
+  onChange,
+}: {
+  id: string
+  llm: PipelineConfigV2['llm']
+  /** What is known of the choice before OpenRouter answers. */
+  issue: Hint | undefined
+  disabled: boolean
+  onChange: (provider: string | undefined) => void
+}) {
+  const { model, provider: chosen } = llm
+  const { data, isPending, isError } = useModelProviders({
+    revisionId: llm.connectionRevisionId,
+    model,
+  })
+  const isUnlisted = chosen && !data?.some(({ id }) => id === chosen)
+  const told = data && providerHint(chosen, data, llm.temperature)
+  const hint: Hint | undefined =
+    told?.tone === 'warning'
+      ? told
+      : (issue ??
+        told ??
+        (isError ? { text: 'Não foi possível consultar a OpenRouter.', tone: 'muted' } : undefined))
+  return (
+    <Field id={id} label="Quem roda o modelo" hint={hint}>
+      <Select
+        value={chosen ?? ANY_PROVIDER}
+        onValueChange={(value) => onChange(value === ANY_PROVIDER ? undefined : value)}
+        disabled={disabled}
+      >
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-describedby={`${id}-hint`}
+          aria-invalid={hint?.tone === 'error'}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          <SelectItem value={ANY_PROVIDER}>Qualquer empresa, a cada resposta</SelectItem>
+          {isUnlisted && <SelectItem value={chosen}>{chosen}</SelectItem>}
+          {data?.map((provider) => (
+            <SelectItem key={provider.id} value={provider.id}>
+              {providerLabel(provider)}
+            </SelectItem>
+          ))}
+          {isPending && (
+            <SelectItem value="loading" disabled>
+              Consultando a OpenRouter…
+            </SelectItem>
+          )}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }
 
@@ -376,6 +442,17 @@ export function PipelineEditor({
           noTemperature ? 'Este modelo não aceita temperatura.' : undefined
         )}
         <div className="sm:col-span-2">{modelField('llm')}</div>
+        {llm.model && (llm.provider || hasProviders(llm, catalog)) && (
+          <div className="sm:col-span-2">
+            <ProviderField
+              id={`${id}-provider`}
+              llm={next.llm}
+              issue={hintOf(['llm.provider'], initial.config.llm.provider ?? 'qualquer empresa')}
+              disabled={isSaving}
+              onChange={(provider) => edit({ ...config, llm: { ...llm, provider } })}
+            />
+          </div>
+        )}
         {(efforts.length > 0 || llm.reasoningEffort || effortHint) &&
           choice(
             'effort',

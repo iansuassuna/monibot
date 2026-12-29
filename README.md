@@ -237,6 +237,7 @@ When MoniBot joins, the worker records what it answers with in `tutoring_session
 - Every export has one column per item, empty in sessions with no recorded configuration (from before 2026-12-23, or that MoniBot never joined).
 - **Pipelines made in MoniBot** (`configVersion` 2, since 2026-12-28) fill the same columns and add their own at the end: connection, adapter, voice and mode of each stage. Earlier sessions have `configVersion` 1.
 - In v2, the request to the LLM carries exactly the recorded temperature and reasoning effort, and an empty column means "not sent". In v1, the LiveKit plugin drops the temperature and adds a reasoning effort for some model names (GPT-5, o1, o3, o4); no session used one of those.
+- **OpenRouter picks who runs the model on every request**, and the companies run different versions of it. A pipeline may name one: the request then goes to it alone (`only`, no fallback) and is refused if it does not support a parameter. The export has it in `llmOpenRouterProvider`; empty means that any of them may have answered.
 - Two pipelines may differ in more than the RAG and avatar conditions, and the dashboard groups only by those two: filter by `pipelineVersionId` before comparing.
 - The commit is known when the app starts with `bun run up`, `external.sh start` or `railway.sh deploy`; `-dirty` means the files differed from it. With a plain `bun run dev` it is empty.
 

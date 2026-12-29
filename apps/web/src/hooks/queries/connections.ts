@@ -13,6 +13,8 @@ export const connectionKeys = {
   all: ['connections'] as const,
   list: () => [...connectionKeys.all, 'list'] as const,
   test: () => [...connectionKeys.all, 'test'] as const,
+  providers: (revisionId: string, model: string) =>
+    [...connectionKeys.all, 'providers', revisionId, model] as const,
 }
 
 /** Researchers only. */
@@ -20,6 +22,28 @@ export function useConnections() {
   return useQuery({
     queryKey: connectionKeys.list(),
     queryFn: async ({ signal }) => unwrap(await rpc.api.connections.$get({}, { init: { signal } })),
+  })
+}
+
+const PROVIDERS_DELAY_MS = 250
+
+/** Who can run a model on OpenRouter. Researchers only. */
+export function useModelProviders({ revisionId, model }: { revisionId: string; model: string }) {
+  return useQuery({
+    queryKey: connectionKeys.providers(revisionId, model),
+    queryFn: async ({ signal }) => {
+      // The arrows pass through many models: the ones left behind are never asked about.
+      await new Promise((resolve) => setTimeout(resolve, PROVIDERS_DELAY_MS))
+      signal.throwIfAborted()
+      return unwrap(
+        await rpc.api.connections.revisions[':id'].providers.$get(
+          { param: { id: revisionId }, query: { model } },
+          { init: { signal } }
+        )
+      )
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
   })
 }
 

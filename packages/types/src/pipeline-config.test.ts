@@ -88,7 +88,7 @@ const HOSTED = connection({
   revisionId: 'hosted-r2',
   adapterId: 'openai-compatible',
   stages: ['llm'],
-  endpoint: 'https://openrouter.ai/api/v1',
+  endpoint: 'https://llm.example/v1',
   location: 'external',
   credential: 'set',
 })
@@ -338,6 +338,43 @@ describe('validatePipelineConfig', () => {
       expect(having({ reasoningEfforts: ['low'] }, low)).toEqual([])
       expect(having({ reasoningEfforts: null }, low)).toEqual([])
       expect(having(undefined, low)).toEqual([])
+    })
+  })
+
+  describe('who runs the model on OpenRouter', () => {
+    const at = (endpoint: string): PipelineCatalog => ({
+      ...CATALOG,
+      connections: CATALOG.connections.map((known) =>
+        known.revisionId === V2.llm.connectionRevisionId ? { ...known, endpoint } : known
+      ),
+    })
+    const issuesOf = (provider: string | undefined, endpoint: string) =>
+      validatePipelineConfig({ ...V2, llm: { ...V2.llm, provider } }, at(endpoint))
+        .filter(({ path }) => path === 'llm.provider')
+        .map(({ code, severity }) => `${code} ${severity}`)
+
+    test('warns while each answer may come from another one', () => {
+      expect(issuesOf(undefined, 'https://openrouter.ai/api/v1')).toEqual([
+        'provider_not_chosen warning',
+      ])
+      expect(issuesOf('deepinfra/fp8', 'https://openrouter.ai/api/v1')).toEqual([])
+    })
+
+    test('refuses a choice that another service would ignore, whatever its name looks like', () => {
+      expect(issuesOf('groq', 'https://api.groq.com/openai/v1')).toEqual([
+        'provider_unsupported error',
+      ])
+      expect(issuesOf('groq', 'https://openrouter.ai.example.com/v1')).toEqual([
+        'provider_unsupported error',
+      ])
+      expect(issuesOf(undefined, 'https://api.groq.com/openai/v1')).toEqual([])
+    })
+
+    test('is one name, never an address', () => {
+      for (const provider of ['', 'https://x.example', '../key', 'a//b', 'a b']) {
+        const config = { ...V2, llm: { ...V2.llm, provider } }
+        expect(pipelineConfigV2Schema.safeParse(config).success).toBe(false)
+      }
     })
   })
 

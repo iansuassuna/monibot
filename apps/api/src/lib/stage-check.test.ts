@@ -39,6 +39,22 @@ describe('checkLlm', () => {
     expect(bodies[1]).toMatchObject({ model: 'm', temperature: 0, reasoning_effort: 'low' })
   })
 
+  test('names the only provider that may answer, and asks for nothing of the kind without one', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const service = serve(async (request) => {
+      bodies.push((await request.json()) as Record<string, unknown>)
+      return stream(answering)
+    })
+    await checkLlm(service, llm)
+    await checkLlm(service, { ...llm, provider: 'deepinfra/fp8' })
+    expect(bodies[0]).not.toHaveProperty('provider')
+    expect(bodies[1]?.provider).toEqual({
+      only: ['deepinfra/fp8'],
+      allow_fallbacks: false,
+      require_parameters: true,
+    })
+  })
+
   test('stops at the first piece of an answer that would never end', async () => {
     let wasCancelled = false
     const service = serve(
