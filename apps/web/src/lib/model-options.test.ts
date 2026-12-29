@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Connection, ModelDetails, ModelOption, ModelProvider } from '@monibot/types'
+import { findChoices } from './choices'
 import {
-  findModels,
   modelChoices,
   modelFacts,
   modelHint,
@@ -60,9 +60,9 @@ const choices = modelChoices(
   'llm'
 )
 
-describe('findModels', () => {
+describe('findChoices', () => {
   const idsOf = (search: string, inUse = '') => {
-    const { listed, unlisted } = findModels(choices, search, inUse)
+    const { listed, unlisted } = findChoices(choices, search, inUse)
     return [listed.map(({ id }) => id), unlisted?.id]
   }
 
@@ -77,7 +77,7 @@ describe('findModels', () => {
       connection([named('a/gpt-4o-2024-05-13', 'GPT-4o (2024-05-13)'), named('a/gpt-5', 'GPT-5')]),
       'llm'
     )
-    expect(findModels(dated, 'gpt 5', '').listed.map(({ name }) => name)).toEqual([
+    expect(findChoices(dated, 'gpt 5', '').listed.map(({ name }) => name)).toEqual([
       'GPT-5',
       'GPT-4o (2024-05-13)',
     ])

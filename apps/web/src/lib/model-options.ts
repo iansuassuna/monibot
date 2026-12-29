@@ -5,17 +5,11 @@ import type {
   ModelOption,
   ModelProvider,
 } from '@monibot/types'
+import type { Choice } from './choices'
 import { sttModesOf } from './pipeline-editor'
-import { languageLabel, matchesPhrase, matchesSearch } from './pipelines'
+import { languageLabel } from './pipelines'
 
-/** One row of the list of models. */
-export interface ModelChoice {
-  /** The name the service knows it by, which is what a pipeline records. */
-  id: string
-  name: string
-  /** Undefined when the connection did not list it. */
-  option: ModelOption | undefined
-}
+export type ModelChoice = Choice<ModelOption>
 
 const byName = new Intl.Collator('pt-BR', { numeric: true })
 
@@ -28,29 +22,6 @@ export function modelChoices(
     .filter((option) => option.stage === stage)
     .map((option) => ({ id: option.model, name: option.details?.name ?? option.model, option }))
     .sort((a, b) => byName.compare(a.name, b.name))
-}
-
-/**
- * What the search finds, and the model outside the list that may be used as well: the one typed,
- * or, before anything is typed, the one in use. Not every service lists all it has.
- */
-export function findModels(
-  choices: readonly ModelChoice[],
-  search: string,
-  inUse: string
-): { listed: ModelChoice[]; unlisted: ModelChoice | undefined } {
-  const typed = search.trim()
-  const id = typed || inUse.trim()
-  const isListed = choices.some((choice) => choice.id === id)
-  const textOf = (choice: ModelChoice) => `${choice.name} ${choice.id}`
-  const found = choices.filter((choice) => matchesSearch(textOf(choice), typed))
-  // Otherwise "gpt 5" would start with an older model that has a 5 in its date.
-  const isAsTyped = (choice: ModelChoice) => matchesPhrase(textOf(choice), typed)
-  return {
-    listed: found.toSorted((a, b) => Number(isAsTyped(b)) - Number(isAsTyped(a))),
-    unlisted:
-      id && !isListed ? { id, name: typed ? `Usar “${id}”` : id, option: undefined } : undefined,
-  }
 }
 
 /** "131 mil", and "1,1 milhão" from a million on, where a rounded number would hide too much. */
