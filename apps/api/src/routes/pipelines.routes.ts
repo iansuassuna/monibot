@@ -5,6 +5,7 @@ import {
   publishPipelineSchema,
   restorePipelineVersionSchema,
   savePipelineDraftSchema,
+  setDefaultPipelineSchema,
 } from '@monibot/types'
 import { Hono } from 'hono'
 import { success } from '../lib/envelope'
@@ -19,6 +20,7 @@ import {
   restoreVersion,
   saveDraft,
   setArchived,
+  setDefault,
 } from '../services/managed-pipelines.service'
 import { listPipelines } from '../services/offered-pipelines.service'
 import { testPipeline } from '../services/pipeline-test.service'
@@ -75,4 +77,12 @@ export const pipelinesRoutes = new Hono()
     validate('json', archivePipelineSchema),
     async (c) =>
       c.json(success(await setArchived(c.req.valid('param').id, c.req.valid('json').archived)), 200)
+  )
+  .put(
+    '/managed/:id/default',
+    requireResearcher,
+    validate('param', idParamsSchema),
+    validate('json', setDefaultPipelineSchema),
+    async (c) =>
+      c.json(success(await setDefault(c.req.valid('param').id, c.req.valid('json').isDefault)), 200)
   )

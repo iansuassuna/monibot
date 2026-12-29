@@ -1,0 +1,2 @@
+ALTER TABLE "pipelines" ADD COLUMN "is_default" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "pipelines_one_default" ON "pipelines" USING btree ("is_default") WHERE "pipelines"."is_default";

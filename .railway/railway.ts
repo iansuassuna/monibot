@@ -157,6 +157,8 @@ export default defineRailway(() => {
       ELEMENT_CALL_URL: publicUrl('element-call'),
       OLLAMA_BASE_URL: privateUrl('ollama', 11434),
       OLLAMA_EMBED_MODEL: EMBED_MODEL,
+      // This Ollama has no LLM: a researcher chooses the default pipeline.
+      LOCAL_LLM: 'off',
       // Run by the worker; the API shows and validates them.
       SPEACHES_BASE_URL: privateUrl('speaches', 8000),
       WHISPER_MODEL,

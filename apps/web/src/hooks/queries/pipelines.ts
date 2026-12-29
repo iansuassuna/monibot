@@ -4,6 +4,7 @@ import type {
   PublishPipeline,
   RestorePipelineVersion,
   SavePipelineDraft,
+  SetDefaultPipeline,
 } from '@monibot/types'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { rpc, unwrap } from '@/lib/rpc'
@@ -69,6 +70,7 @@ export type PipelineChange =
   | { kind: 'publish'; id: string; input: PublishPipeline }
   | { kind: 'restore'; id: string; input: RestorePipelineVersion }
   | { kind: 'archive'; id: string; input: ArchivePipeline }
+  | { kind: 'default'; id: string; input: SetDefaultPipeline }
 
 async function changePipeline(change: PipelineChange) {
   const { managed } = rpc.api.pipelines
@@ -83,6 +85,8 @@ async function changePipeline(change: PipelineChange) {
       return unwrap(await managed[':id'].restore.$post({ param, json: change.input }))
     case 'archive':
       return unwrap(await managed[':id'].archived.$put({ param, json: change.input }))
+    case 'default':
+      return unwrap(await managed[':id'].default.$put({ param, json: change.input }))
   }
 }
 

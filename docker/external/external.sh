@@ -110,10 +110,8 @@ start() {
   curl -fsS -m 5 -o /dev/null "$(secret OLLAMA_BASE_URL)/api/version" \
     || fail "Ollama is not running: start the local containers with 'bun run up', then Ctrl+C"
   curl -fsS -m 5 -o /dev/null "$(secret SPEACHES_BASE_URL)/health" || fail "speaches is not running"
-  if uses_hosted_llm; then
-    check_hosted_llm
-    unload_local_llm "$(secret OLLAMA_BASE_URL)"
-  fi
+  if uses_hosted_llm; then check_hosted_llm; fi
+  uses_local_llm || unload_local_llm "$(secret OLLAMA_BASE_URL)"
 
   cd "$ROOT"
   bun run db:migrate --env-mode=loose >/dev/null || fail "the database migrations failed"

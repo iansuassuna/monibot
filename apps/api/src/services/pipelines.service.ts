@@ -8,6 +8,7 @@ export const OFFERED = offeredPipelines({
   speech: env,
   embeddingModel: env.OLLAMA_EMBED_MODEL,
   localLlmModel: env.OLLAMA_LLM_MODEL,
+  hasLocalLlm: env.LOCAL_LLM === 'on',
   hosted: hostedLlm,
 })
 

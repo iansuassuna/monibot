@@ -421,6 +421,7 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 - **Modelo é um botão que abre a escolha,** descrita abaixo. O modelo de embeddings só aparece, porque trocá-lo exige indexar o material de novo.
 - **Temperatura vazia** quer dizer que ela não é enviada, e a tela diz isso. Se o modelo não aceita temperatura, o campo fica vazio e desativado, com o motivo, e o valor digitado volta com um modelo que aceite.
 - **Versões:** publicar cria a próxima, e as anteriores ficam para consulta. "Usar no rascunho" copia uma delas, sem publicar.
+- **Padrão:** a que já vem escolhida em "Nova sessão" tem "Padrão" antes do modelo, nas duas listas. "Usar como padrão" vale na hora, porque pode ser desfeito. Para arquivá-la, é preciso antes escolher outra: nenhuma entra no lugar dela sozinha.
 - **Testar** pede confirmação e diz quem pode cobrar. O resultado fica acima do caminho, com uma frase por etapa que falhou, e some quando o rascunho muda.
 - **Arquivar** pede confirmação e pode ser desfeito. Nada é excluído. Sair com alterações também pede confirmação.
 - **Duas pessoas no mesmo rascunho:** quem salva depois recebe um aviso e não perde o que digitou.

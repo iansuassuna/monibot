@@ -13,13 +13,13 @@ Os serviços estão definidos em [`.railway/railway.ts`](../../.railway/railway.
 | `ollama`, `speaches` | não | Embeddings e voz, na CPU, com os modelos dentro da imagem |
 | `postgres` | não | pgvector, dados em um volume |
 
-Áudio e vídeo usam o LiveKit Cloud, e o modelo de linguagem é o serviço das variáveis `LLM_*`. Tudo roda na Virgínia (EUA), a região do Railway mais próxima do Brasil.
+Áudio e vídeo usam o LiveKit Cloud, e o modelo de linguagem é o da pipeline de cada sessão: uma conexão cadastrada no MoniBot ou, enquanto existirem, as variáveis `LLM_*`. Tudo roda na Virgínia (EUA), a região do Railway mais próxima do Brasil.
 
 ## Antes de começar
 
 - A CLI do Railway, com `railway login` e `railway link` (projeto `monibot`).
 - O plano Hobby ou superior: os modelos não cabem na memória do plano gratuito. A cobrança é por uso de memória e CPU, só enquanto os serviços estão ligados: com tudo ligado, cerca de US$ 1 a 1,30 por dia, mais a CPU. Os US$ 5 do plano já incluem US$ 5 de uso por mês.
-- No `.env`, o LiveKit Cloud (`wss://…`, chave e segredo) e as variáveis `LLM_*`.
+- No `.env`, o LiveKit Cloud (`wss://…`, chave e segredo). As variáveis `LLM_*` são opcionais: sem elas, cadastre o serviço em Conexões, publique uma pipeline e escolha "Usar como padrão". Se elas saírem do `.env`, `secrets` não apaga as que já estão no Railway.
 
 O MoniBot do Railway se registra no LiveKit como `monibot-railway`, e o local, como `monibot` (`LIVEKIT_AGENT_NAME`). Os dois podem usar o mesmo projeto do LiveKit Cloud, e com nomes iguais um poderia atender a chamada do outro. Não use `monibot-railway` no `.env`.
 

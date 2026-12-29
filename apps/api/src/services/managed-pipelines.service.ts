@@ -20,7 +20,7 @@ import {
   type SavePipelineDraft,
   validatePipelineConfig,
 } from '@monibot/types'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import { env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { pipelineFingerprint, toConfigV2 } from '../lib/pipeline-catalog'
@@ -85,6 +85,7 @@ function describe(
     },
     hasUnpublishedChanges:
       pipelineFingerprint({ name: row.name, config: row.draft }) !== version?.fingerprint,
+    isDefault: row.isDefault,
     archived: row.archivedAt !== null,
     updatedAt: row.updatedAt.toISOString(),
   }
@@ -214,12 +215,38 @@ export async function restoreVersion(
 
 /** An archived pipeline is offered to no new session and keeps everything it has. */
 export async function setArchived(id: string, archived: boolean): Promise<ManagedPipeline> {
-  const [row] = await getDb()
-    .update(pipelines)
-    .set({ archivedAt: archived ? new Date() : null, updatedAt: new Date() })
-    .where(eq(pipelines.id, id))
-    .returning({ id: pipelines.id })
-  if (!row) throw notFound('Pipeline')
+  await getDb().transaction(async (tx) => {
+    const [row] = await tx.select().from(pipelines).where(eq(pipelines.id, id)).for('update')
+    if (!row) throw notFound('Pipeline')
+    // Another default would take its place in new sessions without anyone having chosen it.
+    if (archived && row.isDefault) {
+      throw new HttpError(409, 'CONFLICT', 'The default pipeline cannot be archived')
+    }
+    await tx
+      .update(pipelines)
+      .set({ archivedAt: archived ? new Date() : null, updatedAt: new Date() })
+      .where(eq(pipelines.id, id))
+  })
   logger.info('Pipeline archived or brought back', { pipelineId: id, archived })
+  return getManagedPipeline(id)
+}
+
+/** Makes a published pipeline the default instead of the current one, or leaves none chosen. */
+export async function setDefault(id: string, isDefault: boolean): Promise<ManagedPipeline> {
+  await getDb().transaction(async (tx) => {
+    // Two choices at once would otherwise each leave a default, which the index refuses.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pipelines:default'))`)
+    const [row] = await tx.select().from(pipelines).where(eq(pipelines.id, id)).for('update')
+    if (!row) throw notFound('Pipeline')
+    if (isDefault && (row.archivedAt || !row.publishedVersionId)) {
+      throw new HttpError(409, 'CONFLICT', 'Only a published pipeline can be the default')
+    }
+    if (row.isDefault === isDefault) return
+    if (isDefault) {
+      await tx.update(pipelines).set({ isDefault: false }).where(eq(pipelines.isDefault, true))
+    }
+    await tx.update(pipelines).set({ isDefault }).where(eq(pipelines.id, id))
+  })
+  logger.info('Default pipeline set', { pipelineId: id, isDefault })
   return getManagedPipeline(id)
 }

@@ -26,6 +26,8 @@ interface Deployment {
   speech: SpeechEnv
   embeddingModel: string
   localLlmModel: string
+  /** Whether this server is meant to run an LLM. Without it, the local one is never the default. */
+  hasLocalLlm: boolean
   hosted: HostedLlm | undefined
 }
 
@@ -37,6 +39,7 @@ export function offeredPipelines({
   speech,
   embeddingModel,
   localLlmModel,
+  hasLocalLlm,
   hosted,
 }: Deployment): OfferedPipeline[] {
   const configFor = (llmModel: string): PipelineConfig => ({
@@ -47,7 +50,7 @@ export function offeredPipelines({
     key: 'local',
     name: 'Local · Ollama',
     config: configFor(localLlmModel),
-    isDefault: !hosted,
+    isDefault: !hosted && hasLocalLlm,
   }
   if (!hosted) return [local]
   const config = configFor(hosted.model)

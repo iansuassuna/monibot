@@ -20,6 +20,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { usePlayground } from '@/hooks/queries/knowledge'
 import { describeError } from '@/lib/errors'
+import { ApiError } from '@/lib/rpc'
 import { PlaygroundResult } from './playground-result'
 
 type FormInput = z.input<typeof playgroundRequestSchema>
@@ -64,7 +65,7 @@ export function RagPlayground() {
         </CardTitle>
         <CardDescription className="text-[13px]">
           A mesma dúvida respondida pelo LLM isolado (Sem RAG) e pelo LLM + RAG, com os mesmos
-          prompts pedagógicos da sala.
+          prompts pedagógicos da sala. Quem responde é o modelo da pipeline padrão.
         </CardDescription>
       </CardHeader>
       <CardContent className="@container flex flex-col gap-4">
@@ -144,7 +145,14 @@ export function RagPlayground() {
           </Button>
         </form>
 
-        {playground.error && <Alert variant="destructive">{describeError(playground.error)}</Alert>}
+        {playground.error && (
+          <Alert variant="destructive">
+            {playground.error instanceof ApiError &&
+            playground.error.code === 'PIPELINE_UNAVAILABLE'
+              ? 'A pipeline padrão não pode ser usada agora. Confira ou escolha outra em Pipelines.'
+              : describeError(playground.error)}
+          </Alert>
+        )}
         {comparison && !playground.error && (
           <div
             aria-busy={playground.isPending}

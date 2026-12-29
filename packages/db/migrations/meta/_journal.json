@@ -141,6 +141,13 @@
       "when": 1798496012429,
       "tag": "0019_lumpy_master_mold",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798519648241,
+      "tag": "0020_parched_lilandra",
+      "breakpoints": true
     }
   ]
 }

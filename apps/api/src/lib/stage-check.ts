@@ -32,6 +32,22 @@ function problemOfStatus(status: number): Problem {
   return status >= 400 && status < 500 ? 'request_refused' : 'bad_status'
 }
 
+/** Root of the service's OpenAI-compatible routes: the same addresses the worker uses. */
+export const openAiRoot = ({ adapterId, endpoint }: StageService) =>
+  // `/v1` is part of the protocol at the root of the other servers.
+  adapterId === 'openai-compatible' ? endpoint : `${endpoint}/v1`
+
+/** What an answer is asked for with, besides the messages: the same as in a call. */
+export const llmParameters = ({
+  model,
+  temperature,
+  reasoningEffort,
+}: Pick<PipelineConfigV2['llm'], 'model' | 'temperature' | 'reasoningEffort'>) => ({
+  model,
+  ...(temperature === null ? {} : { temperature }),
+  ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+})
+
 /** Sends one request and reads its answer. What the service said never leaves here. */
 async function ask(
   service: StageService,
@@ -40,13 +56,10 @@ async function ask(
   read: (response: Response) => Promise<Problem>,
   timeoutMs: number
 ): Promise<Problem> {
-  // The same addresses the worker uses: `/v1` is part of the protocol at the root of these servers.
-  const root =
-    service.adapterId === 'openai-compatible' ? service.endpoint : `${service.endpoint}/v1`
   const signal = AbortSignal.timeout(timeoutMs)
   let response: Response
   try {
-    response = await service.fetch(root + path, {
+    response = await service.fetch(openAiRoot(service) + path, {
       method: 'POST',
       headers: {
         ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}),
@@ -92,22 +105,16 @@ async function readFirstPiece(response: Response): Promise<Problem> {
 /** Asks for an answer as the worker does, with the pipeline's exact parameters. */
 export const checkLlm = (
   service: StageService,
-  {
-    model,
-    temperature,
-    reasoningEffort,
-  }: Pick<PipelineConfigV2['llm'], 'model' | 'temperature' | 'reasoningEffort'>,
+  llm: Parameters<typeof llmParameters>[0],
   timeoutMs = CHECK_TIMEOUT_MS
 ): Promise<Problem> =>
   ask(
     service,
     '/chat/completions',
     JSON.stringify({
-      model,
+      ...llmParameters(llm),
       messages: [{ role: 'user', content: 'Responda apenas: ok' }],
       stream: true,
-      ...(temperature === null ? {} : { temperature }),
-      ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     }),
     readFirstPiece,
     timeoutMs

@@ -48,7 +48,14 @@ NODE
 secrets() {
   [ -f "$ENV_FILE" ] || fail "$ENV_FILE not found"
   local key value
-  for key in LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET LLM_BASE_URL LLM_API_KEY LLM_MODEL LLM_REASONING_EFFORT; do
+  local keys=(LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET)
+  if grep -qE '^LLM_(BASE_URL|API_KEY|MODEL)=.' "$ENV_FILE"; then
+    keys+=(LLM_BASE_URL LLM_API_KEY LLM_MODEL LLM_REASONING_EFFORT)
+  else
+    # Not cleared: Railway has its own pipelines, which may still depend on them.
+    echo "  ..  LLM_*: not in $ENV_FILE, so what Railway has stays as it is"
+  fi
+  for key in "${keys[@]}"; do
     value="$(grep -E "^$key=" "$ENV_FILE" | tail -1 | cut -d= -f2-)" || true
     if [ -z "$value" ]; then
       [ "$key" = LLM_REASONING_EFFORT ] || fail "$key is not set in $ENV_FILE"

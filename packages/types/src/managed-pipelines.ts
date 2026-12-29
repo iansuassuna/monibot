@@ -29,6 +29,8 @@ export const managedPipelineSchema = z.object({
   published: publishedVersionSchema.extend({ issues: z.array(pipelineIssueSchema) }).nullable(),
   /** Whether publishing the draft would change what new sessions get. */
   hasUnpublishedChanges: z.boolean(),
+  /** Already chosen when a session is created, and what the playground answers with. */
+  isDefault: z.boolean(),
   archived: z.boolean(),
   updatedAt: isoDateTimeSchema,
 })
@@ -67,6 +69,9 @@ export type RestorePipelineVersion = z.infer<typeof restorePipelineVersionSchema
 
 export const archivePipelineSchema = z.object({ archived: z.boolean() })
 export type ArchivePipeline = z.infer<typeof archivePipelineSchema>
+
+export const setDefaultPipelineSchema = z.object({ isDefault: z.boolean() })
+export type SetDefaultPipeline = z.infer<typeof setDefaultPipelineSchema>
 
 /** What stopped a stage from working in a test, besides what stops its connection. */
 export const STAGE_PROBLEMS = [

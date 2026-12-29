@@ -20,7 +20,13 @@ const hosted: HostedLlm = {
   apiKey: 'chave-secreta',
   model: 'vendor/grande',
 }
-const deployment = { speech, embeddingModel: 'nomic', localLlmModel: 'llama:8b', hosted: undefined }
+const deployment = {
+  speech,
+  embeddingModel: 'nomic',
+  localLlmModel: 'llama:8b',
+  hasLocalLlm: true,
+  hosted: undefined,
+}
 
 const only = (pipelines: ReturnType<typeof offeredPipelines>) => {
   const [first] = pipelines
@@ -41,6 +47,11 @@ describe('offeredPipelines', () => {
       ['local', false],
     ])
     expect(offered.map(({ config }) => config.llmProvider)).toEqual(['llm.example', 'ollama'])
+  })
+
+  test('a server without an LLM of its own has no default until one is chosen', () => {
+    const [local] = offeredPipelines({ ...deployment, hasLocalLlm: false })
+    expect(local).toMatchObject({ key: 'local', isDefault: false })
   })
 
   test('the key and the address of the hosted service stay out', () => {
