@@ -38,6 +38,10 @@ interface AgentStateStore {
    * without RAG, so `sources` alone cannot tell whether the page may show the sources section.
    */
   sourcesShown: boolean
+  /** Whether the sources section, once shown, has its content on screen. */
+  sourcesOpen: boolean
+  /** The last question whose answer brought sources: each one opens the section only once. */
+  sourcesTurnId: string | null
   lastEventAt: number
   /** Whether MoniBot is in the call. */
   presenceRevision: number
@@ -48,6 +52,7 @@ interface AgentStateStore {
   applySpeech: (event: AgentSpeechEvent) => void
   applyStudentSpeech: (event: StudentSpeechEvent) => void
   applyPresence: (present: boolean) => void
+  toggleSources: () => void
   reset: () => void
 }
 
@@ -57,6 +62,8 @@ const initialState = {
   studentSpeech: null as StudentSpeech | null,
   sources: [] as AgentSource[],
   sourcesShown: false,
+  sourcesOpen: true,
+  sourcesTurnId: null as string | null,
   lastEventAt: 0,
   presenceRevision: 0,
   agentPresent: false,
@@ -120,6 +127,7 @@ export const useAgentStateStore = create<AgentStateStore>()(
             else transcript[spoken] = { ...entry, at: transcript[spoken]?.at ?? event.at }
           }
           const sources = event.sources ?? current.sources
+          const bringsSources = Boolean(event.sources?.length) && turnId !== current.sourcesTurnId
           return {
             state: event.state,
             lastEventAt: event.at,
@@ -127,6 +135,8 @@ export const useAgentStateStore = create<AgentStateStore>()(
             studentSpeech: event.studentTranscript ? null : current.studentSpeech,
             sources,
             sourcesShown: current.sourcesShown || sources.length > 0,
+            sourcesOpen: current.sourcesOpen || bringsSources,
+            sourcesTurnId: bringsSources ? turnId : current.sourcesTurnId,
           }
         }),
       applySpeech: ({ speechId, at, text }) =>
@@ -161,6 +171,7 @@ export const useAgentStateStore = create<AgentStateStore>()(
           studentSpeech: null,
           agentArrived: current.agentArrived || present,
         })),
+      toggleSources: () => set(({ sourcesOpen }) => ({ sourcesOpen: !sourcesOpen })),
       reset: () =>
         set((current) => ({ ...initialState, presenceRevision: current.presenceRevision + 1 })),
     }),
