@@ -177,7 +177,8 @@ Before presenting, do not run the API e2e suite or index documents: on a small G
 - **Pauses**: a question said with pauses is one turn. The VAD cuts speech at every silence of about half a second; MoniBot answers once the student is silent and everything said is transcribed. If the student goes on before the answer starts, the answer is dropped and the whole question is asked again, under the same `turnId`. Before 2026-12-24 each piece was a turn of its own: some were discarded, the total of others came out too short, and the search used only the last piece.
 - **Failed answers**: when the LLM or the TTS fails before any audio, the turn goes to `discarded_turns` as `answer_failed`. Until 2026-12-24, that question was joined to the next one, in a single turn, with their `sttLatencyMs` added up.
 - **No early answers**: the LLM is asked only after the turn is confirmed (`preemptiveGeneration` off since 2026-12-23, on by default in LiveKit Agents). Measured that day with it on: no gain without RAG, and twice the requests with RAG, half of them thrown away. Sessions before that ran with it on.
-- **Keep models resident** (`OLLAMA_KEEP_ALIVE=-1`, `WHISPER__TTL=-1`): a cold model load adds seconds to the first turn and would confound the comparison. Consider a warm-up turn before each session.
+- **Keep models resident** (`OLLAMA_KEEP_ALIVE=-1`, `WHISPER__TTL=-1`): a cold model load adds seconds to the first turn and would confound the comparison. Since 2026-12-29 the worker also asks Ollama and Speaches to load the pipeline's models as soon as it is called, and the API does the same with the embedding model in sessions with RAG; the greeting does not wait for them. A connection to a server of your own needs the same settings there.
+- **How much Ollama's LLM remembers** (`OLLAMA_CONTEXT_LENGTH`, 8,192 tokens since 2026-12-29): on a GPU under 24 GB, Ollama's own default is 4,096, and it drops the oldest messages without notice. Sessions with RAG fill that sooner, so the two conditions would stop differing only by the material. It does not apply to LLMs of other services, and a server of your own has its own setting.
 - Embeddings use `nomic-embed-text-v2-moe` (multilingual, 768-d): the English-centric v1 misranked Portuguese questions in testing. Changing the embedding model requires re-indexing every document.
 - `RETRIEVAL_DEFAULT_MIN_SCORE` is 0.35, calibrated on a small sample. Re-tune it on the real course material.
 
@@ -283,6 +284,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `TRUSTED_ENDPOINTS` | — | private services a connection may point to, as `scheme://host:port` separated by commas; every other connection needs HTTPS and a public address. The API and the worker must have the same |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models; the API and the worker must have the same |
 | `SPEACHES_GPU` | — | `1` runs speech recognition on an NVIDIA GPU: see *Speech on the GPU* below |
+| `OLLAMA_CONTEXT_LENGTH` | `8192` | read by the Ollama container of the Compose: how many tokens of a conversation its LLM remembers. More takes more memory |
 | `OLLAMA_EMBED_NUM_GPU` | — | `0` keeps the embedding model on the CPU; required on a small GPU (4 GB), where it would otherwise evict the LLM on every question |
 | `LOG_LEVEL` | `info` | `bun run up` always uses `info` |
 

@@ -45,6 +45,25 @@ const connection = (
   })),
 })
 
+const details = (changes: Partial<ModelDetails>): ModelDetails => ({
+  name: null,
+  contextTokens: null,
+  pricePerMillionTokens: null,
+  acceptsTemperature: null,
+  reasoning: null,
+  reasoningEfforts: null,
+  retiresOn: null,
+  ...changes,
+})
+
+/** What a test of the connection found before the efforts were asked for. */
+const answersAtOnce = (known: Connection): Connection => ({
+  ...known,
+  models: known.models.map((option) =>
+    option.stage === 'llm' ? { ...option, details: details({ reasoning: 'never' }) } : option
+  ),
+})
+
 const old = { ...hosted, id: 'antiga', name: 'Antiga', revisionId: 'antiga-1' }
 const catalog: PipelineEditorCatalog = {
   connections: [
@@ -52,10 +71,12 @@ const catalog: PipelineEditorCatalog = {
       ['stt', 'whisper'],
       ['tts', 'piper-pt_BR-faber-medium'],
     ]),
-    connection(ollama, [
-      ['llm', 'llama'],
-      ['embeddings', 'nomic'],
-    ]),
+    answersAtOnce(
+      connection(ollama, [
+        ['llm', 'llama'],
+        ['embeddings', 'nomic'],
+      ])
+    ),
     connection(hosted, [['llm', 'grande']]),
     connection(old, []),
     connection({ ...hosted, id: 'parada', name: 'Parada', revisionId: 'p-1', enabled: false }, []),
@@ -161,16 +182,6 @@ describe('withConnection', () => {
 })
 
 describe('withModel', () => {
-  const details = (changes: Partial<ModelDetails>): ModelDetails => ({
-    name: null,
-    contextTokens: null,
-    pricePerMillionTokens: null,
-    acceptsTemperature: null,
-    reasoning: null,
-    reasoningEfforts: null,
-    retiresOn: null,
-    ...changes,
-  })
   const told = connection(hosted, [
     ['llm', 'grande'],
     ['llm', 'pensador'],
@@ -215,7 +226,10 @@ describe('withModel', () => {
     const effortsFor = (model: string) => effortsOf({ ...config.llm, model }, withDetails)
     expect(effortsFor('pensador')).toEqual(['high'])
     expect(effortsFor('calado')).toContain('low')
-    expect(effortsOf({ ...config.llm, ...on(ollama), model: 'llama' }, catalog)).toEqual([])
+    const ollamaEfforts = (model: string) =>
+      effortsOf({ ...config.llm, ...on(ollama), model }, catalog)
+    expect(ollamaEfforts('llama')).toEqual([])
+    expect(ollamaEfforts('digitado')).toEqual(['none', 'low', 'medium', 'high'])
   })
 
   test('the voice of a Piper model comes with it', () => {

@@ -40,7 +40,7 @@ export type TtsSettings =
 /** What one session's clients are built with. It holds keys: never log, compare or record it. */
 export interface ModelSettings {
   stt: SttSettings
-  llm: TutorLlmSettings
+  llm: { adapterId: 'ollama' | 'openai-compatible' } & TutorLlmSettings
   tts: TtsSettings
   retrieval: { topK: number; minScore: number }
 }
@@ -75,6 +75,7 @@ export function resolveInference(
         language: config.sttLanguage,
       },
       llm: {
+        adapterId: target ? 'openai-compatible' : 'ollama',
         baseURL: target?.baseUrl ?? `${env.OLLAMA_BASE_URL}/v1`,
         apiKey: target?.apiKey ?? 'ollama',
         model: config.llmModel,
