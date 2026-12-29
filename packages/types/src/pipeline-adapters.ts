@@ -125,6 +125,37 @@ export const pipelineConnectionSchema = z.object({
 })
 export type PipelineConnection = z.infer<typeof pipelineConnectionSchema>
 
+/** Whether a model reasons before answering, which is silence in a call. */
+export const REASONING_MODES = [
+  'never',
+  'when_asked',
+  /** It can, and the service does not say whether it does by itself. */
+  'optional',
+  'by_default',
+  'always',
+] as const
+export type ReasoningMode = (typeof REASONING_MODES)[number]
+
+/** What a service tells of a model, to choose it by. `null`: the service does not say. */
+export const modelDetailsSchema = z.object({
+  /** As the service writes it. */
+  name: z.string().min(1).nullable(),
+  /** The most the model can read. A server may be set to less. */
+  contextTokens: z.number().int().positive().nullable(),
+  /** In US dollars. */
+  pricePerMillionTokens: z
+    .object({ input: z.number().nonnegative(), output: z.number().nonnegative() })
+    .nullable(),
+  /** A service may drop a temperature the model does not accept without an error. */
+  acceptsTemperature: z.boolean().nullable(),
+  reasoning: z.enum(REASONING_MODES).nullable(),
+  /** The efforts it accepts, among the ones a pipeline can ask for. */
+  reasoningEfforts: z.array(z.enum(LLM_REASONING_EFFORTS)).nullable(),
+  /** The day the service stops offering it. */
+  retiresOn: z.iso.date().nullable(),
+})
+export type ModelDetails = z.infer<typeof modelDetailsSchema>
+
 /**
  * A model a connection is known to offer. The limits narrow the adapter's and never widen them;
  * `null` means unknown, and the adapter's own apply.
@@ -138,5 +169,7 @@ export const modelOptionSchema = z.object({
   interimText: z.boolean().nullable(),
   voices: z.array(z.string().min(1)).nullable(),
   sampleRateHz: z.number().int().positive().nullable(),
+  /** Absent when the service tells none, and in lists stored before 2026-12-29. */
+  details: modelDetailsSchema.optional(),
 })
 export type ModelOption = z.infer<typeof modelOptionSchema>

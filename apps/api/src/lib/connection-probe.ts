@@ -8,8 +8,13 @@ import {
   type Connection,
   type ConnectionProblem,
   ELEVENLABS_STT_MODELS,
+  isOpenRouter,
+  LLM_REASONING_EFFORTS,
+  type ModelDetails,
   type ModelOption,
+  modelDetailsSchema,
   modelOptionSchema,
+  type ReasoningMode,
 } from '@monibot/types'
 import { z } from 'zod'
 import { ElevenLabsRefusal, tryLiveTranscription } from './elevenlabs'
@@ -40,7 +45,96 @@ const discovered = (
   ...known,
 })
 
-const openAiListSchema = z.object({ data: z.array(z.object({ id: z.string().min(1) })) })
+/** Nothing at all is said by leaving the details out: `null` in each would only take up room. */
+function withDetails(told: Partial<ModelDetails>): Pick<DiscoveredModel, 'details'> {
+  if (!Object.values(told).some((value) => value != null)) return {}
+  return {
+    details: {
+      name: null,
+      contextTokens: null,
+      pricePerMillionTokens: null,
+      acceptsTemperature: null,
+      reasoning: null,
+      reasoningEfforts: null,
+      retiresOn: null,
+      ...told,
+    },
+  }
+}
+
+/** A detail in an unknown shape is an unknown detail: it never costs the list. */
+const lenient = <T extends z.ZodType>(schema: T) => schema.nullish().catch(null)
+
+const {
+  name: nameSchema,
+  contextTokens: tokensSchema,
+  retiresOn: dateSchema,
+} = modelDetailsSchema.shape
+
+/** In US dollars per token, as text. OpenRouter's routers have -1: it depends on each answer. */
+const tokenPriceSchema = z.string().min(1).transform(Number).pipe(z.number().nonnegative())
+
+/** The extra fields are OpenRouter's, except `context_window`, which is Groq's. */
+const openAiListSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      name: lenient(nameSchema),
+      context_length: lenient(tokensSchema),
+      context_window: lenient(tokensSchema),
+      pricing: lenient(z.object({ prompt: tokenPriceSchema, completion: tokenPriceSchema })),
+      /** An empty list says nothing: every model accepts something. */
+      supported_parameters: lenient(z.array(z.string()).min(1)),
+      reasoning: lenient(
+        z.object({
+          mandatory: z.boolean().nullish(),
+          default_enabled: z.boolean().nullish(),
+          supported_efforts: z.array(z.string()).nullish(),
+        })
+      ),
+      expiration_date: lenient(dateSchema),
+    })
+  ),
+})
+type OpenAiListing = z.infer<typeof openAiListSchema>['data'][number]
+
+/** Rounded, because 0.00000002 dollars per token times a million is 0.019999999999999997. */
+const perMillion = (price: number) => Number((price * 1_000_000).toPrecision(6))
+
+function reasoningOf({
+  reasoning,
+  supported_parameters: parameters,
+}: OpenAiListing): Pick<ModelDetails, 'reasoning' | 'reasoningEfforts'> {
+  if (!reasoning) {
+    if (!parameters) return { reasoning: null, reasoningEfforts: null }
+    return parameters.includes('reasoning')
+      ? { reasoning: 'optional', reasoningEfforts: null }
+      : { reasoning: 'never', reasoningEfforts: [] }
+  }
+  const { mandatory, default_enabled: isDefault, supported_efforts: efforts } = reasoning
+  const byItself: ReasoningMode =
+    isDefault == null ? 'optional' : isDefault ? 'by_default' : 'when_asked'
+  return {
+    reasoning: mandatory ? 'always' : byItself,
+    reasoningEfforts: efforts
+      ? LLM_REASONING_EFFORTS.filter((effort) => efforts.includes(effort))
+      : null,
+  }
+}
+
+function openAiDetails(listing: OpenAiListing): Pick<DiscoveredModel, 'details'> {
+  const { pricing, supported_parameters: parameters } = listing
+  return withDetails({
+    name: listing.name ?? null,
+    contextTokens: listing.context_length ?? listing.context_window ?? null,
+    pricePerMillionTokens: pricing
+      ? { input: perMillion(pricing.prompt), output: perMillion(pricing.completion) }
+      : null,
+    acceptsTemperature: parameters ? parameters.includes('temperature') : null,
+    ...reasoningOf(listing),
+    retiresOn: listing.expiration_date ?? null,
+  })
+}
 
 const speachesListSchema = z.object({
   data: z.array(
@@ -58,16 +152,35 @@ const ollamaListSchema = z.object({
   models: z.array(
     z.object({
       name: z.string().min(1),
-      details: z.object({ families: z.array(z.string()).nullish() }).nullish(),
+      details: z
+        .object({
+          families: z.array(z.string()).nullish(),
+          context_length: lenient(tokensSchema),
+        })
+        .nullish(),
+      /** Absent in older versions. */
+      capabilities: lenient(z.array(z.string())),
     })
   ),
 })
+type OllamaListing = z.infer<typeof ollamaListSchema>['models'][number]
+
+function ollamaStage({ capabilities, details }: OllamaListing): 'embeddings' | 'llm' | undefined {
+  if (!capabilities) {
+    return details?.families?.some((family) => family.includes('bert')) ? 'embeddings' : 'llm'
+  }
+  if (capabilities.includes('embedding')) return 'embeddings'
+  return capabilities.includes('completion') ? 'llm' : undefined
+}
 
 /** Where each protocol lists its models, and how to read the list. */
 const LISTS: Record<string, { path: string; read: (body: unknown) => DiscoveredModel[] }> = {
   'openai-compatible': {
     path: '/models',
-    read: (body) => openAiListSchema.parse(body).data.map(({ id }) => discovered('llm', id)),
+    read: (body) =>
+      openAiListSchema
+        .parse(body)
+        .data.map((listing) => discovered('llm', listing.id, openAiDetails(listing))),
   },
   speaches: {
     path: '/v1/models',
@@ -88,10 +201,18 @@ const LISTS: Record<string, { path: string; read: (body: unknown) => DiscoveredM
   ollama: {
     path: '/api/tags',
     read: (body) =>
-      ollamaListSchema.parse(body).models.map(({ name, details }) => {
-        const embeds = details?.families?.some((family) => family.includes('bert'))
+      ollamaListSchema.parse(body).models.flatMap((listing) => {
+        const stage = ollamaStage(listing)
+        if (!stage) return []
+        const told = withDetails({
+          contextTokens: listing.details?.context_length ?? null,
+          ...(stage === 'llm' &&
+            listing.capabilities && {
+              reasoning: listing.capabilities.includes('thinking') ? 'by_default' : 'never',
+            }),
+        })
         // It lists a model installed without a tag as `name:latest`.
-        return discovered(embeds ? 'embeddings' : 'llm', name.replace(/:latest$/, ''))
+        return [discovered(stage, listing.name.replace(/:latest$/, ''), told)]
       }),
   },
 }
@@ -173,8 +294,8 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
   const list = LISTS[adapterId]
   if (!list) throw new Error(`No probe for the adapter ${adapterId}`)
   const signal = AbortSignal.timeout(timeoutMs)
-  const ask = (key?: string) =>
-    fetch(endpoint + list.path, {
+  const ask = (key?: string, path = list.path) =>
+    fetch(endpoint + path, {
       headers: key ? { authorization: `Bearer ${key}` } : {},
       signal,
     })
@@ -203,13 +324,23 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
     return signal.aborted ? failed('timeout', false) : failed('bad_response', true)
   }
 
-  const anonymous = credential ? await ask().catch(() => undefined) : undefined
-  await anonymous?.body?.cancel()
-  const isRefused = anonymous && problemOfStatus(anonymous.status) === 'unauthorized'
-  return {
+  const listed = (credentialProved: boolean | null): ProbeResult => ({
     reachability: 'reachable',
     problem: null,
-    credentialProved: credential ? Boolean(isRefused) : null,
+    credentialProved,
     models,
+  })
+  if (!credential) return listed(null)
+
+  /** What a status says of a key; `undefined` when no answer came. */
+  const verdictOf = async (answer: Promise<Response>) => {
+    const settled = await answer.catch(() => undefined)
+    await settled?.body?.cancel()
+    return settled && problemOfStatus(settled.status)
   }
+  if (isOpenRouter(endpoint)) {
+    const verdict = await verdictOf(ask(credential, '/key'))
+    return verdict === 'unauthorized' ? failed(verdict, true) : listed(verdict === null)
+  }
+  return listed((await verdictOf(ask())) === 'unauthorized')
 }
