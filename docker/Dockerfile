@@ -4,7 +4,7 @@
 ARG APP_TARGET=agent-worker
 # The base ships Node (Next.js runs on Node) plus Bun (package manager + API/worker runtime).
 
-FROM docker.io/oven/bun:1.4.3-debian AS bun
+FROM docker.io/oven/bun:1.4.5-debian AS bun
 
 FROM docker.io/library/node:22-bookworm-slim AS base
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
