@@ -93,3 +93,11 @@ export async function embedQuery(text: string): Promise<number[]> {
   if (!embedding) throw upstreamUnavailable('Ollama')
   return embedding
 }
+
+/**
+ * Loads the embedding model, which Ollama may have unloaded: loading takes longer than the agent
+ * waits for a retrieval. Not to be waited for; a failure is logged and shows in the first question.
+ */
+export function wakeEmbeddingModel(): void {
+  embedQuery('Aquecendo o MoniBot.').catch(() => undefined)
+}

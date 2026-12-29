@@ -281,7 +281,7 @@ describe('validatePipelineConfig', () => {
       ...V2.llm,
       adapterId: 'ollama',
       connectionRevisionId: 'ollama-r1',
-      reasoningEffort: 'low' as const,
+      reasoningEffort: 'minimal' as const,
     }
     const models = [...CATALOG.models, model('llm', 'llama', 'ollama-r1')]
     expect(issuesOf({ ...V2, llm }, { models })).toEqual([

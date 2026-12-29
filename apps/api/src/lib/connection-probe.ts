@@ -26,6 +26,7 @@ import {
   tryToSpeak,
   tryToTranscribe,
 } from './elevenlabs'
+import { readThinking } from './ollama-thinking'
 import { lenient, readBounded } from './service-answer'
 
 const PROBE_TIMEOUT_MS = 10_000
@@ -233,9 +234,11 @@ const LISTS: Record<
         const told = withDetails({
           contextTokens: listing.details?.context_length ?? null,
           ...(stage === 'llm' &&
-            listing.capabilities && {
-              reasoning: listing.capabilities.includes('thinking') ? 'by_default' : 'never',
-            }),
+            listing.capabilities &&
+            // Asked for an effort, a model that does not reason refuses the question.
+            (listing.capabilities.includes('thinking')
+              ? { reasoning: 'by_default' }
+              : { reasoning: 'never', reasoningEfforts: [] })),
         })
         // It lists a model installed without a tag as `name:latest`.
         return [discovered(stage, listing.name.replace(/:latest$/, ''), told)]
@@ -364,8 +367,9 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
   const list = LISTS[adapterId]
   if (!list) throw new Error(`No probe for the adapter ${adapterId}`)
   const signal = AbortSignal.timeout(timeoutMs)
-  const ask = (key?: string, path = list.path) =>
+  const ask = (key?: string, path = list.path, init: { method?: string; body?: string } = {}) =>
     fetch(endpoint + path, {
+      ...init,
       headers: key ? { authorization: `Bearer ${key}` } : {},
       signal,
     })
@@ -430,6 +434,18 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
       ...listed(credential ? verdict === null : null),
       problem: lists.includes(undefined) ? 'bad_response' : null,
     }
+  }
+  if (adapterId === 'ollama') {
+    models = await Promise.all(
+      models.map(async (known) => {
+        if (known.details?.reasoning !== 'by_default') return known
+        const body = JSON.stringify({ model: known.model })
+        const thinking = await ask(credential, '/api/show', { method: 'POST', body })
+          .then(async (answer) => readThinking(JSON.parse(await readBounded(answer))))
+          .catch(() => undefined)
+        return { ...known, details: { ...known.details, ...thinking } }
+      })
+    )
   }
   if (!credential) return listed(null)
   return listed((await verdictOf(ask())) === 'unauthorized')

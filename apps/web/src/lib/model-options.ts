@@ -154,7 +154,12 @@ export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] 
       'Temperatura',
       acceptsTemperature === null ? null : acceptsTemperature ? 'Aceita' : 'Não aceita'
     ),
-    fact('Contexto', contextTokens === null ? null : `Até ${tokens(contextTokens)}`),
+    fact(
+      'Contexto',
+      contextTokens === null
+        ? null
+        : `Até ${tokens(contextTokens)}${adapterId === 'ollama' ? ', se o servidor permitir' : ''}`
+    ),
     ...(adapterId === 'ollama'
       ? [fact('Preço', 'Nenhum: roda neste servidor')]
       : [

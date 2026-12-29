@@ -48,6 +48,7 @@ import { type TelemetryRejectedError, TelemetryReporter } from './telemetry-repo
 import { TurnTracker } from './turn-tracker'
 import { TutorAgent } from './tutor-agent'
 import { createVoiceModels } from './voice-models'
+import { wakeModels } from './wake-models'
 
 const logger = createLogger('AgentWorker')
 
@@ -82,6 +83,7 @@ export default defineAgent<ProcessData>({
     const inference = await prepareInference(session, grant)
     if (!inference) return
     const { settings } = inference
+    void wakeModels(settings)
 
     await call.connect()
     // The page is not in the LiveKit room (Element Call is): it follows the agent through the API.

@@ -85,7 +85,13 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
     interimText: false,
   },
   { id: 'ollama', stage: 'embeddings', label: 'Ollama' },
-  { id: 'ollama', stage: 'llm', label: 'Ollama', reasoningEfforts: [] },
+  {
+    id: 'ollama',
+    stage: 'llm',
+    label: 'Ollama',
+    // It takes `minimal` as `low`.
+    reasoningEfforts: ['none', 'low', 'medium', 'high'],
+  },
   {
     id: 'openai-compatible',
     stage: 'llm',

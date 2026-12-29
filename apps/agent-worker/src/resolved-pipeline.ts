@@ -143,6 +143,7 @@ export async function resolvePipeline(
   const settings: ModelSettings = {
     stt: sttSettings(),
     llm: {
+      adapterId: llm.adapterId === 'ollama' ? 'ollama' : 'openai-compatible',
       ...clientOf(llm),
       model: requested.llm.model,
       temperature: requested.llm.temperature,

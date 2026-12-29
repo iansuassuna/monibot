@@ -259,6 +259,9 @@ export function effortsOf(
   const sent = PIPELINE_ADAPTERS.flatMap((adapter) =>
     adapter.id === llm.adapterId && adapter.stage === 'llm' ? adapter.reasoningEfforts : []
   )
-  const accepted = listedModel(catalog, 'llm', llm)?.details?.reasoningEfforts
+  const details = listedModel(catalog, 'llm', llm)?.details
+  // Its connection may have been tested before the efforts were asked for.
+  if (details?.reasoning === 'never') return []
+  const accepted = details?.reasoningEfforts
   return accepted ? sent.filter((effort) => accepted.includes(effort)) : sent
 }

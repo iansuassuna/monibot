@@ -63,6 +63,9 @@ services:
     environment:
       # Keep models resident: a cold load would inflate the measured RAG/LLM latencies.
       OLLAMA_KEEP_ALIVE: "-1"
+      # On a GPU under 24 GB, Ollama keeps 4,096 tokens and forgets the oldest without notice. The
+      # material fills them sooner, so sessions with RAG would forget more than the others.
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
     volumes: [ollama-data:/root/.ollama]
     ports: ["127.0.0.1:11434:11434"]
     healthcheck:

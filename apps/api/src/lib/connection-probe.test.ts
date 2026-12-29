@@ -279,6 +279,49 @@ describe('probeConnection, what a service tells of its models', () => {
       ['llm', 'qwen3:8b', 40960, 'by_default'],
     ])
   })
+
+  test('asks Ollama how each model that reasons can be told not to', async () => {
+    const thinking: Record<string, unknown> = {
+      'liga-desliga': { values: [true, false], default: true },
+      'so-se-pedir': { values: [true, false], default: false },
+      'gpt-oss': { values: ['low', 'medium', 'high'], default: 'medium' },
+      niveis: { values: [false, 'low', 'high', 'max'], default: 'high' },
+      'nao-raciocina': { values: [false] },
+      estranho: { values: 'todos' },
+    }
+    const names = [...Object.keys(thinking), 'antigo', 'fora-do-ar']
+    const asked: string[] = []
+    const endpoint = serve(async (request) => {
+      if (new URL(request.url).pathname === '/api/tags') {
+        const capabilities = ['completion', 'thinking']
+        const plain = { name: 'llama', capabilities: ['completion'] }
+        return Response.json({ models: [...names.map((name) => ({ name, capabilities })), plain] })
+      }
+      const { model } = (await request.json()) as { model: string }
+      asked.push(model)
+      if (model === 'fora-do-ar') return new Response('sem resposta', { status: 500 })
+      return Response.json({ thinking: thinking[model] })
+    })
+    const { models, problem } = await probe(endpoint, { adapterId: 'ollama' })
+    expect(problem).toBeNull()
+    const told = models.map(({ model, details }) => [
+      model,
+      details?.reasoning,
+      details?.reasoningEfforts,
+    ])
+    expect(told).toEqual([
+      ['liga-desliga', 'by_default', ['none', 'medium']],
+      ['so-se-pedir', 'when_asked', ['none', 'medium']],
+      ['gpt-oss', 'always', ['low', 'medium', 'high']],
+      ['niveis', 'by_default', ['none', 'low', 'high']],
+      ['nao-raciocina', 'never', []],
+      ['estranho', 'by_default', null],
+      ['antigo', 'by_default', null],
+      ['fora-do-ar', 'by_default', null],
+      ['llama', 'never', []],
+    ])
+    expect(asked.toSorted()).toEqual(names.toSorted())
+  })
 })
 
 describe('modelByName', () => {

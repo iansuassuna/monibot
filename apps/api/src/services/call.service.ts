@@ -26,6 +26,7 @@ import {
   removeStudentDevices,
 } from './matrix-students.service'
 import { resolvePipeline } from './offered-pipelines.service'
+import { wakeEmbeddingModel } from './ollama.service'
 import { recordParticipant } from './session-participants.service'
 import {
   adoptCallRoom,
@@ -134,6 +135,7 @@ const AGENT_CALL_ANSWER_MS = 5000
  * he is there or on his way.
  */
 async function callAgent(session: TutoringSessionRow, roomId: string): Promise<AgentCallResult> {
+  if (session.ragEnabled) wakeEmbeddingModel()
   const accountUserId = callAccountUserId(env.MATRIX_BOT_USER_ID)
   const { livekitRoomName } = hasAdoptedCallRoom(session)
     ? session
