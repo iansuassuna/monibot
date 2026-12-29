@@ -93,6 +93,8 @@ const HOSTED = connection({
   credential: 'set',
 })
 
+const HOSTED_REF = { adapterId: 'openai-compatible', connectionRevisionId: 'hosted-r2' }
+
 const model = (
   stage: ModelOption['stage'],
   id: string,
@@ -400,6 +402,18 @@ describe('validatePipelineConfig', () => {
     expect(issuesOf(V2, withTts({ voices: ['faber'] }))).toEqual([
       'error tts.voice voice_unsupported',
     ])
+  })
+
+  test('a cloud service may take a voice it does not list, so there it is a warning', () => {
+    const speaking = connection({ ...HOSTED, stages: ['llm', 'tts'] })
+    const spoken = { ...V2, tts: { ...V2.tts, ...HOSTED_REF, model: 'voz', voice: 'minha' } }
+    const listed = model('tts', 'voz', 'hosted-r2', { voices: ['pt-BR-Luana'] })
+    expect(
+      issuesOf(spoken, {
+        connections: [SPEECH, OLLAMA, speaking],
+        models: [...CATALOG.models, listed],
+      })
+    ).toEqual(['warning tts.voice voice_unverified'])
   })
 
   test('reports every stage at once, in the order the call runs them', () => {

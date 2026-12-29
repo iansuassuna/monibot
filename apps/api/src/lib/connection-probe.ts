@@ -17,6 +17,7 @@ import {
   type ReasoningMode,
 } from '@monibot/types'
 import { z } from 'zod'
+import { modelByName, OPENROUTER_AUDIO_LISTS, readAudioList } from './audio-models'
 import {
   ElevenLabsRefusal,
   listSpeechModels,
@@ -184,13 +185,28 @@ function ollamaStage({ capabilities, details }: OllamaListing): 'embeddings' | '
 }
 
 /** Where each protocol lists its models, and how to read the list. */
-const LISTS: Record<string, { path: string; read: (body: unknown) => DiscoveredModel[] }> = {
+const LISTS: Record<
+  string,
+  { path: string; read: (body: unknown, endpoint: string) => DiscoveredModel[] }
+> = {
   'openai-compatible': {
     path: '/models',
-    read: (body) =>
-      openAiListSchema
-        .parse(body)
-        .data.map((listing) => discovered('llm', listing.id, openAiDetails(listing))),
+    read: (body, endpoint) => {
+      const { data } = openAiListSchema.parse(body)
+      // Only what writes: it lists the others apart.
+      if (isOpenRouter(endpoint)) {
+        return data.map((listing) => discovered('llm', listing.id, openAiDetails(listing)))
+      }
+      return data.flatMap((listing) => {
+        const known = modelByName(endpoint, listing.id)
+        if (!known) return []
+        const { stage, retiresOn } = known
+        if (stage === 'llm') return [discovered(stage, listing.id, openAiDetails(listing))]
+        return [
+          discovered(stage, listing.id, withDetails({ name: listing.name ?? null, retiresOn })),
+        ]
+      })
+    },
   },
   speaches: {
     path: '/v1/models',
@@ -374,7 +390,7 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
   }
   let models: DiscoveredModel[]
   try {
-    models = list.read(JSON.parse(await readBounded(response))).slice(0, MAX_MODELS)
+    models = list.read(JSON.parse(await readBounded(response)), endpoint).slice(0, MAX_MODELS)
   } catch {
     return signal.aborted ? failed('timeout', false) : failed('bad_response', true)
   }
@@ -386,7 +402,6 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
     models,
     voices: null,
   })
-  if (!credential) return listed(null)
 
   /** What a status says of a key; `undefined` when no answer came. */
   const verdictOf = async (answer: Promise<Response>) => {
@@ -395,8 +410,27 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
     return settled && problemOfStatus(settled.status)
   }
   if (isOpenRouter(endpoint)) {
-    const verdict = await verdictOf(ask(credential, '/key'))
-    return verdict === 'unauthorized' ? failed(verdict, true) : listed(verdict === null)
+    const [verdict, ...lists] = await Promise.all([
+      credential ? verdictOf(ask(credential, '/key')) : null,
+      ...OPENROUTER_AUDIO_LISTS.map(({ stage, path }) =>
+        ask(credential, path)
+          .then(async (answer) => readAudioList(stage, JSON.parse(await readBounded(answer))))
+          .catch(() => undefined)
+      ),
+    ])
+    if (verdict === 'unauthorized') return failed(verdict, true)
+    models.push(
+      ...lists
+        .flatMap((list) => list ?? [])
+        .map(({ stage, id, name, languages, voices }) =>
+          discovered(stage, id, { languages, voices, ...withDetails({ name }) })
+        )
+    )
+    return {
+      ...listed(credential ? verdict === null : null),
+      problem: lists.includes(undefined) ? 'bad_response' : null,
+    }
   }
+  if (!credential) return listed(null)
   return listed((await verdictOf(ask())) === 'unauthorized')
 }

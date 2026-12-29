@@ -50,7 +50,7 @@ import {
   useSaveConnection,
   useTestConnection,
 } from '@/hooks/queries/connections'
-import { connectionStatus, STAGE_LABELS, serviceName } from '@/lib/connections'
+import { connectionStatus, STAGE_LABELS, serviceName, stagesFound } from '@/lib/connections'
 import { describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { ConnectionDialog, type ConnectionTask } from './connection-dialog'
@@ -195,7 +195,7 @@ interface ConnectionRowProps {
 }
 
 function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowProps) {
-  const { name, endpoint, location, stages, checkedAt, models, voices } = connection
+  const { name, endpoint, location, checkedAt, models, voices } = connection
   const status = connectionStatus(connection)
   const test = useTestConnection()
   const tested = checkedAt && [
@@ -215,7 +215,9 @@ function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowPro
       <TableCell className="whitespace-normal py-2.5 align-top">
         <p>{serviceName(connection)}</p>
         <p className="text-muted-foreground text-xs">
-          {stages.map((stage) => STAGE_LABELS[stage]).join(' · ')}
+          {stagesFound(connection)
+            .map((stage) => STAGE_LABELS[stage])
+            .join(' · ')}
         </p>
         <p
           className={cn(

@@ -374,7 +374,12 @@ export function validatePipelineConfig(
   const tts = check('tts', config.tts, reportTts)
   if (tts) {
     if (!allows(bothAllow(tts.adapter.voices, tts.model?.voices), config.tts.voice)) {
-      reportTts('voice', 'voice_unsupported')
+      // A cloud service may take voices that it does not list, such as one's own.
+      if (config.tts.adapterId === 'openai-compatible') {
+        reportTts('voice', 'voice_unverified', 'warning')
+      } else {
+        reportTts('voice', 'voice_unsupported')
+      }
     }
     if (config.tts.adapterId === 'elevenlabs') {
       const voices = catalog.connections.find(

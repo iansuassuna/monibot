@@ -235,7 +235,8 @@ export function checkStt(
   const form = new FormData()
   form.set('file', wavOf(SILENCE), 'silencio.wav')
   form.set('model', model)
-  form.set('language', language)
+  // OpenAI's newest ones take a list of languages, and refuse the field of all the others.
+  form.set(/^gpt-(live-)?transcribe/.test(model) ? 'languages[]' : 'language', language)
   form.set('response_format', 'json')
   return ask(
     service,

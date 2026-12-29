@@ -6,6 +6,7 @@ import {
   SERVICE_GROUPS,
   serviceName,
   serviceOf,
+  stagesFound,
 } from './connections'
 import { ApiError } from './rpc'
 
@@ -37,6 +38,22 @@ describe('connectionStatus', () => {
   test('what stops it from being used comes before the last test', () => {
     expect(connectionStatus({ ...WORKING, enabled: false }).label).toBe('Desativada')
     expect(connectionStatus({ ...WORKING, credential: 'missing' }).label).toBe('Sem credencial')
+  })
+
+  test('a list that came in part does not send the reader to check a good address', () => {
+    const llm = {
+      connectionRevisionId: 'r',
+      stage: 'llm' as const,
+      model: 'm',
+      languages: null,
+      modes: null,
+      interimText: null,
+      voices: null,
+      sampleRateHz: null,
+    }
+    const partial = { ...WORKING, problem: 'bad_response' as const }
+    expect(connectionStatus({ ...partial, models: [llm] }).label).toBe('Funciona em parte')
+    expect(connectionStatus(partial).label).toBe('Com problema')
   })
 
   test('an ElevenLabs key good for only some things says which one to allow', () => {
@@ -117,4 +134,23 @@ describe('serviceOf', () => {
       expect(serviceOf(saved).id).toBe(service.id)
     }
   })
+})
+
+test('a service of the common format does what its list says, and may do all until it is tested', () => {
+  const stages: Connection['stages'] = ['stt', 'llm', 'tts']
+  const model = (stage: 'stt' | 'llm') => ({
+    connectionRevisionId: 'r',
+    stage,
+    model: stage,
+    languages: null,
+    modes: null,
+    interimText: null,
+    voices: null,
+    sampleRateHz: null,
+  })
+  const found = (adapterId: string, models: Connection['models']) =>
+    stagesFound({ adapterId, stages, models })
+  expect(found('openai-compatible', [model('llm'), model('stt')])).toEqual(['stt', 'llm'])
+  expect(found('openai-compatible', [])).toEqual(stages)
+  expect(found('elevenlabs', [model('stt')])).toEqual(stages)
 })

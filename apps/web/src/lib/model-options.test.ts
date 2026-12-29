@@ -95,6 +95,18 @@ describe('findChoices', () => {
   })
 })
 
+test('a voice model says how many of its voices speak Portuguese, and names those first', () => {
+  const voices = ['cs-CZ-Grant', 'da-DK-Grant', 'en-US-Ethan', 'pt-BR-Luana', 'pt-PT-Rui']
+  const model = option('voz', { stage: 'tts', voices })
+  const choice = { id: 'voz', name: 'Voz', option: model }
+  expect(modelHint(choice, 'openai-compatible')).toBe('5 vozes, 2 em português')
+  expect(modelFacts(model, 'openai-compatible')[0]?.value).toBe(
+    'pt-BR-Luana, pt-PT-Rui, cs-CZ-Grant e mais 2'
+  )
+  const foreign = { ...choice, option: { ...model, voices: ['af_bella', 'zm_yunxi'] } }
+  expect(modelHint(foreign, 'openai-compatible')).toBe('2 vozes')
+})
+
 describe('modelFacts', () => {
   const factsOf = (details: Partial<ModelDetails>, adapterId = 'openai-compatible') =>
     Object.fromEntries(

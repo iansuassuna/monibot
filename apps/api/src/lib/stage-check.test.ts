@@ -227,6 +227,19 @@ describe('checkStt', () => {
     expect(bytes.slice(44).every((byte) => byte === 0)).toBe(true)
   })
 
+  test('names the language in the field that the model takes', async () => {
+    const sent: string[][] = []
+    const service = serve(async (request) => {
+      const names = [...(await request.formData()).keys()]
+      sent.push(names.filter((name) => name.startsWith('language')))
+      return Response.json({ text: '' })
+    })
+    for (const model of ['gpt-transcribe', 'gpt-4o-transcribe', 'openai/gpt-transcribe']) {
+      await checkStt(service, { ...stt, model })
+    }
+    expect(sent).toEqual([['languages[]'], ['language'], ['language']])
+  })
+
   test('another kind of answer is a failure', async () => {
     expect(
       await checkStt(

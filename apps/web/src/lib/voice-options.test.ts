@@ -69,3 +69,43 @@ describe('what is said of a voice', () => {
     expect(voiceHint({ id: 'x', name: 'Usar “x”', option: undefined })).toContain('não listou')
   })
 })
+
+test('a language that only the name tells is enough to come first', () => {
+  const named = (voices: string[]) => {
+    const account = connection(null)
+    const model = {
+      connectionRevisionId: 'el-1',
+      stage: 'tts' as const,
+      model: 'voz',
+      languages: null,
+      modes: null,
+      interimText: null,
+      voices,
+      sampleRateHz: null,
+    }
+    return voiceChoices({ ...account, models: [model] }, 'voz')
+  }
+  const hints = Object.fromEntries(
+    named([
+      'pt-BR-Luana:MAI-Voice-2.1',
+      'pt-PT-Rui:MAI-Voice-2.1',
+      'flux-bruno-pt',
+      'qwen-tts-aurora_pt_br',
+      'pf_dora',
+      'af_bella',
+      'en-US-Ethan',
+      'flux-ptolemy-en',
+    ]).map((choice) => [choice.name, voiceHint(choice)])
+  )
+  expect(hints).toEqual({
+    'pt-BR-Luana:MAI-Voice-2.1': 'português (Brasil)',
+    'pt-PT-Rui:MAI-Voice-2.1': 'português (Portugal)',
+    'flux-bruno-pt': 'português',
+    'qwen-tts-aurora_pt_br': 'português (Brasil)',
+    pf_dora: 'português (Brasil)',
+    af_bella: 'Sem detalhes',
+    'en-US-Ethan': 'Sem detalhes',
+    'flux-ptolemy-en': 'Sem detalhes',
+  })
+  expect(named(['af_bella', 'pf_dora']).map(({ name }) => name)).toEqual(['pf_dora', 'af_bella'])
+})

@@ -17,7 +17,7 @@ import {
   validatePipelineConfig,
   voiceOfModel,
 } from '@monibot/types'
-import { PROBLEM_MESSAGES } from './connections'
+import { PROBLEM_MESSAGES, stagesFound } from './connections'
 import type { PipelineEntry } from './pipelines'
 import { voicesFor } from './voice-options'
 
@@ -120,7 +120,7 @@ export function connectionOptions(
     .filter(
       (connection) =>
         connection.revisionId === chosenId ||
-        (isCurrent(connection) && connection.enabled && connection.stages.includes(stage))
+        (isCurrent(connection) && connection.enabled && stagesFound(connection).includes(stage))
     )
     .map((connection) => ({
       revisionId: connection.revisionId,
@@ -196,7 +196,7 @@ function voiceWith(
   // The account has them, whatever the model, and may have some that it did not list.
   if (adapterId === 'elevenlabs' || voices.some(({ id }) => id === voice)) return voice
   const [only, another] = voices
-  if (!only) return voiceOfModel(model)
+  if (!only) return adapterId === 'speaches' ? voiceOfModel(model) : ''
   return another ? '' : only.id
 }
 

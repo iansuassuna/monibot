@@ -76,6 +76,14 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
     modes: ['batch', 'streaming'],
     interimText: true,
   },
+  {
+    id: 'openai-compatible',
+    stage: 'stt',
+    label: 'API compatível com OpenAI',
+    languages: null,
+    modes: ['batch'],
+    interimText: false,
+  },
   { id: 'ollama', stage: 'embeddings', label: 'Ollama' },
   { id: 'ollama', stage: 'llm', label: 'Ollama', reasoningEfforts: [] },
   {
@@ -86,6 +94,7 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
   },
   { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null },
   { id: 'elevenlabs', stage: 'tts', label: 'ElevenLabs', voices: null },
+  { id: 'openai-compatible', stage: 'tts', label: 'API compatível com OpenAI', voices: null },
 ]
 
 /** `external`: what the student says leaves the installation. */
