@@ -22,7 +22,7 @@ export interface InferenceSources {
 
 export type SttSettings =
   | {
-      adapterId: 'speaches'
+      adapterId: 'speaches' | 'openai-compatible'
       mode: 'batch'
       baseURL: string
       apiKey: string
@@ -34,7 +34,7 @@ export type SttSettings =
   | ({ adapterId: 'elevenlabs'; mode: 'streaming' } & ElevenLabsSettings)
 
 export type TtsSettings =
-  | ({ adapterId: 'speaches' } & TutorTtsSettings)
+  | ({ adapterId: 'speaches' | 'openai-compatible' } & TutorTtsSettings)
   | ({ adapterId: 'elevenlabs' } & ElevenLabsTtsSettings)
 
 /** What one session's clients are built with. It holds keys: never log, compare or record it. */

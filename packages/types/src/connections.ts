@@ -202,7 +202,8 @@ export function environmentConnections({
       name,
       source: 'environment',
       adapterId,
-      stages: stagesOfConnection(adapterId, false),
+      // The address in the environment is of an LLM, whatever else its service does.
+      stages: isExternal ? ['llm'] : stagesOfConnection(adapterId, false),
       endpoint,
       location: isExternal ? 'external' : 'installation',
       credential: isExternal ? 'set' : 'not_needed',

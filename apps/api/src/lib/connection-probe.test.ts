@@ -5,6 +5,7 @@ import {
   type PinnedFetch,
   parseTrustedEndpoints,
 } from '@monibot/outbound'
+import { modelByName } from './audio-models'
 import { probeConnection } from './connection-probe'
 
 const servers: { stop: (now: boolean) => unknown }[] = []
@@ -280,14 +281,63 @@ describe('probeConnection, what a service tells of its models', () => {
   })
 })
 
+describe('modelByName', () => {
+  const stagesOf = (endpoint: string, models: string[]) =>
+    models.map((model) => modelByName(endpoint, model)?.stage)
+
+  test('tells what each model of Groq and OpenAI does, or that a call cannot use it', () => {
+    expect(
+      stagesOf('https://api.groq.com/openai/v1', [
+        'whisper-large-v3-turbo',
+        'llama-3.1-8b-instant',
+        'canopylabs/orpheus-arabic-saudi',
+      ])
+    ).toEqual(['stt', 'llm', undefined])
+    expect(
+      stagesOf('https://api.openai.com/v1', [
+        'gpt-transcribe',
+        'gpt-4o-mini-tts',
+        'gpt-realtime-2.1-mini',
+        'gpt-live-transcribe',
+        'gpt-4o-transcribe-diarize',
+        'text-embedding-3-small',
+        'gpt-6-mini',
+      ])
+    ).toEqual(['stt', undefined, undefined, undefined, undefined, undefined, 'llm'])
+  })
+
+  test('a voice of any other server is a voice, and part of a word is not a word', () => {
+    expect(
+      stagesOf('https://voz.example/v1', ['tts-1', 'Kokoro-82M', 'olive-7b', 'lasr-chat', 'mistts'])
+    ).toEqual(['tts', 'tts', 'llm', 'llm', 'llm'])
+  })
+
+  test('says which ones OpenAI is about to stop, and only there', () => {
+    const endOf = (endpoint: string, model: string) => modelByName(endpoint, model)?.retiresOn
+    expect(endOf('https://api.openai.com/v1', 'whisper-1')).toBe('2027-02-26')
+    expect(endOf('https://api.openai.com/v1', 'gpt-4o-mini-transcribe-2025-12-15')).toBe(
+      '2027-02-26'
+    )
+    expect(endOf('https://api.openai.com/v1', 'gpt-transcribe')).toBeNull()
+    expect(endOf('https://voz.example/v1', 'whisper-1')).toBeNull()
+  })
+})
+
 describe('probeConnection, OpenRouter', () => {
   /** Its list is open to anyone; only `/key` looks at the key. */
-  const openRouter = (keyStatus: (request: Request) => number) => {
+  const openRouter = (
+    keyStatus: (request: Request) => number,
+    { transcription = [], speech = [] }: { transcription?: unknown; speech?: unknown } = {}
+  ) => {
     const asked: string[] = []
     const server = serve((request) => {
       const { pathname } = new URL(request.url)
       asked.push(`${pathname} ${request.headers.has('authorization') ? 'with key' : 'anonymous'}`)
       if (pathname === '/api/v1/models') return listing('m1')
+      if (pathname === '/api/v1/audio/transcriptions/models') {
+        return Response.json({ data: transcription })
+      }
+      if (pathname === '/api/v1/audio/speech/models') return Response.json({ data: speech })
       return Response.json({ data: { label: 'sk-or-segredo' } }, { status: keyStatus(request) })
     })
     const trusted = parseTrustedEndpoints(server)
@@ -318,6 +368,46 @@ describe('probeConnection, OpenRouter', () => {
     expect(good).toMatchObject({ problem: null, credentialProved: true, models: [{ model: 'm1' }] })
     expect(JSON.stringify(good)).not.toContain('segredo')
     expect(asked).not.toContain('/api/v1/models anonymous')
+  })
+
+  test('offers for the voice only what would be the same in every sentence', async () => {
+    const run = (id: string, by: string[], ...voices: string[]) => ({
+      id,
+      name: `Nome de ${id}`,
+      output_modalities: [
+        { type: 'x', supported_parameters: voices.length ? { voice: { values: voices } } : {} },
+      ],
+      endpoints: by.map((provider_name) => ({ provider_name })),
+    })
+    const { ask } = openRouter(() => 200, {
+      transcription: [
+        run('elevenlabs/scribe-v3', ['ElevenLabs']),
+        // One of three companies, at random, each time the student speaks.
+        run('openai/whisper-large-v3-turbo', ['DeepInfra', 'Groq', 'Together']),
+        { id: 'quem-roda-nao-diz' },
+      ],
+      speech: [
+        run('microsoft/mai-voice', ['Azure', 'Azure'], 'pt-BR-Luana', 'en-US-Ethan'),
+        run('fish-audio/s3', ['Fish Audio']),
+        run('heygen/heygen-voice-1', ['HeyGen'], 'nadine'),
+      ],
+    })
+    const { models, problem } = await ask('certa')
+    expect(problem).toBeNull()
+    expect(models.map(({ stage, model, voices }) => [stage, model, voices])).toEqual([
+      ['llm', 'm1', null],
+      ['stt', 'elevenlabs/scribe-v3', null],
+      ['tts', 'microsoft/mai-voice', ['pt-BR-Luana', 'en-US-Ethan']],
+    ])
+    expect(models[1]?.details?.name).toBe('Nome de elevenlabs/scribe-v3')
+  })
+
+  test('a list that fails is a problem to see, and leaves the LLMs', async () => {
+    const { ask } = openRouter(() => 200, { speech: 'chave certa' })
+    const result = await ask('certa')
+    expect(result).toMatchObject({ problem: 'bad_response', credentialProved: true })
+    expect(result.models.map(({ model }) => model)).toEqual(['m1'])
+    expect(JSON.stringify(result)).not.toContain('chave certa')
   })
 
   test('when it cannot say whether the key is good, the test does not say it either', async () => {

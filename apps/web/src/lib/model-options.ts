@@ -61,6 +61,15 @@ const timingOf = (option: ModelOption, adapterId: string): string => {
 
 export const isPortuguese = (code: string) => /^pt(?![a-z])/i.test(code)
 
+/** Some services tell a voice's language only in its name: `pt-BR-Luana`, `flux-bruno-pt`. */
+export function languageInName(name: string): string | undefined {
+  // Kokoro's: the language, then the gender.
+  if (/^p[fm]_/.test(name)) return 'pt-BR'
+  const [found, region] = /(?:^|[-_])pt(?:[-_](br|pt))?(?=$|[-_:])/i.exec(name) ?? []
+  if (!found) return undefined
+  return region ? `pt-${region.toUpperCase()}` : 'pt'
+}
+
 /** Portuguese first, because it is the one a course here needs. */
 export function describeLanguages(languages: readonly string[]): string {
   const [first, ...others] = [...languages].sort(
@@ -81,7 +90,9 @@ export function modelHint({ option }: ModelChoice, adapterId: string): string {
   if (option.stage === 'tts') {
     const { voices, languages } = option
     if (!voices?.length) return languages ? describeLanguages(languages) : NOTHING_TOLD
-    return voices.length === 1 ? `voz ${voices[0]}` : `${voices.length} vozes`
+    if (voices.length === 1) return `voz ${voices[0]}`
+    const inPortuguese = voices.filter(languageInName).length
+    return `${voices.length} vozes${inPortuguese ? `, ${inPortuguese} em português` : ''}`
   }
   const { contextTokens, pricePerMillionTokens: price } = option.details ?? {}
   const parts = [
@@ -109,21 +120,26 @@ const fact = (label: string, value: string | null | undefined, isWarning = false
 /** What to compare before choosing, in the order it matters in a call. */
 export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] {
   const { stage, languages, voices, sampleRateHz, details } = option
+  const ending = details?.retiresOn
+    ? [fact('Sai do ar em', day.format(new Date(details.retiresOn)), true)]
+    : []
   if (stage === 'stt') {
     return [
       fact('Texto', timingOf(option, adapterId)),
       fact('Idiomas', languages && describeLanguages(languages)),
+      ...ending,
     ]
   }
   if (stage === 'tts') {
     return [
       adapterId === 'elevenlabs'
         ? fact('Voz', 'Qualquer uma da conta')
-        : fact('Voz', voices && namesOf(voices)),
+        : fact('Voz', voices && namesOf([...voices].sort(portugueseFirst))),
       ...(languages ? [fact('Idiomas', describeLanguages(languages))] : []),
       ...(sampleRateHz && changesSpeech(sampleRateHz)
         ? [fact('Gravada a', `${hertz.format(sampleRateHz)} Hz, convertida na chamada`)]
         : []),
+      ...ending,
     ]
   }
   if (!details) return []
@@ -148,9 +164,7 @@ export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] 
             price && `${dollars.format(price.output)} por milhão de tokens`
           ),
         ]),
-    ...(details.retiresOn
-      ? [fact('Sai do ar em', day.format(new Date(details.retiresOn)), true)]
-      : []),
+    ...ending,
   ]
 }
 
@@ -161,6 +175,9 @@ export function providerLabel({ id, name, quantization }: ModelProvider): string
 }
 
 const SHOWN_NAMES = 3
+
+const portugueseFirst = (a: string, b: string) =>
+  Number(Boolean(languageInName(b))) - Number(Boolean(languageInName(a)))
 
 /** "Ana, Bia, Caio e mais 4": some models have dozens. */
 function namesOf(names: readonly string[]): string {

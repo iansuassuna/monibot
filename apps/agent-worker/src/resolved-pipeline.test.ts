@@ -282,6 +282,26 @@ describe('resolvePipeline', () => {
     expect(await refusal(withRate, connections)).toEqual(['tts.sampleRateHz'])
   })
 
+  test('one connection may transcribe, answer and speak', async () => {
+    const all: PipelineConfigV2 = {
+      ...pipeline({ ...managed, model: 'grande' }),
+      stt: { ...managed, model: 'whisper-large-v3', language: 'pt', mode: 'batch' },
+      tts: { ...managed, model: 'azure/voz', voice: 'pt-BR-Luana' },
+    }
+    const connections = sources([connection('nuvem', 'sk-um')])
+    const { config } = await runTurn(all, connections)
+    expect(config).toMatchObject({ stt: all.stt, tts: all.tts })
+    expect(received.map(({ path }) => path).toSorted()).toEqual([
+      '/nuvem/audio/speech',
+      '/nuvem/audio/transcriptions',
+      '/nuvem/chat/completions',
+    ])
+    expect(new Set(received.map(({ auth }) => auth))).toEqual(new Set(['Bearer sk-um']))
+    // Only Speaches converts, so it would be recorded and never done.
+    const converted = { ...all, tts: { ...all.tts, sampleRateHz: 24_000 as const } }
+    expect(await refusal(converted, connections)).toEqual(['tts.sampleRateHz'])
+  })
+
   test('a sample rate is asked for only when the pipeline names one', async () => {
     const speechOf = () => received.find(({ path }) => path.endsWith('/audio/speech'))?.body
     await runTurn(pipeline(), sources())

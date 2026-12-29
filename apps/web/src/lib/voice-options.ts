@@ -1,21 +1,24 @@
 import type { Connection, ConnectionVoice } from '@monibot/types'
 import type { Choice } from './choices'
 import type { ModelFact } from './model-options'
-import { describeLanguages, isPortuguese } from './model-options'
+import { describeLanguages, isPortuguese, languageInName } from './model-options'
 
 export type VoiceChoice = Choice<ConnectionVoice>
 
 const byName = new Intl.Collator('pt-BR', { numeric: true })
 
-const onlyNamed = (name: string): ConnectionVoice => ({
-  id: name,
-  name,
-  description: null,
-  gender: null,
-  age: null,
-  accent: null,
-  languages: null,
-})
+function onlyNamed(name: string): ConnectionVoice {
+  const language = languageInName(name)
+  return {
+    id: name,
+    name,
+    description: null,
+    gender: null,
+    age: null,
+    accent: null,
+    languages: language ? [language] : null,
+  }
+}
 
 /** The voices a model can speak with: its own, or the ones of the account. */
 export function voicesFor(

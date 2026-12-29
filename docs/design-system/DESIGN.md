@@ -431,7 +431,7 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 
 Diálogo de até 784 px, com o estilo de "Nova sessão", aberto pelo campo "Modelo" de uma pipeline. Uma conexão pode ter centenas de modelos, e quem escolhe precisa comparar: por isso é uma lista aberta com detalhes, e não um `Select`.
 
-- **Lista e detalhes meio a meio.** A segunda linha de cada modelo é o que mais o diferencia: preço e contexto no LLM, o momento do texto na transcrição, a voz na síntese. O identificador, que é o que a pipeline grava, aparece nos detalhes, abaixo do nome.
+- **Lista e detalhes meio a meio.** A segunda linha de cada modelo é o que mais o diferencia: preço e contexto no LLM, o momento do texto na transcrição, e na síntese a voz ou quantas são, com quantas em português. O identificador, que é o que a pipeline grava, aparece nos detalhes, abaixo do nome.
 - **Ao vivo ou depois da fala** é do modelo, e não um campo à parte: escolher o modelo já escolhe o modo.
 - **Detalhes na ordem do que pesa em uma chamada:** raciocínio, temperatura, contexto e preço. Raciocinar e sair do ar ficam em `warning-ink`.
 - **"Quem roda",** só na OpenRouter: até três empresas pelo nome e quantas mais. Aparece por último, porque vem de uma consulta feita na hora.
@@ -452,7 +452,7 @@ A mesma janela, aberta pelo campo "Voz", que só aparece quando o modelo fala co
 
 Os serviços que as pipelines usam. São registros com várias colunas e ações, então a página usa `Table`, em dois cartões: "Desta instalação", só para leitura e teste, e "Adicionadas aqui".
 
-- **Situação.** Um selo e, só quando há algo a fazer ou a saber, uma frase que diz o que fazer. "Responde", em `warning`, não é "Funciona": o serviço respondeu sem conferir a credencial. "Funciona em parte", também em `warning`, é uma chave do ElevenLabs sem alguma permissão: o que ela permite pode ser usado, e a frase dá os nomes das permissões a conferir.
+- **Situação.** Um selo e, só quando há algo a fazer ou a saber, uma frase que diz o que fazer. "Responde", em `warning`, não é "Funciona": o serviço respondeu sem conferir a credencial. "Funciona em parte", também em `warning`, é uma chave do ElevenLabs sem alguma permissão: o que ela permite pode ser usado, e a frase dá os nomes das permissões a conferir. Também é o selo de uma lista de modelos que veio só em parte.
 - **Fora da instalação** aparece em `warning-ink`, como em "Nova sessão".
 - **Formulários em diálogo** (até 512 px), um por tarefa: criar, mudar endereço, trocar credencial e renomear. O foco começa no primeiro campo, e o endereço recusado é explicado no próprio campo.
 - **Credencial só entra.** O campo é de senha, começa vazio e nunca mostra a atual, nem em parte. Mudar o endereço pede a credencial de novo.

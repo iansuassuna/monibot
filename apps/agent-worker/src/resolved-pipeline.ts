@@ -103,9 +103,9 @@ export async function resolvePipeline(
     }
     return service
   }
-  const stt = serviceOf('stt', ['speaches', 'elevenlabs'])
+  const stt = serviceOf('stt', ['speaches', 'openai-compatible', 'elevenlabs'])
   const llm = serviceOf('llm', ['ollama', 'openai-compatible'])
-  const tts = serviceOf('tts', ['speaches', 'elevenlabs'])
+  const tts = serviceOf('tts', ['speaches', 'openai-compatible', 'elevenlabs'])
   const clientOf = (service: Service) => ({
     baseURL: baseUrlOf(service),
     apiKey: service.apiKey,
@@ -114,8 +114,8 @@ export async function resolvePipeline(
 
   const sttSettings = (): SttSettings => {
     const { model, language } = requested.stt
-    if (stt.adapterId === 'speaches') {
-      return { adapterId: 'speaches', mode: 'batch', ...clientOf(stt), model, language }
+    if (stt.adapterId === 'speaches' || stt.adapterId === 'openai-compatible') {
+      return { adapterId: stt.adapterId, mode: 'batch', ...clientOf(stt), model, language }
     }
     const { endpoint, apiKey, fetch, connect } = stt
     // The environment has no connection of this kind.
@@ -130,6 +130,9 @@ export async function resolvePipeline(
     if (tts.adapterId === 'speaches') {
       const rate = sampleRateHz === undefined ? {} : { sampleRateHz }
       return { adapterId: 'speaches', ...clientOf(tts), model, voice, ...rate }
+    }
+    if (tts.adapterId === 'openai-compatible') {
+      return { adapterId: 'openai-compatible', ...clientOf(tts), model, voice }
     }
     const { endpoint, apiKey, fetch } = tts
     // The environment has no connection of this kind.

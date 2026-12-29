@@ -28,7 +28,7 @@ const KNOWN_ADDRESS = 'Já preenchido. Mude só se a sua conta usa outro endere�
 export const OPENROUTER: ServiceChoice = {
   id: 'openrouter',
   label: 'OpenRouter',
-  description: 'Modelos de linguagem de várias empresas, com uma só chave.',
+  description: 'Modelos de linguagem, transcrição e vozes de várias empresas, com uma só chave.',
   adapterId: 'openai-compatible',
   endpoint: 'https://openrouter.ai/api/v1',
   endpointHint: KNOWN_ADDRESS,
@@ -57,7 +57,8 @@ export const SERVICE_GROUPS: readonly {
       {
         id: 'groq',
         label: 'Groq',
-        description: 'Modelos de linguagem abertos, com respostas rápidas.',
+        description:
+          'Modelos de linguagem abertos e transcrição com o Whisper, com respostas rápidas.',
         adapterId: 'openai-compatible',
         endpoint: 'https://api.groq.com/openai/v1',
         endpointHint: KNOWN_ADDRESS,
@@ -66,7 +67,7 @@ export const SERVICE_GROUPS: readonly {
       {
         id: 'openai',
         label: 'OpenAI',
-        description: 'Os modelos de linguagem do ChatGPT.',
+        description: 'Os modelos de linguagem do ChatGPT, e transcrição.',
         adapterId: 'openai-compatible',
         endpoint: 'https://api.openai.com/v1',
         endpointHint: KNOWN_ADDRESS,
@@ -142,6 +143,20 @@ export function serviceName(connection: Pick<Connection, 'adapterId' | 'endpoint
   return service === OTHER_SERVICE ? 'Compatível com a API da OpenAI' : service.label
 }
 
+/**
+ * What a connection does. In the common format a service may do only one of the three things, and
+ * its list of models tells which.
+ */
+export function stagesFound({
+  adapterId,
+  stages,
+  models,
+}: Pick<Connection, 'adapterId' | 'stages' | 'models'>): Connection['stages'] {
+  if (adapterId !== 'openai-compatible') return stages
+  const found = stages.filter((stage) => models.some((model) => model.stage === stage))
+  return found.length > 0 ? found : stages
+}
+
 export const STAGE_LABELS: Record<Connection['stages'][number], string> = {
   stt: 'Transcrição',
   embeddings: 'Embeddings',
@@ -203,6 +218,13 @@ export function connectionStatus({
       label: 'Sem credencial',
       variant: 'warning',
       detail: PROBLEM_MESSAGES.credential_missing,
+    }
+  }
+  if (problem === 'bad_response' && models.length > 0) {
+    return {
+      label: 'Funciona em parte',
+      variant: 'warning',
+      detail: 'Uma parte da lista de modelos não veio. Teste de novo.',
     }
   }
   if (problem) {

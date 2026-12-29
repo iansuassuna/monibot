@@ -175,6 +175,11 @@ describe('toConfigV2', () => {
     expect(JSON.stringify(converted)).not.toMatch(/chave-secreta|llm\.example|:\/\//)
   })
 
+  test('the address of an LLM in the environment is offered for nothing else', () => {
+    const own = environment.find(({ id }) => id === 'env-hosted-llm')
+    expect(own?.stages).toEqual(['llm'])
+  })
+
   test('the voice is the one Piper speaks with, not the name the service ignores', () => {
     const spoken = { ...speech, TTS_MODEL: 'speaches-ai/piper-pt_BR-faber-medium' }
     const { config } = only(offeredPipelines({ ...deployment, speech: spoken }))
