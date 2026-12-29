@@ -1,7 +1,8 @@
 import type { PinnedFetch } from '@monibot/outbound'
 import { type ModelProvider, modelDetailsSchema, modelProviderIdSchema } from '@monibot/types'
 import { z } from 'zod'
-import { lenient, readBounded, tokenPricesSchema } from './connection-probe'
+import { tokenPricesSchema } from './connection-probe'
+import { lenient, readBounded } from './service-answer'
 
 const TIMEOUT_MS = 10_000
 

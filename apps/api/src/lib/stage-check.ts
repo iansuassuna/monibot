@@ -2,7 +2,7 @@ import type { PinnedConnect, PinnedFetch } from '@monibot/outbound'
 import { openRouterRouting, type PipelineConfigV2, type StageProblem } from '@monibot/types'
 import { z } from 'zod'
 import { problemOfFailure } from './connection-probe'
-import { ElevenLabsRefusal, tryLiveTranscription } from './elevenlabs'
+import { ElevenLabsRefusal, requestSpeech, tryLiveTranscription } from './elevenlabs'
 
 /** The first request may have to load the model. */
 const CHECK_TIMEOUT_MS = 45_000
@@ -122,28 +122,80 @@ export const checkLlm = (
     timeoutMs
   )
 
-export const checkTts = (
+const SPOKEN_TEST = 'Teste.'
+
+/** Reads up to the first sound. Leaving the loop cancels the rest. */
+async function readFirstSound(response: Response): Promise<Problem> {
+  if (/json|text/.test(response.headers.get('content-type') ?? '')) return 'bad_response'
+  for await (const chunk of response.body ?? []) if (chunk.byteLength > 0) return null
+  return 'bad_response'
+}
+
+const ELEVENLABS_LIMITS = new Set<string>([
+  'limit_reached',
+  'quota_exceeded',
+  'rate_limited',
+  'resource_exhausted',
+])
+const ELEVENLABS_REFUSALS = new Set<string>([
+  'request_refused',
+  'invalid_request',
+  'input_error',
+  'unaccepted_terms',
+])
+const ELEVENLABS_DENIALS = new Set<string>(['auth_error', 'invalid_key', 'not_allowed'])
+
+/** Why ElevenLabs did not do what a stage asked of it. */
+function problemOfElevenLabs(error: unknown): Problem {
+  if (!(error instanceof ElevenLabsRefusal)) return problemOfFailure(error)
+  const { failure } = error
+  if (ELEVENLABS_DENIALS.has(failure)) return 'unauthorized'
+  if (failure === 'bad_message') return 'bad_response'
+  if (ELEVENLABS_LIMITS.has(failure)) return 'limit_reached'
+  return ELEVENLABS_REFUSALS.has(failure) ? 'request_refused' : 'bad_status'
+}
+
+async function checkElevenLabsTts(
   service: StageService,
   { model, voice }: Pick<PipelineConfigV2['tts'], 'model' | 'voice'>,
+  timeoutMs: number
+): Promise<Problem> {
+  const signal = AbortSignal.timeout(timeoutMs)
+  try {
+    const speech = { model, voice, text: SPOKEN_TEST }
+    return await readFirstSound(await requestSpeech({ ...service, signal }, speech))
+  } catch (error) {
+    return signal.aborted ? 'timeout' : problemOfElevenLabs(error)
+  }
+}
+
+export const checkTts = (
+  service: StageService,
+  {
+    model,
+    voice,
+    sampleRateHz,
+  }: Omit<PipelineConfigV2['tts'], 'adapterId' | 'connectionRevisionId'>,
   timeoutMs = CHECK_TIMEOUT_MS
-): Promise<Problem> =>
-  ask(
+): Promise<Problem> => {
+  if (service.adapterId === 'elevenlabs') {
+    return checkElevenLabsTts(service, { model, voice }, timeoutMs)
+  }
+  return ask(
     service,
     '/audio/speech',
     JSON.stringify({
       model,
       voice,
-      input: 'Teste.',
+      input: SPOKEN_TEST,
       response_format: 'pcm',
       speed: 1,
+      ...(sampleRateHz === undefined ? {} : { sample_rate: sampleRateHz }),
     }),
-    async (response) => {
-      if (/json|text/.test(response.headers.get('content-type') ?? '')) return 'bad_response'
-      for await (const chunk of response.body ?? []) if (chunk.byteLength > 0) return null
-      return 'bad_response'
-    },
+    readFirstSound,
     timeoutMs
   )
+}
 
 /** One second of silence: enough to prove the model answers, and nobody's voice. */
 function silence(): Blob {
@@ -164,9 +216,6 @@ function silence(): Blob {
   return new Blob([wav], { type: 'audio/wav' })
 }
 
-const LIVE_LIMITS = new Set<string>(['quota_exceeded', 'rate_limited', 'resource_exhausted'])
-const LIVE_REFUSALS = new Set<string>(['invalid_request', 'input_error', 'unaccepted_terms'])
-
 async function checkLiveStt(
   { endpoint, credential, connect }: StageService,
   { model, language }: Pick<PipelineConfigV2['stt'], 'model' | 'language'>,
@@ -184,12 +233,7 @@ async function checkLiveStt(
     })
     return null
   } catch (error) {
-    if (!(error instanceof ElevenLabsRefusal)) return problemOfFailure(error)
-    const { failure } = error
-    if (failure === 'auth_error') return 'unauthorized'
-    if (failure === 'bad_message') return 'bad_response'
-    if (LIVE_LIMITS.has(failure)) return 'limit_reached'
-    return LIVE_REFUSALS.has(failure) ? 'request_refused' : 'bad_status'
+    return problemOfElevenLabs(error)
   }
 }
 

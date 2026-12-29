@@ -36,6 +36,8 @@ export const pipelineVersionSchema = sessionPipelineSchema.omit({ versionId: tru
       name: z.string().min(1),
       host: z.string().min(1),
       location: z.enum(CONNECTION_LOCATIONS),
+      /** Names of its voices by the code a configuration has, of the ones in use at least. */
+      voiceNames: z.record(z.string(), z.string()).optional(),
     })
   ),
   /** The one the server uses when a request names neither a version nor a model. */

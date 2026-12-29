@@ -41,10 +41,18 @@ async function listPublishedPipelines(): Promise<PipelineVersion[]> {
         services: Object.fromEntries(
           catalog.connections
             .filter(({ revisionId }) => used.has(revisionId))
-            .map(({ revisionId, name, endpoint, location }) => [
-              revisionId,
-              { name, host: new URL(endpoint).host, location },
-            ])
+            .map(({ revisionId, name, endpoint, location, voices }) => {
+              const inUse = voices?.find((voice) => voice.id === tts.voice)
+              return [
+                revisionId,
+                {
+                  name,
+                  host: new URL(endpoint).host,
+                  location,
+                  ...(inUse ? { voiceNames: { [inUse.id]: inUse.name } } : {}),
+                },
+              ]
+            })
         ),
         isDefault,
         availability: availabilityOfV2(config, catalog),

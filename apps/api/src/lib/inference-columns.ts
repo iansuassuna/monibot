@@ -14,6 +14,7 @@ const V2_COLUMNS = [
   'ttsAdapter',
   'ttsConnection',
   'ttsVoice',
+  'ttsSampleRateHz',
 ] as const
 
 /** v1's columns first and with the same names, so that both versions are read side by side. */
@@ -49,6 +50,7 @@ export function inferenceColumns(recorded: RecordedInference | null): InferenceR
     llmOpenRouterProvider: llm.provider ?? null,
     ttsModel: tts.model,
     ttsVoice: tts.voice,
+    ttsSampleRateHz: tts.sampleRateHz ?? null,
     ttsAdapter: tts.adapterId,
     ttsConnection: tts.connectionRevisionId,
   }

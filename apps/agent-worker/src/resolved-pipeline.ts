@@ -17,7 +17,7 @@ import {
 } from '@monibot/types'
 import type { WorkerEnv } from './env'
 import { hidingErrorDetails } from './provider-fetch'
-import type { ModelSettings, SttSettings } from './resolved-inference'
+import type { ModelSettings, SttSettings, TtsSettings } from './resolved-inference'
 
 /** This worker cannot run the pipeline as it was published. Names settings, never their values. */
 export class PipelineRefusedError extends Error {
@@ -104,7 +104,7 @@ export async function resolvePipeline(
   }
   const stt = serviceOf('stt', ['speaches', 'elevenlabs'])
   const llm = serviceOf('llm', ['ollama', 'openai-compatible'])
-  const tts = serviceOf('tts', ['speaches'])
+  const tts = serviceOf('tts', ['speaches', 'elevenlabs'])
   const clientOf = (service: Service) => ({
     baseURL: baseUrlOf(service),
     apiKey: service.apiKey,
@@ -118,6 +118,18 @@ export async function resolvePipeline(
     // The environment has no connection of this kind.
     if (!connect) throw new PipelineRefusedError(['stt.connectionRevisionId'])
     return { mode: 'streaming', endpoint, apiKey, connect, model, language }
+  }
+
+  const ttsSettings = (): TtsSettings => {
+    const { model, voice, sampleRateHz } = requested.tts
+    if (tts.adapterId === 'speaches') {
+      const rate = sampleRateHz === undefined ? {} : { sampleRateHz }
+      return { adapterId: 'speaches', ...clientOf(tts), model, voice, ...rate }
+    }
+    const { endpoint, apiKey, fetch } = tts
+    // The environment has no connection of this kind.
+    if (!fetch) throw new PipelineRefusedError(['tts.connectionRevisionId'])
+    return { adapterId: 'elevenlabs', endpoint, apiKey, fetch, model, voice }
   }
 
   const settings: ModelSettings = {
@@ -134,7 +146,7 @@ export async function resolvePipeline(
       isHosted: llm.isHosted,
       sendsExactly: true,
     },
-    tts: { ...clientOf(tts), model: requested.tts.model, voice: requested.tts.voice },
+    tts: ttsSettings(),
     retrieval: { topK: requested.retrieval.topK, minScore: requested.retrieval.minScore },
   }
 
@@ -159,7 +171,15 @@ export async function resolvePipeline(
       reasoningEffort: settings.llm.reasoningEffort,
       ...(settings.llm.provider ? { provider: settings.llm.provider } : {}),
     },
-    tts: { ...on(tts), model: settings.tts.model, voice: settings.tts.voice },
+    tts: {
+      ...on(tts),
+      model: settings.tts.model,
+      voice: settings.tts.voice,
+      // One that only Speaches takes: left out, it refuses the session below.
+      ...(settings.tts.adapterId === 'speaches' && settings.tts.sampleRateHz !== undefined
+        ? { sampleRateHz: settings.tts.sampleRateHz }
+        : {}),
+    },
   }
   // The API embeds the question, and answers for that part.
   const differences = pipelineDifferences(requested, config).filter(

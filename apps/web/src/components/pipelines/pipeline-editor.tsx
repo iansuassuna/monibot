@@ -37,6 +37,7 @@ import { EFFORT_LABELS, languageLabel, summarize } from '@/lib/pipelines'
 import { cn } from '@/lib/utils'
 import { ModelDialog } from './model-dialog'
 import { numberFormatter, PipelinePath, type StageKey } from './pipeline-path'
+import { VoiceDialog } from './voice-dialog'
 
 const NAME_MAX_LENGTH = 80
 /** Whisper has dozens; these are the ones a course here may use. The current one always shows. */
@@ -198,7 +199,7 @@ export function PipelineEditor({
     temperature: String(initial.config.llm.temperature ?? ''),
   })
   const [submitted, setSubmitted] = useState(false)
-  const [choosing, setChoosing] = useState<ChosenStage>()
+  const [choosing, setChoosing] = useState<ChosenStage | 'voice'>()
 
   useEffect(() => nameRef.current?.focus(), [])
 
@@ -219,7 +220,10 @@ export function PipelineEditor({
   }
   const changed = pipelineDifferences(initial.config, next).filter(
     // They follow the connection and the voice's model.
-    (path) => !path.endsWith('.adapterId') && !(path === 'tts.voice' && hasOwnVoice(next.tts.model))
+    (path, _index, paths) =>
+      !path.endsWith('.adapterId') &&
+      !(path === 'tts.voice' && hasOwnVoice(next.tts.model)) &&
+      !(path === 'tts.sampleRateHz' && paths.includes('tts.model'))
   )
   const changes = changed.length + (name.trim() === initial.name ? 0 : 1)
   const nameProblem = name.trim() === '' ? 'Informe um nome.' : undefined
@@ -229,6 +233,7 @@ export function PipelineEditor({
       (field) => !(field === 'temperature' && noTemperature) && numberProblem(field, numbers[field])
     )
   const issues = checkConfig(next, catalog)
+  const services = servicesOf(catalog)
   const blocksPublishing = issues.some(({ severity }) => severity === 'error')
 
   const edit = (config: PipelineConfigV2) => {
@@ -309,13 +314,17 @@ export function PipelineEditor({
     )
   }
 
-  const modelField = (stage: ChosenStage) => {
-    const { model, connectionRevisionId } = config[stage]
-    const own = model.trim() === '' ? 'Escolha o modelo.' : undefined
-    const hint = hintOf([`${stage}.model`], initial.config[stage].model, own)
-    const fieldId = `${id}-${stage}-model`
+  /** What is chosen by comparing opens a list with details instead of a menu. */
+  const comparedField = (
+    key: ChosenStage | 'voice',
+    label: string,
+    value: { id: string; name: string },
+    hint: Hint | undefined,
+    renderDialog: (dialog: { open: boolean; onOpenChange: (open: boolean) => void }) => ReactNode
+  ) => {
+    const fieldId = `${id}-${key === 'voice' ? key : `${key}-model`}`
     return (
-      <Field id={fieldId} label="Modelo" hint={hint}>
+      <Field id={fieldId} label={label} hint={hint}>
         <Button
           id={fieldId}
           type="button"
@@ -324,29 +333,75 @@ export function PipelineEditor({
           aria-haspopup="dialog"
           aria-describedby={`${fieldId}-hint`}
           aria-invalid={hint?.tone === 'error'}
-          title={model}
-          onClick={() => setChoosing(stage)}
+          title={value.id}
+          onClick={() => setChoosing(key)}
           className="w-full justify-between gap-2 px-2.5 font-normal"
         >
-          <span className={cn('truncate', !model && 'text-muted-foreground')}>
-            {model || 'Escolher…'}
+          <span className={cn('truncate', !value.id && 'text-muted-foreground')}>
+            {value.name || 'Escolher…'}
           </span>
           <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
         </Button>
+        {renderDialog({
+          open: choosing === key,
+          onOpenChange: (open) => setChoosing(open ? key : undefined),
+        })}
+      </Field>
+    )
+  }
+  const connectionOf = (stage: ChosenStage) =>
+    catalog.connections.find(({ revisionId }) => revisionId === config[stage].connectionRevisionId)
+
+  const modelField = (stage: ChosenStage) => {
+    const { model } = config[stage]
+    const own = model.trim() === '' ? 'Escolha o modelo.' : undefined
+    const paths = [`${stage}.model`, `${stage}.sampleRateHz`]
+    return comparedField(
+      stage,
+      'Modelo',
+      { id: model, name: model },
+      hintOf(paths, initial.config[stage].model, own),
+      (dialog) => (
         <ModelDialog
           stage={stage}
-          connection={catalog.connections.find(
-            ({ revisionId }) => revisionId === connectionRevisionId
-          )}
+          connection={connectionOf(stage)}
           inUse={model}
-          open={choosing === stage}
-          onOpenChange={(open) => setChoosing(open ? stage : undefined)}
           onUse={(chosen) => {
             setChoosing(undefined)
-            if (chosen !== model) edit(withModel(config, stage, chosen, catalog))
+            const changed = withModel(config, stage, chosen, catalog)
+            if (pipelineDifferences(config, changed).length > 0) edit(changed)
           }}
+          {...dialog}
         />
-      </Field>
+      )
+    )
+  }
+
+  const voiceField = () => {
+    const { voice, model } = config.tts
+    const nameOf = ({ connectionRevisionId, voice }: PipelineConfigV2['tts']) =>
+      services[connectionRevisionId]?.voiceNames?.[voice] ?? voice
+    return comparedField(
+      'voice',
+      'Voz',
+      { id: voice, name: nameOf(config.tts) },
+      hintOf(
+        ['tts.voice'],
+        nameOf(initial.config.tts),
+        voice.trim() === '' ? 'Escolha a voz.' : undefined
+      ),
+      (dialog) => (
+        <VoiceDialog
+          connection={connectionOf('tts')}
+          model={model}
+          inUse={voice}
+          onUse={(chosen) => {
+            setChoosing(undefined)
+            if (chosen !== voice) edit({ ...config, tts: { ...config.tts, voice: chosen } })
+          }}
+          {...dialog}
+        />
+      )
     )
   }
 
@@ -477,37 +532,15 @@ export function PipelineEditor({
     tts: (
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-2">
         {connectionField('tts')}
-        {!hasOwnVoice(tts.model) && (
-          <Field
-            id={`${id}-voice`}
-            label="Voz"
-            hint={hintOf(
-              ['tts.voice'],
-              initial.config.tts.voice,
-              tts.voice.trim() === '' ? 'Informe a voz.' : undefined
-            )}
-          >
-            <Input
-              id={`${id}-voice`}
-              value={tts.voice}
-              disabled={isSaving}
-              autoComplete="off"
-              spellCheck={false}
-              aria-describedby={`${id}-voice-hint`}
-              className="h-8"
-              aria-invalid={tts.voice.trim() === ''}
-              onChange={({ target }) =>
-                edit({ ...config, tts: { ...tts, voice: target.value.trimStart() } })
-              }
-            />
-          </Field>
-        )}
         <div className="sm:col-span-2">{modelField('tts')}</div>
+        {tts.model && !hasOwnVoice(tts.model) && (
+          <div className="sm:col-span-2">{voiceField()}</div>
+        )}
       </div>
     ),
   }
 
-  const summary = summarize({ config: next, services: servicesOf(catalog) })
+  const summary = summarize({ config: next, services })
   const status = blocksPublishing
     ? 'Com problemas: dá para salvar o rascunho, mas não publicar.'
     : isNew

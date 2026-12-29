@@ -312,6 +312,7 @@ describe('probeConnection, OpenRouter', () => {
       problem: 'unauthorized',
       credentialProved: false,
       models: [],
+      voices: null,
     })
     const good = await ask('certa')
     expect(good).toMatchObject({ problem: null, credentialProved: true, models: [{ model: 'm1' }] })
@@ -330,19 +331,66 @@ describe('probeConnection, OpenRouter', () => {
 })
 
 describe('probeConnection, ElevenLabs', () => {
-  /** As the real service does: opens for anyone, and only then says whether the key is good. */
-  function serveLive() {
+  type Part = 'live' | 'speech' | 'models' | 'voices'
+  const VOICE = { voice_id: 'voz1', name: 'Ana' }
+  const MODELS = [
+    {
+      model_id: 'eleven_flash_v2_5',
+      name: 'Flash v2.5',
+      can_do_text_to_speech: true,
+      languages: [{ language_id: 'pt', name: 'Portuguese' }],
+    },
+    { model_id: 'eleven_v3', can_do_text_to_speech: true, languages: 'todas' },
+    { model_id: 'eleven_sts_v2', can_do_text_to_speech: false },
+  ]
+  const refusal = (status: number, code: string) =>
+    Response.json(
+      { detail: { status: code, message: 'chave certa, texto do serviço' } },
+      { status }
+    )
+
+  /**
+   * As the real service does. Live, it opens for anyone and only then says whether the key is good,
+   * with the same words for one that lacks the permission.
+   */
+  function serveElevenLabs({
+    denied = [],
+    answers = {},
+  }: {
+    denied?: Part[]
+    answers?: Partial<Record<Exclude<Part, 'live'>, (request: Request) => Response>>
+  } = {}) {
     const heard: string[] = []
-    const server = Bun.serve<{ key: string | null }>({
+    const spoken: unknown[] = []
+    const good: Record<Exclude<Part, 'live'>, (request: Request) => Response> = {
+      speech: () => refusal(400, 'empty_text'),
+      models: () => Response.json(MODELS),
+      voices: () => Response.json({ voices: [VOICE], has_more: false, next_page_token: null }),
+      ...answers,
+    }
+    const server = Bun.serve<{ isGood: boolean }>({
       port: 0,
       hostname: '127.0.0.1',
-      fetch: (request, self) =>
-        self.upgrade(request, { data: { key: request.headers.get('xi-api-key') } })
-          ? undefined
-          : new Response('<html>'),
+      fetch: async (request, self) => {
+        const { pathname } = new URL(request.url)
+        const isKeyGood = request.headers.get('xi-api-key') === 'certa'
+        if (pathname === '/v1/speech-to-text/realtime') {
+          const isGood = isKeyGood && !denied.includes('live')
+          return self.upgrade(request, { data: { isGood } }) ? undefined : new Response('<html>')
+        }
+        if (!isKeyGood) return refusal(401, 'invalid_api_key')
+        const part = pathname.startsWith('/v1/text-to-speech/')
+          ? 'speech'
+          : pathname === '/v1/models'
+            ? 'models'
+            : 'voices'
+        if (denied.includes(part)) return refusal(401, 'missing_permissions')
+        if (part === 'speech') spoken.push(((await request.json()) as { text: string }).text)
+        return good[part](request)
+      },
       websocket: {
         open: (socket) => {
-          if (socket.data.key === 'certa') {
+          if (socket.data.isGood) {
             socket.send(JSON.stringify({ message_type: 'session_started', session_id: 's' }))
             return
           }
@@ -353,34 +401,97 @@ describe('probeConnection, ElevenLabs', () => {
       },
     })
     servers.push(server)
-    return { endpoint: `http://127.0.0.1:${server.port}`, heard }
+    const endpoint = `http://127.0.0.1:${server.port}`
+    const ask = (credential = 'certa') => probe(endpoint, { adapterId: 'elevenlabs', credential })
+    return { ask, heard, spoken }
   }
+  const stagesOf = ({ models }: Awaited<ReturnType<typeof probe>>) => [
+    ...new Set(models.map(({ stage }) => stage)),
+  ]
 
-  test('the credential is proved without any audio, and the models are live only', async () => {
-    const { endpoint, heard } = serveLive()
-    const result = await probe(endpoint, { adapterId: 'elevenlabs', credential: 'certa' })
+  test('lists what the key can use without a second of audio or a letter of text', async () => {
+    const { ask, heard, spoken } = serveElevenLabs()
+    const result = await ask()
     expect(result).toMatchObject({
       reachability: 'reachable',
       problem: null,
       credentialProved: true,
+      voices: [{ id: 'voz1', name: 'Ana', languages: null }],
     })
-    expect(result.models.map(({ stage, modes }) => [stage, modes])).toEqual([
-      ['stt', ['streaming']],
-      ['stt', ['streaming']],
+    const heardBy = result.models.filter(({ stage }) => stage === 'stt')
+    expect(heardBy.map(({ modes }) => modes)).toEqual([['streaming'], ['streaming']])
+    // A detail in an unknown shape is unknown: it does not cost the model.
+    expect(
+      result.models.flatMap(({ stage, model, languages }) =>
+        stage === 'tts' ? [[model, languages]] : []
+      )
+    ).toEqual([
+      ['eleven_flash_v2_5', ['pt']],
+      ['eleven_v3', null],
     ])
     expect(heard).toEqual([])
+    expect(spoken).toEqual([''])
   })
 
-  test('a wrong key is told from a service of another kind and from none', async () => {
-    const { endpoint } = serveLive()
+  test.each<{ denied: Part[]; stages: ('stt' | 'tts')[]; voices: number }>([
+    { denied: ['live'], stages: ['tts'], voices: 1 },
+    { denied: ['speech'], stages: ['stt'], voices: 0 },
+    { denied: ['voices'], stages: ['stt', 'tts'], voices: 0 },
+    { denied: ['speech', 'models', 'voices'], stages: ['stt'], voices: 0 },
+  ])('a key that lacks $denied is good for the rest', async ({ denied, stages, voices }) => {
+    const result = await serveElevenLabs({ denied }).ask()
+    expect(result).toMatchObject({ problem: null, credentialProved: true })
+    expect(stagesOf(result)).toEqual(stages)
+    expect(result.voices).toHaveLength(voices)
+  })
+
+  test('a wrong key and one that may do nothing are both refused', async () => {
+    const refused = { problem: 'unauthorized', credentialProved: false, models: [], voices: null }
+    expect(await serveElevenLabs().ask('errada')).toMatchObject(refused)
+    const useless = serveElevenLabs({ denied: ['live', 'speech', 'models', 'voices'] })
+    expect(await useless.ask()).toMatchObject(refused)
+  })
+
+  test('a list that fails is a problem to see, and does not hide the rest', async () => {
+    const { ask } = serveElevenLabs({
+      answers: { voices: () => new Response('chave certa', { status: 500 }) },
+    })
+    const result = await ask()
+    expect(result).toMatchObject({ problem: 'bad_status', credentialProved: true, voices: [] })
+    expect(stagesOf(result)).toEqual(['stt', 'tts'])
+    expect(JSON.stringify(result)).not.toContain('chave certa')
+  })
+
+  test('voices are read page by page, and a list without an end is left', async () => {
+    let pages = 0
+    const { ask } = serveElevenLabs({
+      answers: {
+        voices: (request) => {
+          pages += 1
+          const from = Number(new URL(request.url).searchParams.get('next_page_token') ?? 0)
+          return Response.json({
+            // The default voices come again in every page.
+            voices: [VOICE, { voice_id: `p${from}`, labels: { accent: 'brazilian', age: 3 } }],
+            has_more: true,
+            next_page_token: String(from + 1),
+          })
+        },
+      },
+    })
+    const { voices } = await ask()
+    expect(voices?.map(({ id }) => id)).toEqual(['voz1', 'p0', 'p1', 'p2', 'p3', 'p4'])
+    expect(voices?.[1]).toMatchObject({ name: 'p0', accent: 'brazilian', age: null })
+    expect(pages).toBe(5)
+  })
+
+  test('a service of another kind is told from none', async () => {
     const problemAt = async (address: string) => {
       const { reachability, problem, models } = await probe(address, {
         adapterId: 'elevenlabs',
-        credential: 'errada',
+        credential: 'certa',
       })
       return [reachability, problem, models.length]
     }
-    expect(await problemAt(endpoint)).toEqual(['reachable', 'unauthorized', 0])
     expect(await problemAt(serve(() => listing('m1')))).toEqual(['reachable', 'bad_response', 0])
     expect(await problemAt('http://127.0.0.1:9')).toEqual(['unreachable', 'unreachable', 0])
   })

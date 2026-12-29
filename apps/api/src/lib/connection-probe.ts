@@ -17,16 +17,24 @@ import {
   type ReasoningMode,
 } from '@monibot/types'
 import { z } from 'zod'
-import { ElevenLabsRefusal, tryLiveTranscription } from './elevenlabs'
+import {
+  ElevenLabsRefusal,
+  listSpeechModels,
+  listVoices,
+  tryLiveTranscription,
+  tryToSpeak,
+} from './elevenlabs'
+import { lenient, readBounded } from './service-answer'
 
 const PROBE_TIMEOUT_MS = 10_000
-/** The largest known catalog has about 1 MB. */
-const MAX_ANSWER_BYTES = 5 * 1024 * 1024
 const MAX_MODELS = 2000
 
 type DiscoveredModel = Omit<ModelOption, 'connectionRevisionId'>
 
-export type ProbeResult = Pick<Connection, 'reachability' | 'problem' | 'credentialProved'> & {
+export type ProbeResult = Pick<
+  Connection,
+  'reachability' | 'problem' | 'credentialProved' | 'voices'
+> & {
   models: DiscoveredModel[]
 }
 
@@ -61,9 +69,6 @@ function withDetails(told: Partial<ModelDetails>): Pick<DiscoveredModel, 'detail
     },
   }
 }
-
-/** A detail in an unknown shape is an unknown detail: it never costs the list. */
-export const lenient = <T extends z.ZodType>(schema: T) => schema.nullish().catch(null)
 
 const {
   name: nameSchema,
@@ -221,19 +226,6 @@ const LISTS: Record<string, { path: string; read: (body: unknown) => DiscoveredM
   },
 }
 
-/** The body, unless it is far longer than any answer expected here. */
-export async function readBounded(response: Response): Promise<string> {
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of response.body ?? []) {
-    size += chunk.byteLength
-    // Leaving the loop cancels the rest of the answer.
-    if (size > MAX_ANSWER_BYTES) throw new Error('The answer is too long')
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks).toString('utf8')
-}
-
 export function problemOfFailure(error: unknown): ConnectionProblem {
   if (error instanceof EndpointRefusedError) return error.reason
   if (error instanceof SocketFailedError && error.code === 'NOT_A_SOCKET') return 'bad_response'
@@ -257,35 +249,77 @@ interface ProbeTarget {
   timeoutMs?: number
 }
 
-/** It lists no realtime models, so a transcription that is never spoken to proves the credential. */
+type Asked<Value> =
+  | { is: 'done'; value: Value }
+  | { is: 'denied' }
+  | { is: 'failed'; problem: ConnectionProblem }
+
+/**
+ * Asks for each thing a pipeline would need, at no cost: a transcription that is never spoken to, a
+ * speech without a text, and the two lists. A key may be good for only some of them, and what it is
+ * good for can still be used.
+ */
 async function probeElevenLabs({
   endpoint,
   credential,
+  fetch,
   connect,
   timeoutMs = PROBE_TIMEOUT_MS,
 }: ProbeTarget): Promise<ProbeResult> {
   const signal = AbortSignal.timeout(timeoutMs)
+  const account = { endpoint, credential, fetch, signal }
   const [model] = ELEVENLABS_STT_MODELS
-  const settled = (problem: ConnectionProblem | null, isReachable: boolean): ProbeResult => ({
-    reachability: isReachable ? 'reachable' : 'unreachable',
-    problem,
-    credentialProved: credential ? problem === null : null,
-    models: problem
-      ? []
-      : ELEVENLABS_STT_MODELS.map((known) =>
-          discovered('stt', known, { modes: ['streaming'], interimText: true })
-        ),
-  })
-  try {
-    await tryLiveTranscription({ endpoint, credential, connect, model, language: 'pt', signal })
-    return settled(null, true)
-  } catch (error) {
-    if (!(error instanceof ElevenLabsRefusal)) {
-      const problem = problemOfFailure(error)
-      return settled(problem, problem === 'bad_response')
+  let isInvalid = false
+  const asked = async <Value>(work: Promise<Value>): Promise<Asked<Value>> => {
+    try {
+      return { is: 'done', value: await work }
+    } catch (error) {
+      if (!(error instanceof ElevenLabsRefusal)) {
+        return { is: 'failed', problem: problemOfFailure(error) }
+      }
+      if (error.failure === 'invalid_key') isInvalid = true
+      // The live transcription says the same of a wrong key and of one without the permission.
+      if (['auth_error', 'invalid_key', 'not_allowed'].includes(error.failure)) {
+        return { is: 'denied' }
+      }
+      const problem = error.failure === 'bad_message' ? 'bad_response' : 'bad_status'
+      return { is: 'failed', problem }
     }
-    if (error.failure === 'auth_error') return settled('unauthorized', true)
-    return settled(error.failure === 'bad_message' ? 'bad_response' : 'bad_status', true)
+  }
+  const [hearing, speaking, speechModels, voices] = await Promise.all([
+    asked(tryLiveTranscription({ endpoint, credential, connect, model, language: 'pt', signal })),
+    asked(tryToSpeak(account)),
+    asked(listSpeechModels(account)),
+    asked(listVoices(account)),
+  ])
+  const answers = [hearing, speaking, speechModels, voices]
+  const problems = answers.flatMap((answer) => (answer.is === 'failed' ? [answer.problem] : []))
+  if (isInvalid || !answers.some(({ is }) => is === 'done')) {
+    const hasAnswered =
+      problems.length < answers.length ||
+      problems.some((problem) => problem === 'bad_response' || problem === 'bad_status')
+    return {
+      reachability: hasAnswered ? 'reachable' : 'unreachable',
+      problem: isInvalid ? 'unauthorized' : (problems[0] ?? 'unauthorized'),
+      credentialProved: credential ? false : null,
+      models: [],
+      voices: null,
+    }
+  }
+  const canSpeak = speaking.is === 'done'
+  return {
+    reachability: 'reachable',
+    problem: problems[0] ?? null,
+    credentialProved: credential ? true : null,
+    models: [
+      ...(hearing.is === 'done' ? ELEVENLABS_STT_MODELS : []).map((known) =>
+        discovered('stt', known, { modes: ['streaming'], interimText: true })
+      ),
+      ...(canSpeak && speechModels.is === 'done' ? speechModels.value : []).map(
+        ({ id, name, languages }) => discovered('tts', id, { languages, ...withDetails({ name }) })
+      ),
+    ],
+    voices: canSpeak && voices.is === 'done' ? voices.value : [],
   }
 }
 
@@ -309,6 +343,7 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
     problem,
     credentialProved: credential ? false : null,
     models: [],
+    voices: null,
   })
 
   let response: Response
@@ -334,6 +369,7 @@ export async function probeConnection(target: ProbeTarget): Promise<ProbeResult>
     problem: null,
     credentialProved,
     models,
+    voices: null,
   })
   if (!credential) return listed(null)
 

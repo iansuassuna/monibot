@@ -15,7 +15,7 @@ test('v2 fills every column that v1 had, so no analysis finds a hole', () => {
       stt: { ...stage, language: 'pt', mode: 'batch' },
       retrieval: { embeddings: stage, topK: 4, minScore: 0 },
       llm: { ...stage, temperature: 0, reasoningEffort: 'low', provider: 'groq' },
-      tts: { ...stage, voice: 'faber' },
+      tts: { ...stage, voice: 'faber', sampleRateHz: 24_000 },
     },
   })
   expect(Object.keys(row).sort()).toEqual([...INFERENCE_COLUMNS].sort())

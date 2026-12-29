@@ -114,3 +114,6 @@ export const API_ERROR_CODES = [
   'TOO_MANY_REQUESTS',
   'INTERNAL_ERROR',
 ] as const
+
+/** The sample rate every voice is played at in a call. */
+export const SPEECH_PLAYED_HZ = 24_000

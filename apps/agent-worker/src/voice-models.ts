@@ -2,6 +2,7 @@ import type { llm, stt, tts } from '@livekit/agents'
 import * as openai from '@livekit/agents-plugin-openai'
 import OpenAI from 'openai'
 import { createElevenLabsTranscriber } from './elevenlabs-transcriber'
+import { ElevenLabsTts } from './elevenlabs-tts'
 import { LiveSttPlaceholder } from './live-transcriber'
 import type { Recognizer } from './question-stream'
 import type { ModelSettings } from './resolved-inference'
@@ -42,7 +43,10 @@ function createRecognizer(settings: ModelSettings['stt']): Pick<VoiceModels, 'st
 export function createVoiceModels(settings: ModelSettings): VoiceModels {
   const { stt: speechToText, recognizer } = createRecognizer(settings.stt)
   const tutorLlm = createTutorLlm(settings.llm)
-  const textToSpeech = new TutorTts(settings.tts)
+  const textToSpeech =
+    settings.tts.adapterId === 'elevenlabs'
+      ? new ElevenLabsTts(settings.tts)
+      : new TutorTts(settings.tts)
   return {
     stt: speechToText,
     recognizer,

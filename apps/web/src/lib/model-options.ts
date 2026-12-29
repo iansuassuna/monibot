@@ -1,9 +1,10 @@
-import type {
-  ConnectedStage,
-  Connection,
-  ModelDetails,
-  ModelOption,
-  ModelProvider,
+import {
+  type ConnectedStage,
+  type Connection,
+  changesSpeech,
+  type ModelDetails,
+  type ModelOption,
+  type ModelProvider,
 } from '@monibot/types'
 import type { Choice } from './choices'
 import { sttModesOf } from './pipeline-editor'
@@ -38,6 +39,7 @@ const dollars = new Intl.NumberFormat('pt-BR', {
   currency: 'USD',
   maximumFractionDigits: 3,
 })
+const hertz = new Intl.NumberFormat('pt-BR')
 const day = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' })
 
 const tokens = (count: number) =>
@@ -57,9 +59,10 @@ const timingOf = ({ modes }: ModelOption, adapterId: string): string => {
   return isLive ? 'Ao vivo, enquanto o aluno fala' : 'Depois que o aluno termina de falar'
 }
 
+export const isPortuguese = (code: string) => /^pt(?![a-z])/i.test(code)
+
 /** Portuguese first, because it is the one a course here needs. */
-function describeLanguages(languages: readonly string[]): string {
-  const isPortuguese = (code: string) => /^pt\b/.test(code)
+export function describeLanguages(languages: readonly string[]): string {
   const [first, ...others] = [...languages].sort(
     (a, b) => Number(isPortuguese(b)) - Number(isPortuguese(a))
   )
@@ -76,8 +79,8 @@ export function modelHint({ option }: ModelChoice, adapterId: string): string {
   if (!option) return 'A conexão não listou este modelo'
   if (option.stage === 'stt') return timingOf(option, adapterId)
   if (option.stage === 'tts') {
-    const { voices } = option
-    if (!voices?.length) return NOTHING_TOLD
+    const { voices, languages } = option
+    if (!voices?.length) return languages ? describeLanguages(languages) : NOTHING_TOLD
     return voices.length === 1 ? `voz ${voices[0]}` : `${voices.length} vozes`
   }
   const { contextTokens, pricePerMillionTokens: price } = option.details ?? {}
@@ -105,7 +108,7 @@ const fact = (label: string, value: string | null | undefined, isWarning = false
 
 /** What to compare before choosing, in the order it matters in a call. */
 export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] {
-  const { stage, languages, voices, details } = option
+  const { stage, languages, voices, sampleRateHz, details } = option
   if (stage === 'stt') {
     return [
       fact('Texto', timingOf(option, adapterId)),
@@ -114,8 +117,13 @@ export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] 
   }
   if (stage === 'tts') {
     return [
-      fact('Voz', voices?.join(', ')),
+      adapterId === 'elevenlabs'
+        ? fact('Voz', 'Qualquer uma da conta')
+        : fact('Voz', voices && namesOf(voices)),
       ...(languages ? [fact('Idiomas', describeLanguages(languages))] : []),
+      ...(sampleRateHz && changesSpeech(sampleRateHz)
+        ? [fact('Gravada a', `${hertz.format(sampleRateHz)} Hz, convertida na chamada`)]
+        : []),
     ]
   }
   if (!details) return []
@@ -152,16 +160,19 @@ export function providerLabel({ id, name, quantization }: ModelProvider): string
   return [...new Set([name, ...variant, ...(quantization ? [quantization] : [])])].join(' · ')
 }
 
-const SHOWN_PROVIDERS = 3
+const SHOWN_NAMES = 3
+
+/** "Ana, Bia, Caio e mais 4": some models have dozens. */
+function namesOf(names: readonly string[]): string {
+  const others = names.length - SHOWN_NAMES
+  return others > 0
+    ? `${names.slice(0, SHOWN_NAMES).join(', ')} e mais ${others}`
+    : names.join(', ')
+}
 
 /** Who runs a model, in the details of the list. `undefined`: OpenRouter could not say. */
 export function providersFact(providers: readonly ModelProvider[] | undefined): ModelFact {
-  const names = [...new Set(providers?.map(({ name }) => name))]
-  const others = names.length - SHOWN_PROVIDERS
-  return fact(
-    'Quem roda',
-    others > 0 ? `${names.slice(0, SHOWN_PROVIDERS).join(', ')} e mais ${others}` : names.join(', ')
-  )
+  return fact('Quem roda', namesOf([...new Set(providers?.map(({ name }) => name))]))
 }
 
 /** Under the field: what changes with this choice, once OpenRouter has answered. */

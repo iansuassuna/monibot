@@ -195,7 +195,7 @@ interface ConnectionRowProps {
 }
 
 function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowProps) {
-  const { name, endpoint, location, stages, checkedAt, models } = connection
+  const { name, endpoint, location, stages, checkedAt, models, voices } = connection
   const status = connectionStatus(connection)
   const test = useTestConnection()
   const tested = checkedAt && [
@@ -203,6 +203,7 @@ function ConnectionRow({ connection, testing, usedBy, onTask }: ConnectionRowPro
     ...(models.length > 0
       ? [`${models.length} ${models.length === 1 ? 'modelo' : 'modelos'}`]
       : []),
+    ...(voices?.length ? [`${voices.length} ${voices.length === 1 ? 'voz' : 'vozes'}`] : []),
   ]
 
   return (
