@@ -113,6 +113,7 @@ export function useSessions() {
 - Conditions map to fixed colors (`CONDITION_SERIES`, CSS vars `--chart-1..4`, validated for color-vision deficiency in light and dark); never color by rank and never add a second y-axis. No bar of stage proportions: the stages do not add up to the total.
 - Tooltip and legend text use text tokens, not the series color. Keep the full table (`full-statistics.tsx`, closed by default) and the table of the chosen statistic (`latency-table.tsx`): two light-mode slots are below 3:1 contrast and rely on them.
 - Missing is never 0: a condition without data shows "—", and so does a standard deviation of a single turn or evaluation, which the API sends as 0 (`sampleStdDev`). SUS and TAM show their number of evaluations (`n`). RAG is 0 by definition without RAG, so the table shows it muted.
+- The chosen pipeline version is in the address (`analyticsHref` in `lib/pipeline-metrics.ts`), so that *Pipelines* links to it. With one chosen, the transcription mode is the version's, and the number of accounts, which is of every session, is left out.
 - Accounts in calls (`analytics-summary.ts`) include researchers, so never label them as participants; the count is left out while it is not loaded.
 - The page refetches every 30 s. A failed refetch keeps the data on screen, with a notice that does not move the page; only a failed first load shows the error instead.
 

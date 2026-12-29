@@ -13,7 +13,7 @@ export const sessionPipelineSchema = z.object({
 export type SessionPipeline = z.infer<typeof sessionPipelineSchema>
 
 /** Every session without a v2 pipeline transcribes speech that has ended. */
-export const sttModeOf = (pipeline: SessionPipeline | null): SttMode =>
+export const sttModeOf = (pipeline: Pick<SessionPipeline, 'config'> | null): SttMode =>
   pipeline?.config.schemaVersion === 2 ? pipeline.config.stt.mode : 'batch'
 
 export const PIPELINE_AVAILABILITIES = [

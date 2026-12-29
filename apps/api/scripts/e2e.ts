@@ -1318,6 +1318,116 @@ await check('analytics never mix the two transcription modes', async () => {
   return unknown.status
 })
 
+await check(
+  'analytics of a pipeline count one version, in its own transcription mode',
+  async () => {
+    const pipelineKey = crypto.randomUUID()
+    createdPipelineIds.push(pipelineKey)
+    const live = structuredClone(baseConfig)
+    live.stt.mode = 'streaming'
+    const versions = await db
+      .insert(pipelineVersions)
+      .values(
+        [baseConfig, live, baseConfig].map((config, index) => ({
+          pipelineKey,
+          version: index + 1,
+          name: 'E2E métricas',
+          config,
+          fingerprint: `e2e-${index}`,
+        }))
+      )
+      .returning()
+    const [batchVersion, liveVersion, unused] = versions
+    assert(batchVersion && liveVersion && unused, 'no versions')
+    const sessions = await db
+      .insert(tutoringSessions)
+      .values(
+        [batchVersion, liveVersion, liveVersion].map(({ id, name, version, config }) => ({
+          title: 'E2E métricas',
+          livekitRoomName: `e2e-${crypto.randomUUID()}`,
+          ragEnabled: false,
+          avatarEnabled: false,
+          status: 'ended' as const,
+          pipelineVersionId: id,
+          pipeline: { versionId: id, name, version, config },
+        }))
+      )
+      .returning({ id: tutoringSessions.id })
+    try {
+      const timed = (
+        index: number,
+        totalE2eLatencyMs: number,
+        sttFinalizationMs: number | null
+      ) => ({
+        ...turn(sessions[index]?.id ?? '', 0),
+        answerEnding: 'complete' as const,
+        sttLatencyMs: sttFinalizationMs === null ? 310 : null,
+        sttFinalizationMs,
+        totalE2eLatencyMs,
+      })
+      await db
+        .insert(interactionLogs)
+        .values([timed(0, 5000, null), timed(1, 1000, 600), timed(2, 3000, 800)])
+
+      type Read = {
+        sttMode: string
+        conditions: {
+          sessionCount: number
+          turnCount: number
+          latency: Record<string, { mean: number }> | null
+        }[]
+      }
+      const path = '/api/telemetry/analytics'
+      const read = async (query: string) =>
+        dataOf<Read>((await call(`${path}?${query}`, { cookie: researcher })).json)
+      const sum = ({ conditions }: Read, key: 'sessionCount' | 'turnCount') =>
+        conditions.reduce((total, condition) => total + condition[key], 0)
+
+      // The version says the mode, even when the request names the other one.
+      const ofLive = await read(`pipelineVersionId=${liveVersion.id}&sttMode=batch`)
+      assert(ofLive.sttMode === 'streaming', `mode ${ofLive.sttMode}`)
+      assert(sum(ofLive, 'sessionCount') === 2, `sessions ${sum(ofLive, 'sessionCount')}`)
+      assert(sum(ofLive, 'turnCount') === 2, `turns ${sum(ofLive, 'turnCount')}`)
+      const measured = ofLive.conditions.find(({ latency }) => latency)?.latency
+      assert(measured?.totalE2eLatencyMs?.mean === 2000, 'turns of another version were averaged')
+      assert(measured.sttFinalizationMs?.mean === 700, 'no live measurement')
+      const ofBatch = await read(`pipelineVersionId=${batchVersion.id}`)
+      assert(ofBatch.sttMode === 'batch' && sum(ofBatch, 'turnCount') === 1, 'the batch version')
+      const ofUnused = await read(`pipelineVersionId=${unused.id}`)
+      assert(ofUnused.conditions.length === 4, 'a version without sessions has its cells')
+      assert(
+        ofUnused.conditions.every(({ latency }) => latency === null),
+        'latency of nothing'
+      )
+
+      const list = await call(`${path}/pipelines`, { cookie: researcher })
+      const ids = versions.map(({ id }) => id)
+      const mine = dataOf<{ versionId: string; sttMode: string; sessionCount: number }[]>(
+        list.json
+      ).filter(({ versionId }) => ids.includes(versionId))
+      const counts = new Map(mine.map(({ versionId, sessionCount }) => [versionId, sessionCount]))
+      assert(counts.size === 2, `${counts.size} versions listed, 2 have sessions`)
+      assert(
+        counts.get(liveVersion.id) === 2 && counts.get(batchVersion.id) === 1,
+        'session counts'
+      )
+
+      const unknown = await call(`${path}?pipelineVersionId=${crypto.randomUUID()}`, {
+        cookie: researcher,
+      })
+      assert(unknown.status === 404, `unknown version: ${unknown.status}`)
+      const invalid = await call(`${path}?pipelineVersionId=1`, { cookie: researcher })
+      assert(invalid.status === 400, `invalid version: ${invalid.status}`)
+      const asStudent = await call(`${path}/pipelines`, { cookie: student })
+      assert(asStudent.status === 403, `as a student: ${asStudent.status}`)
+      return list.status
+    } finally {
+      const ids = sessions.map(({ id }) => id)
+      await db.delete(tutoringSessions).where(inArray(tutoringSessions.id, ids))
+    }
+  }
+)
+
 await check('student cannot read analytics (403)', async () => {
   const { status, json } = await call('/api/telemetry/analytics', { cookie: student })
   assert(status === 403, `status ${status}`)
