@@ -104,7 +104,7 @@ export function useSessions() {
 
 ## Experimental controls in the UI
 
-- Never let participants see which experimental condition they are in beyond what the condition itself shows. In the call, the *Consultando o material* status and the sources section stay visible with RAG, by decision (README, *What the student can tell about the condition*). The section appears with the first source and then stays (`sourcesShown` in `agent-state-store.ts`); before that, nothing in the panel, `aria-label`s included, may mention sources.
+- Never let participants see which experimental condition they are in beyond what the condition itself shows. In the call, the *Consultando o material* status and the sources section stay visible with RAG, by decision (README, *What the student can tell about the condition*). The section appears with the first source and then stays (`sourcesShown` in `agent-state-store.ts`). The student can hide its content (`sourcesOpen`), and each question whose answer brings sources opens it once. Before the first ones, nothing in the panel, `aria-label`s included, may mention sources.
 
 ## Charts
 

@@ -1,7 +1,7 @@
 'use client'
 
-import { ArrowDown, BookOpen, MessagesSquare } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowDown, BookOpen, ChevronDown, MessagesSquare } from 'lucide-react'
+import { useId, useState } from 'react'
 import { RagSourceCard } from '@/components/domain/rag-source-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,9 @@ export function SidePanel({ arriving }: SidePanelProps) {
   const transcript = conversationOf({ transcript: settled, studentSpeech })
   const sources = useAgentStateStore((state) => state.sources)
   const sourcesShown = useAgentStateStore((state) => state.sourcesShown)
+  const sourcesOpen = useAgentStateStore((state) => state.sourcesOpen)
+  const toggleSources = useAgentStateStore((state) => state.toggleSources)
+  const sourcesId = useId()
   const { content, away, jumpToLatest, followGrowth } = useTranscriptScroll()
   const isGrowing = transcript.some(
     ({ live, role }) => live && (role === 'student' || agentState === 'speaking')
@@ -50,7 +53,7 @@ export function SidePanel({ arriving }: SidePanelProps) {
   const inlineActivity = useAgentStateStore(inlineActivityOf)
   // Reopening the panel should paint existing history immediately.
   const [history] = useState(() => new Set(transcript.map((entry) => entry.key)))
-  const [initialSources] = useState(sources)
+  const [knownSources, setKnownSources] = useState(sources)
   const duplicates = new Map<string, number>()
 
   return (
@@ -155,59 +158,86 @@ export function SidePanel({ arriving }: SidePanelProps) {
         </section>
 
         {sourcesShown && (
-          <section className="flex min-h-0 flex-[46] flex-col border-border border-t">
-            <div className="flex h-11 shrink-0 items-center justify-between border-border border-b px-4">
-              <div className="flex items-center gap-2">
-                <h2 className="font-semibold text-[13px] text-foreground">Fontes do material</h2>
+          <section
+            className={cn(
+              'flex flex-col border-border border-t',
+              sourcesOpen && 'min-h-0 flex-[46]'
+            )}
+          >
+            <h2 className="shrink-0">
+              <button
+                type="button"
+                aria-expanded={sourcesOpen}
+                aria-controls={sourcesOpen ? sourcesId : undefined}
+                onClick={() => {
+                  // Shown again by hand, they are not new.
+                  setKnownSources(sources)
+                  toggleSources()
+                }}
+                className={cn(
+                  'flex h-11 w-full items-center gap-2 px-4 font-semibold text-[13px] text-foreground outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset',
+                  sourcesOpen && 'border-border border-b'
+                )}
+              >
+                Fontes do material
                 <Badge
                   variant="outline"
                   className="h-5 min-w-5 justify-center rounded-full border-border bg-muted px-1.5 font-mono text-[11px] font-medium text-foreground tabular-nums"
                 >
                   {sources.length}
                 </Badge>
-              </div>
-            </div>
+                <span className="ml-auto flex items-center gap-1 font-medium text-[12.5px] text-muted-foreground">
+                  {sourcesOpen ? 'Ocultar' : 'Mostrar'}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn('size-4', !sourcesOpen && 'rotate-180')}
+                  />
+                </span>
+              </button>
+            </h2>
 
-            <ScrollArea className="min-h-0 flex-1">
-              <div className="flex flex-col gap-3 p-3.5">
-                {sources.length === 0 ? (
-                  <Empty className="border py-6">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <BookOpen aria-hidden="true" />
-                      </EmptyMedia>
-                      <EmptyDescription className="text-xs">
-                        Os trechos consultados pelo MoniBot aparecem aqui durante a resposta.
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                ) : (
-                  sources.map((source, idx) => {
-                    const identity = JSON.stringify([
-                      source.documentTitle,
-                      source.page,
-                      source.excerpt,
-                    ])
-                    const occurrence = duplicates.get(identity) ?? 0
-                    duplicates.set(identity, occurrence + 1)
-                    return (
-                      <RagSourceCard
-                        key={`${identity}:${occurrence}`}
-                        className={sources !== initialSources ? 'source-arrival' : undefined}
-                        index={idx + 1}
-                        documentTitle={source.documentTitle}
-                        detail={sourceDetail(source)}
-                        score={source.score}
-                        excerpt={source.excerpt}
-                        isCode={source.isCode}
-                        density="compact"
-                        copyable
-                      />
-                    )
-                  })
-                )}
-              </div>
-            </ScrollArea>
+            {sourcesOpen && (
+              <ScrollArea id={sourcesId} className="min-h-0 flex-1">
+                <div className="flex flex-col gap-3 p-3.5">
+                  {sources.length === 0 ? (
+                    <Empty className="border py-6">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <BookOpen aria-hidden="true" />
+                        </EmptyMedia>
+                        <EmptyDescription className="text-xs">
+                          Os trechos consultados pelo MoniBot aparecem aqui durante a resposta.
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  ) : (
+                    sources.map((source, idx) => {
+                      const identity = JSON.stringify([
+                        source.documentTitle,
+                        source.page,
+                        source.excerpt,
+                      ])
+                      const occurrence = duplicates.get(identity) ?? 0
+                      duplicates.set(identity, occurrence + 1)
+                      return (
+                        <RagSourceCard
+                          key={`${identity}:${occurrence}`}
+                          className={sources !== knownSources ? 'source-arrival' : undefined}
+                          index={idx + 1}
+                          documentTitle={source.documentTitle}
+                          detail={sourceDetail(source)}
+                          score={source.score}
+                          excerpt={source.excerpt}
+                          isCode={source.isCode}
+                          density="compact"
+                          copyable
+                        />
+                      )
+                    })
+                  )}
+                </div>
+              </ScrollArea>
+            )}
           </section>
         )}
       </div>

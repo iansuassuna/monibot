@@ -205,9 +205,11 @@ O PR #100 reverteu a camada de movimento da versão 2.1. O piloto, com recursos 
 | --- | --- | --- |
 | Estatística de latência | O fundo acompanha a opção selecionada em 180 ms, com `cubic-bezier(.22,1,.36,1)`. | Rótulos fixos. Dados imediatos. Uma nova seleção parte da posição atual. |
 | Transcrição | Cada fala nova sobe 4 px e passa de 65% a 100% de opacidade em 140 ms, junto com a identificação de quem falou. | A fala do aluno chega completa; a do MoniBot, enquanto ele fala ([Fala ao vivo](#fala-ao-vivo--28122026)). Reabrir o painel preserva o histórico sem repetir a entrada. |
-| Fontes na chamada | Entrada por opacidade em 120 ms. | Atualizar a pontuação do mesmo trecho mantém o cartão. |
+| Fontes na chamada | Entrada por opacidade em 120 ms. | Atualizar a pontuação do mesmo trecho mantém o cartão. Ocultar e mostrar é imediato, e mostrar não repete a entrada. |
 
 A transcrição acompanha as falas enquanto a distância até o fim for de até 48 px. Acima disso, preservar a leitura e oferecer “Ir para a última mensagem”. Rolar apenas a área da conversa. Manter o foco e o anúncio das falas acessíveis.
+
+**Ocultar as fontes · 29/12/2026.** O cabeçalho "Fontes do material" é um botão de 44 px na largura toda, com "Ocultar" ou "Mostrar" e a seta. Ocultas, só ele fica, no fim do painel, com a quantidade de trechos, e a conversa usa o resto. A seção volta sozinha quando uma nova resposta traz trechos, uma vez por pergunta. Antes da primeira resposta com trechos, nada indica que ela existe.
 
 Com `prefers-reduced-motion: reduce`, aplicar os estados finais imediatamente.
 

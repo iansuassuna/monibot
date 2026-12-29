@@ -45,6 +45,53 @@ describe('sourcesShown', () => {
   })
 })
 
+describe('sourcesOpen', () => {
+  const store = () => useAgentStateStore.getState()
+  const answer = (at: number, turnId: string, sources: AgentSource[] = [SOURCE]) =>
+    store().applyEvent({ state: 'speaking', at, turnId, sources })
+  const FIRST = '00000000-0000-4000-8000-0000000000b1'
+  const SECOND = '00000000-0000-4000-8000-0000000000b2'
+
+  beforeEach(() => {
+    store().reset()
+    answer(1, FIRST)
+  })
+
+  test('the first sources come open', () => {
+    expect(store().sourcesOpen).toBe(true)
+  })
+
+  test('hidden, the next answer with sources opens them again', () => {
+    store().toggleSources()
+    expect(store().sourcesOpen).toBe(false)
+    answer(2, SECOND)
+    expect(store().sourcesOpen).toBe(true)
+  })
+
+  test('the same answer never opens them twice, not even when the page reconnects', () => {
+    store().toggleSources()
+    answer(1, FIRST)
+    answer(2, FIRST)
+    expect(store().sourcesOpen).toBe(false)
+  })
+
+  test('an answer without sources leaves them as they were', () => {
+    answer(2, SECOND, [])
+    expect(store().sourcesOpen).toBe(true)
+    store().toggleSources()
+    answer(3, '00000000-0000-4000-8000-0000000000b3', [])
+    store().applyEvent({ state: 'idle', at: 4 })
+    expect(store().sourcesOpen).toBe(false)
+  })
+
+  test('a late answer does not open them', () => {
+    answer(5, SECOND, [])
+    store().toggleSources()
+    answer(4, '00000000-0000-4000-8000-0000000000b3')
+    expect(store().sourcesOpen).toBe(false)
+  })
+})
+
 describe('applySpeech', () => {
   const FIRST = '00000000-0000-4000-8000-000000000001'
   const store = () => useAgentStateStore.getState()
