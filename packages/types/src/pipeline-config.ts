@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { RETRIEVAL_MAX_TOP_K } from './constants'
 import { inferenceConfigSchema, workerInferenceConfigSchema } from './inference'
 import { LLM_REASONING_EFFORTS } from './llm'
+import { isOpenRouter, modelProviderIdSchema } from './openrouter'
 import {
   type AdapterDescriptor,
   type ConnectedStage,
@@ -44,6 +45,11 @@ export const pipelineConfigV2Schema = z.strictObject({
     temperature: z.number().min(0).max(2).nullable(),
     /** `null`: the parameter is not sent, and the service decides. */
     reasoningEffort: z.enum(LLM_REASONING_EFFORTS).nullable(),
+    /**
+     * OpenRouter only: who runs the model. Absent, OpenRouter picks one for every request. Not
+     * `null`, so that versions from before 2026-12-29 keep their fingerprint.
+     */
+    provider: modelProviderIdSchema.optional(),
   }),
   tts: z.strictObject({ ...connectedStage, voice: z.string().min(1) }),
 })
@@ -162,6 +168,10 @@ export const PIPELINE_ISSUE_CODES = [
   'effort_unsupported',
   /** Seconds of silence in a call, unless an effort says otherwise. */
   'reasons_first',
+  /** Only OpenRouter has providers to choose from. */
+  'provider_unsupported',
+  /** Each answer may come from another version of the model, and nothing records which. */
+  'provider_not_chosen',
 ] as const
 
 /** One problem of a configuration, tied to the field to change. An `error` blocks publishing. */
@@ -294,6 +304,16 @@ export function validatePipelineConfig(
   const { reasoningEffort } = config.llm
   if (llm && reasoningEffort && !llm.adapter.reasoningEfforts.includes(reasoningEffort)) {
     reportLlm('reasoningEffort', 'reasoning_unsupported')
+  }
+  if (llm) {
+    const endpoint = catalog.connections.find(
+      ({ revisionId }) => revisionId === config.llm.connectionRevisionId
+    )?.endpoint
+    const hasProviders = endpoint !== undefined && isOpenRouter(endpoint)
+    if (config.llm.provider && !hasProviders) reportLlm('provider', 'provider_unsupported')
+    if (!config.llm.provider && hasProviders) {
+      reportLlm('provider', 'provider_not_chosen', 'warning')
+    }
   }
   const details = llm?.model?.details
   if (details) {

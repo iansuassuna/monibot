@@ -14,7 +14,7 @@ test('v2 fills every column that v1 had, so no analysis finds a hole', () => {
       vad: { adapterId: 'silero' },
       stt: { ...stage, language: 'pt', mode: 'batch' },
       retrieval: { embeddings: stage, topK: 4, minScore: 0 },
-      llm: { ...stage, temperature: 0, reasoningEffort: 'low' },
+      llm: { ...stage, temperature: 0, reasoningEffort: 'low', provider: 'groq' },
       tts: { ...stage, voice: 'faber' },
     },
   })

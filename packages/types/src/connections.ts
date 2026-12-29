@@ -84,12 +84,6 @@ export const connectionListSchema = z.object({
 })
 export type ConnectionList = z.infer<typeof connectionListSchema>
 
-/** The one service told apart by its address: it lists its models to anyone and has its own ways. */
-export function isOpenRouter(endpoint: string): boolean {
-  const { hostname } = new URL(endpoint)
-  return hostname === 'openrouter.ai' || hostname.endsWith('.openrouter.ai')
-}
-
 const connectionNameSchema = z.string().trim().min(1).max(80)
 const endpointInputSchema = z.string().trim().min(1).max(500)
 /** Goes in a header: nothing that could end it. */

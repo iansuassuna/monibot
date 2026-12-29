@@ -1,6 +1,7 @@
 import {
   type ConnectedStage,
   type Connection,
+  isOpenRouter,
   type ModelOption,
   PIPELINE_ADAPTERS,
   type PipelineConfigV2,
@@ -33,6 +34,10 @@ export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
   model_unverified: 'A conexão não listou este modelo. Confira se o nome está certo.',
   temperature_unsupported: 'Este modelo não aceita temperatura: ela seria ignorada. Deixe vazia.',
   effort_unsupported: 'Este modelo não aceita este esforço. Escolha outro.',
+  provider_unsupported:
+    'Só a OpenRouter deixa escolher quem roda o modelo. Escolha a conexão de novo.',
+  provider_not_chosen:
+    'Cada resposta pode vir de uma empresa diferente, e a sessão não registra qual.',
   reasons_first: 'Este modelo raciocina antes de responder: segundos de silêncio na chamada.',
 }
 
@@ -126,7 +131,10 @@ export const hasOwnVoice = (ttsModel: string) => voiceOfModel(ttsModel) !== 'all
 /** A stage whose model is chosen. The one of the embeddings is the one the material has. */
 export type ChosenStage = 'stt' | 'llm' | 'tts'
 
-/** The configuration with another model, and without an effort the new one is known to refuse. */
+/**
+ * The configuration with another model, and without what belonged to the last one: an effort the
+ * new one is known to refuse, and who ran it.
+ */
 export function withModel(
   config: PipelineConfigV2,
   stage: ChosenStage,
@@ -140,8 +148,19 @@ export function withModel(
   const llm = { ...config.llm, model }
   const reasoningEffort =
     effortsOf(llm, catalog).find((effort) => effort === llm.reasoningEffort) ?? null
-  return { ...config, llm: { ...llm, reasoningEffort } }
+  const keepsProvider = model === config.llm.model && hasProviders(llm, catalog)
+  const provider = keepsProvider ? llm.provider : undefined
+  return { ...config, llm: { ...llm, reasoningEffort, provider } }
 }
+
+/** Whether the service has several companies to run its models, and lets one be chosen. */
+export const hasProviders = (
+  { connectionRevisionId }: Pick<PipelineConfigV2['llm'], 'connectionRevisionId'>,
+  { connections }: PipelineEditorCatalog
+): boolean =>
+  connections.some(
+    ({ revisionId, endpoint }) => revisionId === connectionRevisionId && isOpenRouter(endpoint)
+  )
 
 /** Not known to refuse is not a refusal: the service may not say. */
 export const refusesTemperature = (

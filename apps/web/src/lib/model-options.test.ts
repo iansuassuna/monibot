@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import type { Connection, ModelDetails, ModelOption } from '@monibot/types'
-import { findModels, modelChoices, modelFacts, modelHint } from './model-options'
+import type { Connection, ModelDetails, ModelOption, ModelProvider } from '@monibot/types'
+import {
+  findModels,
+  modelChoices,
+  modelFacts,
+  modelHint,
+  providerHint,
+  providerLabel,
+  providersFact,
+} from './model-options'
 
 const UNKNOWN: ModelDetails = {
   name: null,
@@ -126,4 +134,42 @@ describe('modelFacts', () => {
 test('the line under a name is never empty, nor the name again', () => {
   const [choice] = modelChoices(connection([option('gpt')]), 'llm')
   expect(choice && modelHint(choice, 'openai-compatible')).toBe('Sem detalhes')
+})
+
+describe('who runs a model', () => {
+  const provider = (id: string, changes: Partial<ModelProvider> = {}): ModelProvider => ({
+    id,
+    name: 'DeepInfra',
+    quantization: null,
+    contextTokens: null,
+    pricePerMillionTokens: null,
+    acceptsTemperature: null,
+    ...changes,
+  })
+
+  test('two offers of one company never look the same', () => {
+    expect(providerLabel(provider('deepinfra/fp8', { quantization: 'fp8' }))).toBe(
+      'DeepInfra · fp8'
+    )
+    expect(providerLabel(provider('deepinfra/turbo', { quantization: 'fp8' }))).toBe(
+      'DeepInfra · turbo · fp8'
+    )
+    expect(providerLabel(provider('deepinfra'))).toBe('DeepInfra')
+  })
+
+  test('counts companies and not offers, and knows nothing without an answer', () => {
+    const offers = ['A', 'A', 'B', 'C', 'D'].map((name, index) => provider(`${index}`, { name }))
+    expect(providersFact(offers).value).toBe('A, B, C e mais 1')
+    expect(providersFact(offers.slice(0, 4)).value).toBe('A, B, C')
+    expect(providersFact(undefined).tone).toBe('unknown')
+    expect(providersFact([]).tone).toBe('unknown')
+  })
+
+  test('warns of a choice whose questions would all be refused', () => {
+    const picky = [provider('groq', { acceptsTemperature: false })]
+    expect(providerHint('groq', picky, 0)?.tone).toBe('warning')
+    expect(providerHint('groq', picky, null)).toBeUndefined()
+    expect(providerHint('sumiu', picky, null)?.tone).toBe('warning')
+    expect(providerHint(undefined, picky, 0)).toBeUndefined()
+  })
 })

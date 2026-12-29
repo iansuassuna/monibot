@@ -3,6 +3,7 @@ import {
   createConnectionRevisionSchema,
   createConnectionSchema,
   idParamsSchema,
+  modelProvidersQuerySchema,
   setConnectionCredentialSchema,
   updateConnectionSchema,
 } from '@monibot/types'
@@ -13,6 +14,7 @@ import { requireResearcher } from '../middlewares/auth.middleware'
 import {
   createConnection,
   listConnections,
+  listModelProviders,
   reviseConnection,
   setCredential,
   testConnection,
@@ -51,4 +53,16 @@ export const connectionsRoutes = new Hono()
   )
   .post('/:id/test', requireResearcher, validate('param', connectionParamsSchema), async (c) =>
     c.json(success(await testConnection(c.req.valid('param').id)), 200)
+  )
+  /** By revision, which is what a pipeline names. */
+  .get(
+    '/revisions/:id/providers',
+    requireResearcher,
+    validate('param', connectionParamsSchema),
+    validate('query', modelProvidersQuerySchema),
+    async (c) =>
+      c.json(
+        success(await listModelProviders(c.req.valid('param').id, c.req.valid('query').model)),
+        200
+      )
   )

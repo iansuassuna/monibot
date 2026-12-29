@@ -14,7 +14,12 @@ interface StageSummary {
 
 /** What people read of a configuration, the same for both of its versions. */
 export interface PipelineSummary {
-  llm: StageSummary & { temperature: number | null; reasoningEffort: string | null }
+  llm: StageSummary & {
+    temperature: number | null
+    reasoningEffort: string | null
+    /** On OpenRouter, the only one that may run the model. */
+    provider: string | undefined
+  }
   embeddings: StageSummary & { topK: number; minScore: number }
   stt: StageSummary & { language: string; isLive: boolean }
   tts: StageSummary & { voice: string }
@@ -61,6 +66,7 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
         ...stage(llm),
         temperature: llm.temperature,
         reasoningEffort: llm.reasoningEffort,
+        provider: llm.provider,
       },
       embeddings: {
         ...stage(retrieval.embeddings),
@@ -80,6 +86,7 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
       isExternal: config.llmProvider !== LOCAL_LLM_PROVIDER,
       temperature: config.temperature,
       reasoningEffort: config.reasoningEffort,
+      provider: undefined,
     },
     embeddings: {
       model: config.embeddingModel,
@@ -103,11 +110,12 @@ export function describeDestinations(
     return 'Tudo roda nesta instalação, sem provedor externo.'
   }
   const material = ragEnabled ? 'os trechos do material' : 'os trechos do material (com RAG)'
+  const llmService = llm.provider ? `${llm.service} e, de lá, para ${llm.provider}` : llm.service
   return [
     llm.isExternal &&
       (ragEnabled === false
-        ? `O texto da conversa vai para ${llm.service}.`
-        : `O texto da conversa e ${material} vão para ${llm.service}.`),
+        ? `O texto da conversa vai para ${llmService}.`
+        : `O texto da conversa e ${material} vão para ${llmService}.`),
     stt.isExternal ? `O áudio do aluno vai para ${stt.service}.` : 'O áudio não sai da instalação.',
     tts.isExternal && `O texto das respostas vai para ${tts.service}.`,
   ]

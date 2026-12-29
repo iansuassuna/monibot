@@ -195,6 +195,18 @@ describe('resolvePipeline', () => {
     expect(await refusal(streaming)).toEqual(['stt.mode'])
   })
 
+  test('a provider is recorded only where the service would obey it', async () => {
+    const chosen = pipeline({ ...managed, provider: 'deepinfra/fp8' })
+    const at = (endpoint: string) =>
+      sources([
+        { revisionId: MANAGED, adapterId: 'openai-compatible', endpoint, credential: 'sk-um' },
+      ])
+    const { config, settings } = await resolvePipeline(chosen, at('https://openrouter.ai/api/v1'))
+    expect(config.llm).toEqual(chosen.llm)
+    expect(settings.llm.provider).toBe('deepinfra/fp8')
+    expect(await refusal(chosen, at(`${origin}/a/v1`))).toEqual(['llm.provider'])
+  })
+
   test('ElevenLabs transcribes live, and only live, with the pipeline’s own settings', async () => {
     const ELEVENLABS = '7b0c9b0e-6d0f-4c62-9a52-0d6f3a1f4c12'
     const live = (mode: 'batch' | 'streaming'): PipelineConfigV2 => ({

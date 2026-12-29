@@ -23,7 +23,7 @@ export function hidingErrorDetails(send: PinnedFetch): PinnedFetch {
  */
 export function withExactParameters(
   send: PinnedFetch,
-  parameters: Record<string, string | number | null>
+  parameters: Record<string, string | number | object | null>
 ): PinnedFetch {
   return (input, init) => {
     if (typeof init?.body !== 'string') throw new Error('Expected a JSON request to the LLM')

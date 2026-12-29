@@ -57,8 +57,9 @@ const STAGES: readonly Stage[] = [
     purpose: 'Escreve a resposta.',
     icon: MessageSquareText,
     model: ({ llm }) => llm.model,
-    details: ({ llm: { service, temperature, reasoningEffort } }) => [
+    details: ({ llm: { service, provider, temperature, reasoningEffort } }) => [
       service,
+      ...(provider ? [`sempre em ${provider}`] : []),
       temperature === null
         ? 'temperatura do serviço'
         : `temperatura ${numberFormatter.format(temperature)}`,

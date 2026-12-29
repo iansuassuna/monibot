@@ -1,5 +1,5 @@
 import type { PinnedConnect, PinnedFetch } from '@monibot/outbound'
-import type { PipelineConfigV2, StageProblem } from '@monibot/types'
+import { openRouterRouting, type PipelineConfigV2, type StageProblem } from '@monibot/types'
 import { z } from 'zod'
 import { problemOfFailure } from './connection-probe'
 import { ElevenLabsRefusal, tryLiveTranscription } from './elevenlabs'
@@ -42,10 +42,12 @@ export const llmParameters = ({
   model,
   temperature,
   reasoningEffort,
-}: Pick<PipelineConfigV2['llm'], 'model' | 'temperature' | 'reasoningEffort'>) => ({
+  provider,
+}: Omit<PipelineConfigV2['llm'], 'adapterId' | 'connectionRevisionId'>) => ({
   model,
   ...(temperature === null ? {} : { temperature }),
   ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+  ...(provider ? { provider: openRouterRouting(provider) } : {}),
 })
 
 /** Sends one request and reads its answer. What the service said never leaves here. */
