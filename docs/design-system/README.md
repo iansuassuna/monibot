@@ -20,4 +20,5 @@ O `DESIGN.md` é a referência para toda mudança visual em `apps/web` (regra em
 - **Movimento:** os painéis "Motion Híbrido v2.1" e "Pipeline CLI" da tela `researcher-design-system-showcase` descrevem a camada revertida no PR #100. Vale a seção de movimento do `DESIGN.md`.
 - **Formulário "Nova sessão":** na tela `researcher-sessions-management` ele abre acima da tabela, com duas chaves. Vale o diálogo descrito no `DESIGN.md`, aprovado em 27/12/2026.
 - **Página Pipelines:** a tela do Stitch traz coluna de condição e latências inventadas. A pipeline não define a condição, e só há latência medida por sessão. Vale a proposta do `DESIGN.md`.
+- **Cursor dos botões:** `refs/shadcn-ui-v4` descreve botões com a seta (`cursor: default`). Vale a mão em tudo o que se clica, como na seção *Cursor* do `DESIGN.md`, decidida em 29/12/2026.
 - **Barra de proporção da latência:** as etapas não somam a latência total, então ela não deve ser implementada.

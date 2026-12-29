@@ -402,6 +402,23 @@ Quem escolhe precisa comparar? Essa pergunta decide o componente.
 - **Estados.** Carregando, erro com "Tentar novamente", vazia, sem resultado com "Limpar busca", item indisponível com o motivo e item que saiu do catálogo. O sistema nunca troca a escolha sozinho.
 - **Valor desconhecido** é escrito como não informado. Nunca supor onde um serviço roda.
 
+### Cursor · 29/12/2026
+
+A mão (`pointer`) aparece em tudo o que se clica. O cursor nunca é o único sinal: o controle também se reconhece pela forma e responde ao passar do mouse.
+
+| Elemento | Cursor |
+| --- | --- |
+| Link, botão, aba, filtro, chave, opção de rádio, `Select` fechado, título que abre conteúdo | Mão |
+| Item de menu, item de `Select`, linha de lista aberta | Mão |
+| Rótulo que é o próprio controle: cartão de condição, resposta da avaliação, área de arquivo, texto ao lado de uma chave | Mão |
+| Campo de texto e o rótulo dele | O do navegador |
+| Borda que recolhe a barra lateral | Redimensionar |
+| Controle desativado | Nunca a mão |
+
+- **Por que uma regra própria.** As referências divergem: a Microsoft e o padrão do Tailwind v4 deixam a mão só para links; o shadcn/ui oferece a mão também nos botões. O app misturava as duas. Vale uma só regra em todas as telas.
+- **Onde fica.** Em `globals.css`: os botões na camada `base`, e os itens de menu e de `Select` por `data-slot`, sem editar os arquivos do shadcn. Um componente só define o próprio cursor quando não é um botão nem um link.
+- **Na avaliação,** todas as opções de uma escala têm o mesmo cursor.
+
 ### Nova sessão · 27/12/2026
 
 Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botão ou pela tecla `N`. Segue o protótipo aprovado, com os tamanhos deste documento. Título em 18 px semibold, rótulos em 13 px médio. O fundo é o do cartão, do título ao rodapé, e só o rodapé tem uma linha, recuada nas laterais. A página atrás escurece 35%, sem desfoque, e a caixa tem sombra (`shadow-xl`): é a única superfície que flutua sobre a tela inteira. Título e rodapé ficam sempre à vista; o miolo rola. A ordem é título, condição experimental, pipeline e ações.

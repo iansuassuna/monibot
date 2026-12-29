@@ -328,7 +328,10 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
 
         {has('endpoint') && !(service.credential === 'always' && needsCredential) && (
           <div className="flex items-center justify-between gap-3">
-            <Label htmlFor={`${id}-needs`} className="text-[13px]">
+            <Label
+              htmlFor={`${id}-needs`}
+              className={cn('text-[13px]', !save.isPending && 'cursor-pointer')}
+            >
               O serviço pede uma credencial
             </Label>
             <Switch
