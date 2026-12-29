@@ -151,6 +151,7 @@ function describeManaged({
     problem: revision.problem,
     credentialProved: revision.credentialProved,
     models: withRevision(revision.models, revision.id),
+    voices: revision.voices,
   }
 }
 
@@ -425,6 +426,7 @@ async function probeManaged(connection: Connection): Promise<ProbeResult & { sea
     problem,
     credentialProved: false,
     models: [],
+    voices: null,
   })
   if (connection.credential === 'missing') return failed('credential_missing')
   let opened: { credential: string; sealed: string } | undefined

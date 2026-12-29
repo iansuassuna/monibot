@@ -6,6 +6,7 @@ import {
   workerPipelineConfig,
 } from '@monibot/types'
 import type { ElevenLabsSettings } from './elevenlabs-transcriber'
+import type { ElevenLabsTtsSettings } from './elevenlabs-tts'
 import type { WorkerEnv } from './env'
 import type { TutorLlmSettings } from './tutor-llm'
 import type { TutorTtsSettings } from './tutor-tts'
@@ -29,11 +30,15 @@ export type SttSettings =
     }
   | ({ mode: 'streaming' } & ElevenLabsSettings)
 
+export type TtsSettings =
+  | ({ adapterId: 'speaches' } & TutorTtsSettings)
+  | ({ adapterId: 'elevenlabs' } & ElevenLabsTtsSettings)
+
 /** What one session's clients are built with. It holds keys: never log, compare or record it. */
 export interface ModelSettings {
   stt: SttSettings
   llm: TutorLlmSettings
-  tts: TutorTtsSettings
+  tts: TtsSettings
   retrieval: { topK: number; minScore: number }
 }
 
@@ -74,7 +79,13 @@ export function resolveInference(
         isHosted: target !== undefined,
       },
       // Piper has one voice per model and ignores the name.
-      tts: { baseURL: speechURL, apiKey: 'local', model: config.ttsModel, voice: 'alloy' },
+      tts: {
+        adapterId: 'speaches',
+        baseURL: speechURL,
+        apiKey: 'local',
+        model: config.ttsModel,
+        voice: 'alloy',
+      },
       retrieval: { topK: config.retrievalTopK, minScore: config.retrievalMinScore },
     },
   }

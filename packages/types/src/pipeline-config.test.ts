@@ -414,4 +414,95 @@ describe('validatePipelineConfig', () => {
       'error llm.connectionRevisionId connection_unknown',
     ])
   })
+
+  describe('the voice of an ElevenLabs account', () => {
+    const VOICE = {
+      id: 'voz1',
+      name: 'Ana',
+      description: null,
+      gender: null,
+      age: null,
+      accent: null,
+      languages: null,
+    }
+    const speakingWith = (
+      voice: string,
+      {
+        voices = [VOICE],
+        languages = ['pt'],
+      }: Partial<{ voices: never[] | (typeof VOICE)[] | null; languages: string[] | null }> = {},
+      tts: Partial<PipelineConfigV2['tts']> = {}
+    ) =>
+      issuesOf(
+        {
+          ...V2,
+          tts: {
+            adapterId: 'elevenlabs',
+            connectionRevisionId: 'el-r1',
+            model: 'flash',
+            voice,
+            ...tts,
+          },
+        },
+        {
+          connections: [
+            ...CATALOG.connections,
+            {
+              ...connection({
+                id: 'el',
+                revisionId: 'el-r1',
+                adapterId: 'elevenlabs',
+                endpoint: 'https://api.elevenlabs.io',
+                credential: 'set',
+              }),
+              voices,
+            },
+          ],
+          models: [...CATALOG.models, model('tts', 'flash', 'el-r1', { languages })],
+        }
+      )
+
+    test('one that was not listed is a warning, unless nothing could be listed', () => {
+      expect(speakingWith('voz1')).toEqual([])
+      expect(speakingWith('voz2')).toEqual(['warning tts.voice voice_unverified'])
+      // The key may not list voices, or the connection was tested before they were asked for.
+      expect(speakingWith('voz2', { voices: [] })).toEqual([])
+      expect(speakingWith('voz2', { voices: null })).toEqual([])
+    })
+
+    test('what could not be the code of a voice is an error', () => {
+      for (const voice of ['Ana Maria', '../../v1/models', 'voz1/stream?x=']) {
+        expect(speakingWith(voice, { voices: null })).toEqual(['error tts.voice voice_unsupported'])
+      }
+    })
+
+    test('a model that does not speak the language of the call is a warning', () => {
+      expect(speakingWith('voz1', { languages: ['en'] })).toEqual([
+        'warning tts.model speech_language_unsupported',
+      ])
+      expect(speakingWith('voz1', { languages: ['pt-BR'] })).toEqual([])
+      expect(speakingWith('voz1', { languages: null })).toEqual([])
+    })
+
+    test('it cannot be asked for a sample rate that it would ignore', () => {
+      expect(speakingWith('voz1', {}, { sampleRateHz: 24_000 })).toEqual([
+        'error tts.sampleRateHz sample_rate_unsupported',
+      ])
+    })
+  })
+
+  test('a voice played far from the rate it was recorded at is a warning; the one in use is not', () => {
+    const recordedAt = (sampleRateHz: number | null, asked?: 24_000) =>
+      issuesOf(
+        { ...V2, tts: { ...V2.tts, ...(asked ? { sampleRateHz: asked } : {}) } },
+        {
+          models: CATALOG.models.map((option) =>
+            option.stage === 'tts' ? { ...option, sampleRateHz } : option
+          ),
+        }
+      )
+    expect(recordedAt(16_000)).toEqual(['warning tts.sampleRateHz speech_rate_changed'])
+    expect(recordedAt(16_000, 24_000)).toEqual([])
+    for (const rate of [22_050, 24_000, null]) expect(recordedAt(rate)).toEqual([])
+  })
 })

@@ -439,11 +439,19 @@ Diálogo de até 784 px, com o estilo de "Nova sessão", aberto pelo campo "Mode
 - **A busca** começa com o foco, e o primeiro resultado já fica escolhido. O que tem as palavras juntas vem antes.
 - **Fora da lista.** Nem todo serviço lista tudo o que tem. O nome digitado aparece no fim, como "Usar “nome”", e a pipeline avisa que ele não foi conferido.
 
+### Escolher voz · 29/12/2026
+
+A mesma janela, aberta pelo campo "Voz", que só aparece quando o modelo fala com mais de uma. Os modelos do Piper têm uma voz cada, e com eles o campo some.
+
+- **As feitas para português vêm primeiro,** porque uma conta pode ter centenas. A segunda linha diz gênero, idade e idiomas.
+- **O nome, e não o código.** A pipeline grava o código, que aparece nos detalhes; em todo o resto aparece o nome.
+- **Nunca uma escolha do sistema.** Trocar de conexão deixa a voz vazia: a primeira da lista não seria escolha de ninguém.
+
 ### Página Conexões · 28/12/2026
 
 Os serviços que as pipelines usam. São registros com várias colunas e ações, então a página usa `Table`, em dois cartões: "Desta instalação", só para leitura e teste, e "Adicionadas aqui".
 
-- **Situação.** Um selo e, só quando há algo a fazer ou a saber, uma frase que diz o que fazer. "Responde", em `warning`, não é "Funciona": o serviço respondeu sem conferir a credencial.
+- **Situação.** Um selo e, só quando há algo a fazer ou a saber, uma frase que diz o que fazer. "Responde", em `warning`, não é "Funciona": o serviço respondeu sem conferir a credencial. "Funciona em parte", também em `warning`, é uma chave do ElevenLabs sem alguma permissão: o que ela permite pode ser usado, e a frase dá os nomes das permissões a conferir.
 - **Fora da instalação** aparece em `warning-ink`, como em "Nova sessão".
 - **Formulários em diálogo** (até 512 px), um por tarefa: criar, mudar endereço, trocar credencial e renomear. O foco começa no primeiro campo, e o endereço recusado é explicado no próprio campo.
 - **Credencial só entra.** O campo é de senha, começa vazio e nunca mostra a atual, nem em parte. Mudar o endereço pede a credencial de novo.

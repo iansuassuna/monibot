@@ -100,6 +100,7 @@ Every error response is:
 - Another endpoint is another revision, and its credential is typed again. Another credential keeps the revision.
 - The worker gets credentials only from `POST /sessions/:id/connections`, with `x-agent-secret` and the grant of its dispatch (`session-grant.ts`). The session's own pipeline says which: never add a lookup by connection id.
 - `lib/connection-probe.ts` tests a connection by listing its models, which costs nothing. What the service tells of each goes to `details`, where `null` means it did not say: never guess one. OpenRouter lists its models to anyone, so its key is checked at `/key`.
+- ElevenLabs is asked for each thing on its own (live transcription without audio, speech without text, models, voices), and a key that lacks one permission keeps the rest. A 401 may be a wrong key or a missing permission: only `detail.status` tells them apart, and it never leaves `lib/elevenlabs.ts`.
 - The environment's connections (`environmentConnections`) are read-only and have no row.
 
 ## Pipelines

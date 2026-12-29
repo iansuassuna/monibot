@@ -11,9 +11,11 @@ import {
   connectionOptions,
   effortsOf,
   refusesTemperature,
+  servicesOf,
   withConnection,
   withModel,
 } from './pipeline-editor'
+import { summarize } from './pipelines'
 
 const [speaches, ollama, hosted] = environmentConnections({
   ollamaUrl: 'http://ollama:11434',
@@ -23,13 +25,14 @@ const [speaches, ollama, hosted] = environmentConnections({
 if (!speaches || !ollama || !hosted) throw new Error('The environment has three connections')
 
 const connection = (
-  base: Omit<Connection, 'revision' | 'problem' | 'credentialProved' | 'models'>,
+  base: Omit<Connection, 'revision' | 'problem' | 'credentialProved' | 'models' | 'voices'>,
   models: [stage: Connection['stages'][number], model: string][]
 ): Connection => ({
   ...base,
   revision: null,
   problem: null,
   credentialProved: null,
+  voices: null,
   models: models.map(([stage, model]) => ({
     connectionRevisionId: base.revisionId,
     stage,
@@ -210,6 +213,96 @@ describe('withModel', () => {
   test('the voice of a Piper model comes with it', () => {
     const next = withModel(config, 'tts', 'piper-pt_BR-cadu-medium', catalog)
     expect(next.tts).toMatchObject({ model: 'piper-pt_BR-cadu-medium', voice: 'cadu' })
+  })
+})
+
+describe('the voice', () => {
+  const account = {
+    ...connection({ ...hosted, id: 'el', revisionId: 'el-1', adapterId: 'elevenlabs' }, [
+      ['tts', 'flash'],
+      ['tts', 'v3'],
+    ]),
+    stages: ['stt' as const, 'tts' as const],
+    voices: ['voz1', 'voz2'].map((id) => ({
+      id,
+      name: `Voz ${id}`,
+      description: null,
+      gender: null,
+      age: null,
+      accent: null,
+      languages: null,
+    })),
+  }
+  const local = connection(speaches, [
+    ['tts', 'kokoro'],
+    ['tts', 'uma-voz'],
+    ['tts', 'sem-lista'],
+    ['tts', 'piper-pt_BR-edresson-low'],
+    ['tts', 'piper-pt_BR-faber-medium'],
+  ])
+  const VOICES: Record<string, string[]> = { kokoro: ['af', 'pf'], 'uma-voz': ['zé'] }
+  const RATES: Record<string, number> = {
+    'piper-pt_BR-edresson-low': 16_000,
+    'piper-pt_BR-faber-medium': 22_050,
+  }
+  const speaking: PipelineEditorCatalog = {
+    ...catalog,
+    connections: [
+      account,
+      {
+        ...local,
+        models: local.models.map((option) => ({
+          ...option,
+          voices: VOICES[option.model] ?? null,
+          sampleRateHz: RATES[option.model] ?? null,
+        })),
+      },
+    ],
+  }
+  const inAccount = withModel(
+    withConnection(config, 'tts', 'el-1', speaking),
+    'tts',
+    'flash',
+    speaking
+  )
+
+  test('one from another service is never sent to an account: it is asked for', () => {
+    expect(inAccount.tts).toMatchObject({ adapterId: 'elevenlabs', model: 'flash', voice: '' })
+    expect(withConnection(inAccount, 'tts', speaches.revisionId, speaking).tts.voice).not.toBe(
+      'faber'
+    )
+  })
+
+  test('one of the account stays with another of its models, listed or not', () => {
+    for (const voice of ['voz2', 'fora-da-lista']) {
+      const chosen = { ...inAccount, tts: { ...inAccount.tts, voice } }
+      expect(withModel(chosen, 'tts', 'v3', speaking).tts).toMatchObject({ model: 'v3', voice })
+    }
+  })
+
+  test('a model with its own list keeps only what is in it', () => {
+    const voiceWith = (model: string, voice = 'faber') =>
+      withModel({ ...config, tts: { ...config.tts, voice } }, 'tts', model, speaking).tts.voice
+    expect(voiceWith('kokoro', 'pf')).toBe('pf')
+    expect(voiceWith('kokoro')).toBe('')
+    expect(voiceWith('uma-voz')).toBe('zé')
+    expect(voiceWith('sem-lista')).toBe('alloy')
+  })
+
+  test('only a model recorded far from 24,000 Hz is converted, and Faber stays as it was', () => {
+    const slow = withModel(config, 'tts', 'piper-pt_BR-edresson-low', speaking)
+    expect(slow.tts.sampleRateHz).toBe(24_000)
+    const faber = withModel(slow, 'tts', 'piper-pt_BR-faber-medium', speaking)
+    expect(JSON.stringify(faber.tts)).toBe(JSON.stringify(config.tts))
+    expect(withConnection(slow, 'tts', 'el-1', speaking).tts.sampleRateHz).toBeUndefined()
+  })
+
+  test('is shown by its name, and by its code when the name is not known', () => {
+    const services = servicesOf(speaking)
+    const shown = (voice: string) =>
+      summarize({ config: { ...inAccount, tts: { ...inAccount.tts, voice } }, services }).tts.voice
+    expect(shown('voz1')).toBe('flash · voz Voz voz1')
+    expect(shown('fora')).toBe('flash · voz fora')
   })
 })
 

@@ -1,4 +1,9 @@
-import { CONNECTION_REACHABILITIES, type ConnectionProblem, type ModelOption } from '@monibot/types'
+import {
+  CONNECTION_REACHABILITIES,
+  type ConnectionProblem,
+  type ConnectionVoice,
+  type ModelOption,
+} from '@monibot/types'
 import {
   boolean,
   integer,
@@ -53,6 +58,8 @@ export const connectionRevisions = pgTable(
       .$type<Omit<ModelOption, 'connectionRevisionId'>[]>()
       .notNull()
       .default([]),
+    /** Of the account, for every model. `null`: the service has no such list, or was not asked. */
+    voices: jsonb('voices').$type<ConnectionVoice[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [unique('connection_revisions_number_unique').on(table.connectionId, table.revision)]

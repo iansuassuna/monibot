@@ -1,11 +1,13 @@
 import { z } from 'zod'
-import { RETRIEVAL_MAX_TOP_K } from './constants'
+import { RETRIEVAL_MAX_TOP_K, SPEECH_PLAYED_HZ } from './constants'
+import { isElevenLabsVoice } from './elevenlabs'
 import { inferenceConfigSchema, workerInferenceConfigSchema } from './inference'
 import { LLM_REASONING_EFFORTS } from './llm'
 import { isOpenRouter, modelProviderIdSchema } from './openrouter'
 import {
   type AdapterDescriptor,
   type ConnectedStage,
+  type ConnectionVoice,
   type ModelOption,
   type PipelineConnection,
   type PipelineStage,
@@ -51,7 +53,16 @@ export const pipelineConfigV2Schema = z.strictObject({
      */
     provider: modelProviderIdSchema.optional(),
   }),
-  tts: z.strictObject({ ...connectedStage, voice: z.string().min(1) }),
+  tts: z.strictObject({
+    ...connectedStage,
+    voice: z.string().min(1),
+    /**
+     * Speaches only: the rate its audio is asked for. Absent, a voice recorded at another rate is
+     * played as if it were at 24,000 Hz, and faster than it was recorded. Not `null`, for the same
+     * reason as `provider`.
+     */
+    sampleRateHz: z.literal(SPEECH_PLAYED_HZ).optional(),
+  }),
 })
 export type PipelineConfigV2 = z.infer<typeof pipelineConfigV2Schema>
 
@@ -69,6 +80,13 @@ export const workerConnectionsOf = ({ stt, llm, tts }: PipelineConfigV2): string
  */
 export const voiceOfModel = (ttsModel: string): string =>
   /piper-[a-z]{2}_[A-Z]{2}-([^-]+)/.exec(ttsModel)?.[1] ?? 'alloy'
+
+/**
+ * Whether playing a voice as 24,000 Hz changes how it speaks. Piper's usual 22,050 Hz does not
+ * count: 8.8% faster is how the study's voice was chosen.
+ */
+export const changesSpeech = (recordedHz: number): boolean =>
+  Math.abs(SPEECH_PLAYED_HZ / recordedHz - 1) > 0.1
 
 /** A configuration from the database: without `schemaVersion` it is from before v2. */
 export const storedPipelineConfigSchema = z.union([
@@ -168,6 +186,14 @@ export const PIPELINE_ISSUE_CODES = [
   'effort_unsupported',
   /** Seconds of silence in a call, unless an effort says otherwise. */
   'reasons_first',
+  /** The connection did not list this voice: the account may still have it. */
+  'voice_unverified',
+  /** The voice's model does not speak the language of the call. */
+  'speech_language_unsupported',
+  /** Only Speaches is asked for a rate. */
+  'sample_rate_unsupported',
+  /** Recorded at a rate far from the one it is played at, and nothing asks for another. */
+  'speech_rate_changed',
   /** Only OpenRouter has providers to choose from. */
   'provider_unsupported',
   /** Each answer may come from another version of the model, and nothing records which. */
@@ -187,7 +213,7 @@ export type PipelineIssue = z.infer<typeof pipelineIssueSchema>
 export interface PipelineCatalog {
   adapters: readonly AdapterDescriptor[]
   /** Every revision a configuration may still name, not only the current ones. */
-  connections: readonly PipelineConnection[]
+  connections: readonly (PipelineConnection & { voices?: readonly ConnectionVoice[] | null })[]
   models: readonly ModelOption[]
   /** The model the course material is indexed with: another one cannot search it. */
   indexedEmbeddingModel: string
@@ -335,6 +361,28 @@ export function validatePipelineConfig(
   if (tts) {
     if (!allows(bothAllow(tts.adapter.voices, tts.model?.voices), config.tts.voice)) {
       reportTts('voice', 'voice_unsupported')
+    }
+    if (config.tts.adapterId === 'elevenlabs') {
+      const voices = catalog.connections.find(
+        ({ revisionId }) => revisionId === config.tts.connectionRevisionId
+      )?.voices
+      if (!isElevenLabsVoice(config.tts.voice)) {
+        reportTts('voice', 'voice_unsupported')
+      } else if (voices?.length && !voices.some(({ id }) => id === config.tts.voice)) {
+        reportTts('voice', 'voice_unverified', 'warning')
+      }
+    }
+    if (config.tts.sampleRateHz !== undefined && config.tts.adapterId !== 'speaches') {
+      reportTts('sampleRateHz', 'sample_rate_unsupported')
+    }
+    const recordedHz = tts.model?.sampleRateHz
+    if (recordedHz && config.tts.sampleRateHz === undefined && changesSpeech(recordedHz)) {
+      reportTts('sampleRateHz', 'speech_rate_changed', 'warning')
+    }
+    const [spoken = ''] = config.stt.language.split(/[-_]/)
+    const languages = tts.model?.languages?.map((language) => language.split(/[-_]/)[0])
+    if (languages && !languages.includes(spoken)) {
+      reportTts('model', 'speech_language_unsupported', 'warning')
     }
   }
 

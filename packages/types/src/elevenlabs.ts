@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { SPEECH_PLAYED_HZ } from './constants'
 
-/** Models of ElevenLabs' Realtime API. It has no list of them for the kind of key we ask for. */
+/** Models of ElevenLabs' Realtime API. Its list of models does not say which ones they are. */
 export const ELEVENLABS_STT_MODELS = ['scribe_v2_realtime', 'scribe_v3_live'] as const
 
 export interface ElevenLabsAudioFormat {
@@ -33,6 +34,25 @@ export const elevenLabsAudioMessage = (
     commit,
     sample_rate: sampleRate,
   })
+
+/** A voice's code, which goes in an address: a name typed in its place never reaches the service. */
+export const isElevenLabsVoice = (voice: string): boolean => /^[A-Za-z0-9]{1,64}$/.test(voice)
+
+/**
+ * The request for a text as raw 16-bit mono PCM, which arrives while it is still being made. No
+ * language goes with it: some models refuse one, and all of them read it from the text.
+ */
+export function elevenLabsSpeechRequest(
+  endpoint: string,
+  { model, voice, text }: { model: string; voice: string; text: string }
+): { url: string; body: string } {
+  if (!isElevenLabsVoice(voice)) throw new Error('Not the code of a voice')
+  const root = `${endpoint.replace(/\/+$/, '')}/v1/text-to-speech`
+  return {
+    url: `${root}/${voice}/stream?output_format=pcm_${SPEECH_PLAYED_HZ}`,
+    body: JSON.stringify({ text, model_id: model }),
+  }
+}
 
 /** Why it stops. Ends the connection. */
 const FAILURES = [

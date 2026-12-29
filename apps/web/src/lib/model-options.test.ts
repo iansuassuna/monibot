@@ -47,6 +47,7 @@ const connection = (models: ModelOption[]): Connection => ({
   problem: null,
   credentialProved: true,
   models,
+  voices: null,
 })
 const named = (model: string, name: string) => option(model, { details: { ...UNKNOWN, name } })
 const llama = named('meta-llama/llama-3.1-8b-instruct', 'Meta: Llama 3.1 8B Instruct')

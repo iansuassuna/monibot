@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import type { Connection } from '@monibot/types'
 import {
   connectionStatus,
   endpointRefusal,
@@ -14,7 +15,10 @@ const WORKING = {
   problem: null,
   credential: 'set',
   credentialProved: true,
-} as const
+  adapterId: 'openai-compatible',
+  models: [],
+  voices: null,
+} as const satisfies Partial<Connection>
 
 describe('connectionStatus', () => {
   test('a service that lists its models to anyone does not prove the credential', () => {
@@ -33,6 +37,42 @@ describe('connectionStatus', () => {
   test('what stops it from being used comes before the last test', () => {
     expect(connectionStatus({ ...WORKING, enabled: false }).label).toBe('Desativada')
     expect(connectionStatus({ ...WORKING, credential: 'missing' }).label).toBe('Sem credencial')
+  })
+
+  test('an ElevenLabs key good for only some things says which one to allow', () => {
+    const model = (stage: 'stt' | 'tts') => ({
+      connectionRevisionId: 'r',
+      stage,
+      model: 'm',
+      languages: null,
+      modes: null,
+      interimText: null,
+      voices: null,
+      sampleRateHz: null,
+    })
+    const voice = {
+      id: 'v',
+      name: 'Ana',
+      description: null,
+      gender: null,
+      age: null,
+      accent: null,
+      languages: null,
+    }
+    const statusOf = (stages: ('stt' | 'tts')[], voices: Connection['voices']) =>
+      connectionStatus({
+        ...WORKING,
+        adapterId: 'elevenlabs',
+        models: stages.map(model),
+        voices,
+      })
+    expect(statusOf(['stt', 'tts'], [voice])).toEqual({ label: 'Funciona', variant: 'success' })
+    expect(statusOf(['tts'], [voice]).detail).toContain('permite Speech to Text,')
+    expect(statusOf(['stt'], []).detail).toContain('permite Text to Speech, Models e Voices,')
+    expect(statusOf(['stt', 'tts'], []).detail).toContain('permite Voices,')
+    expect(statusOf([], [voice]).detail).toContain('permite Speech to Text e Models,')
+    // Tested before voices were asked for: nothing is missing, as far as is known.
+    expect(statusOf(['stt'], null)).toMatchObject({ label: 'Funciona', variant: 'success' })
   })
 })
 

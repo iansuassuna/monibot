@@ -142,6 +142,71 @@ describe('checkTts', () => {
       )
     ).toBe('bad_response')
   })
+
+  test('asks for another sample rate only when the pipeline does', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const service = serve(async (request) => {
+      bodies.push((await request.json()) as Record<string, unknown>)
+      return new Response(new Uint8Array(480))
+    })
+    await checkTts(service, tts)
+    await checkTts(service, { ...tts, sampleRateHz: 24_000 })
+    expect(bodies[0]).not.toHaveProperty('sample_rate')
+    expect(bodies[1]?.sample_rate).toBe(24_000)
+  })
+})
+
+describe('checkTts, ElevenLabs', () => {
+  const voice = { model: 'eleven_flash_v2_5', voice: 'voz1' }
+  const speaking = (answer: (request: Request) => Response | Promise<Response>): StageService => {
+    const service = serve(answer)
+    return { ...service, adapterId: 'elevenlabs', endpoint: service.endpoint.replace('/v1', '') }
+  }
+
+  test('asks as the worker does, and leaves at the first sound', async () => {
+    let asked: Request | undefined
+    let isCancelled = false
+    const service = speaking((request) => {
+      asked = request
+      return new Response(
+        new ReadableStream({
+          pull: (controller) => {
+            controller.enqueue(new Uint8Array(480))
+            return Bun.sleep(5)
+          },
+          cancel: () => {
+            isCancelled = true
+          },
+        })
+      )
+    })
+    expect(await checkTts(service, voice)).toBeNull()
+    const { pathname, search } = new URL(asked?.url ?? '')
+    expect(pathname + search).toBe('/v1/text-to-speech/voz1/stream?output_format=pcm_24000')
+    expect(asked?.headers.get('xi-api-key')).toBe('chave')
+    await Bun.sleep(50)
+    expect(isCancelled).toBe(true)
+  })
+
+  test.each([
+    [401, 'unauthorized'],
+    [403, 'unauthorized'],
+    [402, 'limit_reached'],
+    [429, 'limit_reached'],
+    [404, 'request_refused'],
+    [500, 'bad_status'],
+  ])('status %i is %s', async (status, problem) => {
+    const service = speaking(() => Response.json({ detail: { status: 'x' } }, { status }))
+    expect(await checkTts(service, voice)).toBe(problem as never)
+  })
+
+  test('silence, an error page and no answer are failures', async () => {
+    const check = (answer: () => Response | Promise<Response>) =>
+      checkTts(speaking(answer), voice, 100)
+    expect(await check(() => new Response(null))).toBe('bad_response')
+    expect(await check(() => Response.json({}))).toBe('bad_response')
+    expect(await check(() => new Promise(() => undefined))).toBe('timeout')
+  })
 })
 
 describe('checkStt', () => {

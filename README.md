@@ -193,10 +193,12 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 | `ragLatencyMs` | the API gets the question | the passages are found (embedding + `pgvector`). It leaves out the trip between worker and API |
 | `llmTtftMs` | the request goes to the LLM | its first token arrives |
 | `llmTotalLatencyMs` | the request goes to the LLM | its last token arrives |
-| `ttsLatencyMs` | the **first sentence** goes to Piper | all of that sentence's audio has arrived. It is not the synthesis of the whole answer |
+| `ttsLatencyMs` | the **first sentence** goes to the voice service | with Piper, all of that sentence's audio has arrived; with ElevenLabs, its first piece. It is not the synthesis of the whole answer |
 | `totalE2eLatencyMs` | the student stops speaking for the last time in the question, according to the VAD | the first audio of the answer starts playing into the call |
 
 **Transcription has two modes, and each one its own measurements.** The pipeline of the session says which: Whisper (speaches) is `batch`; an ElevenLabs connection, added in *Conexões*, is `streaming`, and sends the student's voice to that service. `batch` transcribes speech that has ended and fills `sttLatencyMs`; `streaming` transcribes while the student speaks and fills the other two, leaving `sttLatencyMs` empty. They must not be compared with each other: the first is the duration of requests, the second a wait that includes the VAD's silence. `totalE2eLatencyMs` has the same definition in both. The session's pipeline sets the mode, so it never changes during a call: it is `sttMode` in the exports, and empty there means `batch`. Students of the two modes also see different things, so the dashboard and the analysis keep them apart. Only `batch` existed until 2026-12-28.
+
+**`ttsLatencyMs` does not compare Piper with ElevenLabs**, because it ends at different moments: a sentence of ElevenLabs starts to play while the rest is still being made. `totalE2eLatencyMs` has the same definition with both, and `ttsAdapter` in the exports says which one spoke. Only Piper existed until 2026-12-29.
 
 **The parts do not add up to the total.** The total also includes the silence the VAD waits for before it decides the student has finished, the LLM writing the rest of the first sentence, and the trips between services. It does not include the network to the student's computer.
 
@@ -238,6 +240,7 @@ When MoniBot joins, the worker records what it answers with in `tutoring_session
 - **Pipelines made in MoniBot** (`configVersion` 2, since 2026-12-28) fill the same columns and add their own at the end: connection, adapter, voice and mode of each stage. Earlier sessions have `configVersion` 1.
 - In v2, the request to the LLM carries exactly the recorded temperature and reasoning effort, and an empty column means "not sent". In v1, the LiveKit plugin drops the temperature and adds a reasoning effort for some model names (GPT-5, o1, o3, o4); no session used one of those.
 - **OpenRouter picks who runs the model on every request**, and the companies run different versions of it. A pipeline may name one: the request then goes to it alone (`only`, no fallback) and is refused if it does not support a parameter. The export has it in `llmOpenRouterProvider`; empty means that any of them may have answered.
+- **The voice of ElevenLabs** is recorded by its code (`ttsVoice`), because its name can change in the account. `ttsSampleRateHz` is filled when a voice of Speaches is converted to the 24,000 Hz of the call; empty, it plays at the rate it came.
 - Two pipelines may differ in more than the RAG and avatar conditions, and the dashboard groups only by those two: filter by `pipelineVersionId` before comparing.
 - The commit is known when the app starts with `bun run up`, `external.sh start` or `railway.sh deploy`; `-dirty` means the files differed from it. With a plain `bun run dev` it is empty.
 

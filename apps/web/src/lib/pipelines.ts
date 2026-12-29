@@ -74,7 +74,13 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
         minScore: retrieval.minScore,
       },
       stt: { ...stage(stt), language: stt.language, isLive: stt.mode === 'streaming' },
-      tts: { ...stage(tts), voice: ttsLabel(tts.model, tts.voice) },
+      tts: {
+        ...stage(tts),
+        voice: ttsLabel(
+          tts.model,
+          services[tts.connectionRevisionId]?.voiceNames?.[tts.voice] ?? tts.voice
+        ),
+      },
       vad: serviceLabel(vad.adapterId),
     } satisfies PipelineSummary
   }

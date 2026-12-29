@@ -1,6 +1,7 @@
 import type { APIConnectOptions } from '@livekit/agents'
 import * as openai from '@livekit/agents-plugin-openai'
 import type { PinnedFetch } from '@monibot/outbound'
+import type { SPEECH_PLAYED_HZ } from '@monibot/types'
 import OpenAI, { APIUserAbortError } from 'openai'
 
 class SentenceSpeech extends openai.ChunkedStream {
@@ -18,6 +19,8 @@ export interface TutorTtsSettings {
   apiKey: string
   model: string
   voice: string
+  /** Unset, the audio comes at the voice's own rate and is played as 24,000 Hz. */
+  sampleRateHz?: typeof SPEECH_PLAYED_HZ
   fetch?: PinnedFetch
 }
 
@@ -31,8 +34,9 @@ export interface TutorTtsSettings {
 export class TutorTts extends openai.TTS {
   private readonly client: OpenAI
   private readonly voice: string
+  private readonly sampleRateHz: TutorTtsSettings['sampleRateHz']
 
-  constructor({ baseURL, apiKey, model, voice, fetch: send }: TutorTtsSettings) {
+  constructor({ baseURL, apiKey, model, voice, sampleRateHz, fetch: send }: TutorTtsSettings) {
     const client = new OpenAI({
       baseURL,
       apiKey,
@@ -45,6 +49,7 @@ export class TutorTts extends openai.TTS {
     super({ client, model })
     this.client = client
     this.voice = voice
+    this.sampleRateHz = sampleRateHz
   }
 
   override synthesize(
@@ -52,12 +57,18 @@ export class TutorTts extends openai.TTS {
     connOptions?: APIConnectOptions,
     abortSignal?: AbortSignal
   ): openai.ChunkedStream {
-    const request = this.client.audio.speech.create(
-      // What the plugin sends by default: its request is built from private options. It names no
-      // sample rate, so Piper's 22,050 Hz plays as 24,000 Hz, 8.8% faster: the researcher's choice.
-      { input: text, model: this.model, voice: this.voice, response_format: 'pcm', speed: 1 },
-      { signal: abortSignal }
-    )
+    // What the plugin sends by default: its request is built from private options. Unless the
+    // pipeline names a sample rate, Piper's 22,050 Hz plays as 24,000 Hz, 8.8% faster: the
+    // researcher's choice.
+    const speech = {
+      input: text,
+      model: this.model,
+      voice: this.voice,
+      response_format: 'pcm' as const,
+      speed: 1,
+      ...(this.sampleRateHz === undefined ? {} : { sample_rate: this.sampleRateHz }),
+    }
+    const request = this.client.audio.speech.create(speech, { signal: abortSignal })
     return new SentenceSpeech(this, text, request, connOptions, abortSignal)
   }
 }

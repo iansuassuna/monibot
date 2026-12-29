@@ -17,6 +17,8 @@ export interface ServiceChoice {
   example?: string
   /** `always`: no account, no answer, so the form does not ask whether it needs one. */
   credential: 'always' | 'usually' | 'rarely'
+  /** What to allow when creating the key, with the service's own names. */
+  permissions?: string
 }
 
 const KNOWN_ADDRESS = 'Já preenchido. Mude só se a sua conta usa outro endereço.'
@@ -72,7 +74,8 @@ export const SERVICE_GROUPS: readonly {
       {
         id: 'elevenlabs',
         label: 'ElevenLabs',
-        description: 'Transcrição enquanto o aluno fala.',
+        description: 'Vozes, e transcrição enquanto o aluno fala.',
+        permissions: 'Text to Speech, Speech to Text, Voices e Models',
         adapterId: 'elevenlabs',
         endpoint: 'https://api.elevenlabs.io',
         endpointHint: 'Já preenchido. Mude só se a sua conta usa outra região.',
@@ -177,9 +180,19 @@ export function connectionStatus({
   problem,
   credential,
   credentialProved,
+  adapterId,
+  models,
+  voices,
 }: Pick<
   Connection,
-  'enabled' | 'reachability' | 'problem' | 'credential' | 'credentialProved'
+  | 'enabled'
+  | 'reachability'
+  | 'problem'
+  | 'credential'
+  | 'credentialProved'
+  | 'adapterId'
+  | 'models'
+  | 'voices'
 >): ConnectionStatus {
   if (!enabled) {
     return { label: 'Desativada', variant: 'outline', detail: 'Nenhuma sessão nova pode usá-la.' }
@@ -202,7 +215,34 @@ export function connectionStatus({
       detail: 'O serviço responde sem conferir a credencial: ela só será provada em uma resposta.',
     }
   }
-  return { label: 'Funciona', variant: 'success' }
+  if (adapterId !== 'elevenlabs') return { label: 'Funciona', variant: 'success' }
+  if (voices === null) {
+    return { label: 'Funciona', variant: 'success', detail: 'Teste de novo para listar as vozes.' }
+  }
+  const missing = missingPermissions({ models, voices })
+  if (missing.length === 0) return { label: 'Funciona', variant: 'success' }
+  return {
+    label: 'Funciona em parte',
+    variant: 'warning',
+    detail: `Confira na sua conta do ElevenLabs se a chave permite ${listed.format(missing)}, e teste de novo.`,
+  }
+}
+
+const listed = new Intl.ListFormat('pt-BR')
+
+/** ElevenLabs' names of what a key may be missing, from what its test did not find. */
+function missingPermissions({
+  models,
+  voices,
+}: {
+  models: Connection['models']
+  voices: readonly unknown[]
+}): string[] {
+  const has = (stage: string) => models.some((model) => model.stage === stage)
+  const heard = has('stt') ? [] : ['Speech to Text']
+  // Both lists are left out of a key that may not speak, and are empty in one that may not list.
+  if (!has('tts') && voices.length === 0) return [...heard, 'Text to Speech', 'Models', 'Voices']
+  return [...heard, ...(has('tts') ? [] : ['Models']), ...(voices.length > 0 ? [] : ['Voices'])]
 }
 
 const REASONS = new Set<string>(Object.keys(PROBLEM_MESSAGES))

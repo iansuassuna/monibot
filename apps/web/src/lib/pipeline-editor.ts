@@ -1,6 +1,7 @@
 import {
   type ConnectedStage,
   type Connection,
+  changesSpeech,
   isOpenRouter,
   type ModelOption,
   PIPELINE_ADAPTERS,
@@ -9,6 +10,7 @@ import {
   type PipelineIssue,
   type PipelineTest,
   type ReasoningEffort,
+  SPEECH_PLAYED_HZ,
   type StageProblem,
   type SttMode,
   validatePipelineConfig,
@@ -16,6 +18,7 @@ import {
 } from '@monibot/types'
 import { PROBLEM_MESSAGES } from './connections'
 import type { PipelineEntry } from './pipelines'
+import { voicesFor } from './voice-options'
 
 /** What is wrong and what to do about it. */
 export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
@@ -29,7 +32,12 @@ export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
   language_unsupported: 'Este modelo não transcreve este idioma.',
   mode_unsupported: 'Esta conexão não transcreve deste modo.',
   reasoning_unsupported: 'Esta conexão não aceita esforço de raciocínio.',
-  voice_unsupported: 'Este modelo não tem esta voz.',
+  voice_unsupported: 'Este modelo não tem esta voz. Escolha outra.',
+  voice_unverified: 'A conexão não listou esta voz. Confira se o código está certo.',
+  speech_language_unsupported: 'Este modelo não fala o idioma da chamada.',
+  sample_rate_unsupported: 'Esta conexão não converte a voz. Escolha o modelo de novo.',
+  speech_rate_changed:
+    'Esta voz sai em outra velocidade e em outro tom. Escolha o modelo de novo para corrigir.',
   embedding_model_not_indexed: 'O material está indexado com outro modelo.',
   model_unverified: 'A conexão não listou este modelo. Confira se o nome está certo.',
   temperature_unsupported: 'Este modelo não aceita temperatura: ela seria ignorada. Deixe vazia.',
@@ -79,9 +87,16 @@ export const checkConfig = (config: PipelineConfigV2, catalog: PipelineEditorCat
 
 export const servicesOf = ({ connections }: PipelineEditorCatalog): PipelineEntry['services'] =>
   Object.fromEntries(
-    connections.map(({ revisionId, name, endpoint, location }) => [
+    connections.map(({ revisionId, name, endpoint, location, voices }) => [
       revisionId,
-      { name, host: new URL(endpoint).host, location },
+      {
+        name,
+        host: new URL(endpoint).host,
+        location,
+        ...(voices
+          ? { voiceNames: Object.fromEntries(voices.map(({ id, name }) => [id, name])) }
+          : {}),
+      },
     ])
   )
 
@@ -143,7 +158,18 @@ export function withModel(
 ): PipelineConfigV2 {
   if (stage === 'stt') return { ...config, stt: { ...config.stt, model } }
   if (stage === 'tts') {
-    return { ...config, tts: { ...config.tts, model, voice: voiceOfModel(model) } }
+    const tts = { ...config.tts, model }
+    const recordedHz = listedModel(catalog, 'tts', tts)?.sampleRateHz
+    const isConverted =
+      tts.adapterId === 'speaches' && recordedHz != null && changesSpeech(recordedHz)
+    return {
+      ...config,
+      tts: {
+        ...tts,
+        voice: voiceWith(tts, catalog),
+        sampleRateHz: isConverted ? SPEECH_PLAYED_HZ : undefined,
+      },
+    }
   }
   const llm = { ...config.llm, model }
   const reasoningEffort =
@@ -151,6 +177,21 @@ export function withModel(
   const keepsProvider = model === config.llm.model && hasProviders(llm, catalog)
   const provider = keepsProvider ? llm.provider : undefined
   return { ...config, llm: { ...llm, reasoningEffort, provider } }
+}
+
+/** The voice for a model: the one there was, if it still can be. Empty when it has to be chosen. */
+function voiceWith(
+  { adapterId, connectionRevisionId, model, voice }: PipelineConfigV2['tts'],
+  { connections }: PipelineEditorCatalog
+): string {
+  if (hasOwnVoice(model)) return voiceOfModel(model)
+  const connection = connections.find(({ revisionId }) => revisionId === connectionRevisionId)
+  const voices = voicesFor(connection, model)
+  // The account has them, whatever the model, and may have some that it did not list.
+  if (adapterId === 'elevenlabs' || voices.some(({ id }) => id === voice)) return voice
+  const [only, another] = voices
+  if (!only) return voiceOfModel(model)
+  return another ? '' : only.id
 }
 
 /** Whether the service has several companies to run its models, and lets one be chosen. */
@@ -189,6 +230,9 @@ export function withConnection(
   const moved = { ...config, [stage]: { ...config[stage], ...selection } }
   if (stage === 'stt') {
     moved.stt = { ...moved.stt, mode: sttModeWith(connection.adapterId, config.stt.mode) }
+  }
+  if (stage === 'tts' && !connection.voices?.some(({ id }) => id === config.tts.voice)) {
+    moved.tts = { ...moved.tts, voice: '' }
   }
   return withModel(moved, stage, model, catalog)
 }

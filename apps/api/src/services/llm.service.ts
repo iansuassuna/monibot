@@ -1,8 +1,8 @@
 import { createLogger } from '@monibot/logger'
 import type { PipelineConfigV2 } from '@monibot/types'
 import { z } from 'zod'
-import { readBounded } from '../lib/connection-probe'
 import { HttpError, upstreamUnavailable } from '../lib/http-error'
+import { readBounded } from '../lib/service-answer'
 import { llmParameters, openAiRoot } from '../lib/stage-check'
 import { openService } from './connections.service'
 

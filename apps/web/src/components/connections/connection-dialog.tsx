@@ -345,7 +345,7 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
             'credential',
             service.credential === 'always' ? 'Chave da API' : 'Credencial',
             service.credential === 'always'
-              ? `Você a cria na sua conta: ${service.label}. É guardada cifrada e nunca volta a aparecer.`
+              ? `Você a cria na sua conta: ${service.label}.${service.permissions ? ` Permissões: ${service.permissions}.` : ''} É guardada cifrada e nunca volta a aparecer.`
               : 'É guardada cifrada e nunca volta a aparecer. Para mudar, digite outra.',
             // Not `off`, which browsers ignore in passwords and offer the account's own.
             { type: 'password', autoComplete: 'new-password', maxLength: 4096 }

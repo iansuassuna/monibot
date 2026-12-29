@@ -85,6 +85,7 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
     reasoningEfforts: [...LLM_REASONING_EFFORTS],
   },
   { id: 'speaches', stage: 'tts', label: 'Speaches', voices: null },
+  { id: 'elevenlabs', stage: 'tts', label: 'ElevenLabs', voices: null },
 ]
 
 /** `external`: what the student says leaves the installation. */
@@ -173,3 +174,18 @@ export const modelOptionSchema = z.object({
   details: modelDetailsSchema.optional(),
 })
 export type ModelOption = z.infer<typeof modelOptionSchema>
+
+/** A voice that any model of its connection can speak with. `null`: the service does not say. */
+export const connectionVoiceSchema = z.object({
+  /** What a pipeline records and the service is asked for. */
+  id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().min(1).nullable(),
+  /** The next three as the service writes them, in English. */
+  gender: z.string().min(1).nullable(),
+  age: z.string().min(1).nullable(),
+  accent: z.string().min(1).nullable(),
+  /** The ones it was made for. A model may speak others with it, with an accent. */
+  languages: z.array(z.string().min(2)).nullable(),
+})
+export type ConnectionVoice = z.infer<typeof connectionVoiceSchema>

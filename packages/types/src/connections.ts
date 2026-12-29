@@ -5,6 +5,7 @@ import {
   type AdapterDescriptor,
   CONNECTED_STAGES,
   type ConnectedStage,
+  connectionVoiceSchema,
   modelOptionSchema,
   PIPELINE_ADAPTERS,
   type PipelineConnection,
@@ -72,6 +73,11 @@ export const connectionSchema = pipelineConnectionSchema.extend({
   credentialProved: z.boolean().nullable(),
   /** What the last test found it offers. */
   models: z.array(modelOptionSchema),
+  /**
+   * Voices that belong to the account and not to a model. `null` when the service has none of the
+   * kind, or was last tested before 2026-12-29; empty when the credential may not list them.
+   */
+  voices: z.array(connectionVoiceSchema).nullable(),
 })
 export type Connection = z.infer<typeof connectionSchema>
 

@@ -30,7 +30,9 @@ const server = Bun.serve({
     if (refuse)
       return Response.json({ error: { message: 'chave sk-uma, o que é' } }, { status: 401 })
     if (isUpload) return Response.json({ text: 'o que é um laço?' })
-    if (path.endsWith('/audio/speech')) return new Response(new Uint8Array(4_800))
+    if (path.endsWith('/audio/speech') || path.includes('/text-to-speech/')) {
+      return new Response(new Uint8Array(4_800))
+    }
     return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
   },
 })
@@ -238,5 +240,57 @@ describe('resolvePipeline', () => {
     })
     expect(JSON.stringify(config)).not.toContain('chave-de-voz')
     expect(await refusal(live('batch'), connections)).toEqual(['stt.mode'])
+  })
+
+  test("a voice of the connection's own account is asked for at the connection's address", async () => {
+    const REVISION = 'a7f3d7f4-6d0c-4d2f-8f0e-1b7c3c0a9e11'
+    const spoken: PipelineConfigV2 = {
+      ...pipeline(),
+      tts: {
+        adapterId: 'elevenlabs',
+        connectionRevisionId: REVISION,
+        model: 'eleven_flash_v2_5',
+        voice: 'voz1',
+      },
+    }
+    const connections = sources([
+      {
+        revisionId: REVISION,
+        adapterId: 'elevenlabs',
+        endpoint: origin,
+        credential: 'chave-de-voz',
+      },
+    ])
+    const { config } = await runTurn(spoken, connections)
+    expect(config.tts).toEqual(spoken.tts)
+    expect(received.at(-1)).toMatchObject({
+      path: '/v1/text-to-speech/voz1/stream',
+      body: { text: 'Pense no problema.', model_id: 'eleven_flash_v2_5' },
+    })
+    expect(JSON.stringify(config)).not.toContain('chave-de-voz')
+
+    // It would be ignored there, and recorded as used.
+    const withRate = { ...spoken, tts: { ...spoken.tts, sampleRateHz: 24_000 as const } }
+    expect(await refusal(withRate, connections)).toEqual(['tts.sampleRateHz'])
+  })
+
+  test('a sample rate is asked for only when the pipeline names one', async () => {
+    const speechOf = () => received.find(({ path }) => path.endsWith('/audio/speech'))?.body
+    await runTurn(pipeline(), sources())
+    expect(speechOf()).toEqual({
+      input: 'Pense no problema.',
+      model: 'piper',
+      voice: 'faber',
+      response_format: 'pcm',
+      speed: 1,
+    })
+    received.length = 0
+    const requested = pipeline()
+    const { config } = await runTurn(
+      { ...requested, tts: { ...requested.tts, sampleRateHz: 24_000 } },
+      sources()
+    )
+    expect(speechOf()?.sample_rate).toBe(24_000)
+    expect(config.tts.sampleRateHz).toBe(24_000)
   })
 })
