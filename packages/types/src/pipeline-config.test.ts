@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  type ModelDetails,
   type ModelOption,
   PIPELINE_ADAPTERS,
   type PipelineConnection,
@@ -284,6 +285,60 @@ describe('validatePipelineConfig', () => {
     expect(issuesOf({ ...V2, llm }, { models })).toEqual([
       'error llm.reasoningEffort reasoning_unsupported',
     ])
+  })
+
+  describe('what the service says of the LLM', () => {
+    const having = (
+      details: Partial<ModelDetails> | undefined,
+      llm: Partial<typeof V2.llm> = {}
+    ): string[] =>
+      issuesOf(
+        { ...V2, llm: { ...V2.llm, temperature: null, reasoningEffort: null, ...llm } },
+        {
+          models: [
+            ...CATALOG.models.slice(0, 3),
+            model('llm', 'llama', 'hosted-r2', {
+              details: details && {
+                name: null,
+                contextTokens: null,
+                pricePerMillionTokens: null,
+                acceptsTemperature: null,
+                reasoning: null,
+                reasoningEfforts: null,
+                retiresOn: null,
+                ...details,
+              },
+            }),
+          ],
+        }
+      )
+
+    test('warns of a temperature that would be recorded and never used', () => {
+      const warning = ['warning llm.temperature temperature_unsupported']
+      expect(having({ acceptsTemperature: false }, { temperature: 0.4 })).toEqual(warning)
+      expect(having({ acceptsTemperature: false }, { temperature: 0 })).toEqual(warning)
+      expect(having({ acceptsTemperature: false })).toEqual([])
+      expect(having({ acceptsTemperature: null }, { temperature: 0.4 })).toEqual([])
+    })
+
+    test('warns of the silence of a model that reasons, unless it was told not to', () => {
+      const warning = ['warning llm.reasoningEffort reasons_first']
+      expect(having({ reasoning: 'by_default' })).toEqual(warning)
+      expect(having({ reasoning: 'by_default' }, { reasoningEffort: 'none' })).toEqual([])
+      expect(having({ reasoning: 'always' }, { reasoningEffort: 'low' })).toEqual(warning)
+      expect(having({ reasoning: 'when_asked' })).toEqual([])
+      expect(having({ reasoning: 'optional' })).toEqual([])
+    })
+
+    test('warns of an effort the model does not have, and not when nobody knows', () => {
+      const low = { reasoningEffort: 'low' as const }
+      expect(having({ reasoningEfforts: ['high'] }, low)).toEqual([
+        'warning llm.reasoningEffort effort_unsupported',
+      ])
+      expect(having({ reasoningEfforts: ['low'] }, low)).toEqual([])
+      expect(having({ reasoningEfforts: null }, low)).toEqual([])
+      expect(having(undefined, low)).toEqual([])
+    })
   })
 
   test('only accepts the embedding model the material is indexed with', () => {

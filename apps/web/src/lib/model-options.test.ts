@@ -1,0 +1,129 @@
+import { describe, expect, test } from 'bun:test'
+import type { Connection, ModelDetails, ModelOption } from '@monibot/types'
+import { findModels, modelChoices, modelFacts, modelHint } from './model-options'
+
+const UNKNOWN: ModelDetails = {
+  name: null,
+  contextTokens: null,
+  pricePerMillionTokens: null,
+  acceptsTemperature: null,
+  reasoning: null,
+  reasoningEfforts: null,
+  retiresOn: null,
+}
+const option = (model: string, changes: Partial<ModelOption> = {}): ModelOption => ({
+  connectionRevisionId: 'r1',
+  stage: 'llm',
+  model,
+  languages: null,
+  modes: null,
+  interimText: null,
+  voices: null,
+  sampleRateHz: null,
+  ...changes,
+})
+const connection = (models: ModelOption[]): Connection => ({
+  id: 'c1',
+  revisionId: 'r1',
+  revision: 1,
+  name: 'OpenRouter',
+  source: 'managed',
+  adapterId: 'openai-compatible',
+  stages: ['llm'],
+  endpoint: 'https://openrouter.ai/api/v1',
+  location: 'external',
+  credential: 'set',
+  enabled: true,
+  reachability: 'reachable',
+  checkedAt: null,
+  problem: null,
+  credentialProved: true,
+  models,
+})
+const named = (model: string, name: string) => option(model, { details: { ...UNKNOWN, name } })
+const llama = named('meta-llama/llama-3.1-8b-instruct', 'Meta: Llama 3.1 8B Instruct')
+const choices = modelChoices(
+  connection([
+    named('openai/gpt', 'OpenAI: GPT'),
+    llama,
+    option('whisper', { stage: 'stt' }),
+    option('sem-nome'),
+  ]),
+  'llm'
+)
+
+describe('findModels', () => {
+  const idsOf = (search: string, inUse = '') => {
+    const { listed, unlisted } = findModels(choices, search, inUse)
+    return [listed.map(({ id }) => id), unlisted?.id]
+  }
+
+  test('finds by the name people read and by the one the service uses, in any order', () => {
+    expect(idsOf('8b meta')).toEqual([[llama.model], '8b meta'])
+    expect(idsOf('llama-3.1')).toEqual([[llama.model], 'llama-3.1'])
+    expect(idsOf('')[0]).toHaveLength(3)
+  })
+
+  test('what has the words together comes first, however the name is written', () => {
+    const dated = modelChoices(
+      connection([named('a/gpt-4o-2024-05-13', 'GPT-4o (2024-05-13)'), named('a/gpt-5', 'GPT-5')]),
+      'llm'
+    )
+    expect(findModels(dated, 'gpt 5', '').listed.map(({ name }) => name)).toEqual([
+      'GPT-5',
+      'GPT-4o (2024-05-13)',
+    ])
+  })
+
+  test('a model that is listed is never offered again as an unknown one', () => {
+    expect(idsOf(` ${llama.model} `)).toEqual([[llama.model], undefined])
+    expect(idsOf('', llama.model)[1]).toBeUndefined()
+  })
+
+  test('the model in use stays on the list even when the service no longer lists it', () => {
+    expect(idsOf('', 'aposentado')[1]).toBe('aposentado')
+    expect(idsOf('gpt', 'aposentado')[1]).toBe('gpt')
+  })
+})
+
+describe('modelFacts', () => {
+  const factsOf = (details: Partial<ModelDetails>, adapterId = 'openai-compatible') =>
+    Object.fromEntries(
+      modelFacts(option('m', { details: { ...UNKNOWN, ...details } }), adapterId).map(
+        ({ label, value, tone }) => [label, `${tone}: ${value.replace(/\s/g, ' ')}`]
+      )
+    )
+
+  test('what the service does not say is unknown, and never a “no” or a zero', () => {
+    const facts = factsOf({})
+    expect(new Set(Object.values(facts))).toEqual(new Set(['unknown: O serviço não informa']))
+    expect(modelFacts(option('m'), 'openai-compatible')).toEqual([])
+  })
+
+  test('a very low price does not become zero, and a free model does not become unknown', () => {
+    expect(factsOf({ pricePerMillionTokens: { input: 0.02, output: 0.004 } })).toMatchObject({
+      'Preço para ler': 'normal: US$ 0,02 por milhão de tokens',
+      'Preço para escrever': 'normal: US$ 0,004 por milhão de tokens',
+    })
+    expect(factsOf({ pricePerMillionTokens: { input: 0, output: 0 } })['Preço para ler']).toBe(
+      'normal: US$ 0,00 por milhão de tokens'
+    )
+  })
+
+  test('the day a model leaves is the one the service wrote, in any time zone', () => {
+    expect(factsOf({ retiresOn: '2027-01-28' })['Sai do ar em']).toBe('warning: 28/01/2027')
+  })
+
+  test('says when the text of a transcription comes, from the model or from its protocol', () => {
+    const timing = (changes: Partial<ModelOption>, adapterId: string) =>
+      modelFacts(option('m', { stage: 'stt', ...changes }), adapterId)[0]?.value
+    expect(timing({}, 'speaches')).toStartWith('Depois')
+    expect(timing({}, 'elevenlabs')).toStartWith('Ao vivo')
+    expect(timing({ modes: ['batch'] }, 'elevenlabs')).toStartWith('Depois')
+  })
+})
+
+test('the line under a name is never empty, nor the name again', () => {
+  const [choice] = modelChoices(connection([option('gpt')]), 'llm')
+  expect(choice && modelHint(choice, 'openai-compatible')).toBe('Sem detalhes')
+})

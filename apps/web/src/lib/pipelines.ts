@@ -119,22 +119,33 @@ export function describeDestinations(
 const programOf = (service: string) =>
   Object.values(INSTALLATION_SERVICES).find(({ name }) => name === service)?.program ?? ''
 
+/** Whether a text has the whole search as typed, with "gpt 5" the same as "GPT-5". */
+export function matchesPhrase(text: string, search: string): boolean {
+  const spaced = (value: string) => normalize(value).replace(/[^\p{L}\p{N}]+/gu, ' ')
+  return spaced(text).includes(spaced(search).trim())
+}
+
+/** Whether a text has every word of the search, in any order. */
+export function matchesSearch(text: string, search: string): boolean {
+  const searched = normalize(text)
+  return normalize(search)
+    .split(/\s+/)
+    .every((word) => searched.includes(word))
+}
+
 /** Entries whose name, provider or models have every word of the search. */
 export function filterPipelines<Entry extends PipelineEntry>(
   entries: readonly Entry[],
   search: string
 ): Entry[] {
-  const words = normalize(search).split(/\s+/).filter(Boolean)
   return entries.filter((entry) => {
     const { llm, embeddings, stt, tts } = summarize(entry)
-    const text = normalize(
-      [
-        entry.name,
-        embeddings.model,
-        ...[llm, stt, tts].flatMap(({ model, service }) => [model, service, programOf(service)]),
-      ].join(' ')
-    )
-    return words.every((word) => text.includes(word))
+    const texts = [
+      entry.name,
+      embeddings.model,
+      ...[llm, stt, tts].flatMap(({ model, service }) => [model, service, programOf(service)]),
+    ]
+    return matchesSearch(texts.join(' '), search)
   })
 }
 

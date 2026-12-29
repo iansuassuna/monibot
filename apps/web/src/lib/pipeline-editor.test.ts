@@ -2,10 +2,18 @@ import { describe, expect, test } from 'bun:test'
 import {
   type Connection,
   environmentConnections,
+  type ModelDetails,
   type PipelineConfigV2,
   type PipelineEditorCatalog,
 } from '@monibot/types'
-import { checkConfig, connectionOptions, withConnection } from './pipeline-editor'
+import {
+  checkConfig,
+  connectionOptions,
+  effortsOf,
+  refusesTemperature,
+  withConnection,
+  withModel,
+} from './pipeline-editor'
 
 const [speaches, ollama, hosted] = environmentConnections({
   ollamaUrl: 'http://ollama:11434',
@@ -99,8 +107,85 @@ describe('withConnection', () => {
     expect(withConnection(next, 'stt', speaches.revisionId, withLive).stt).toEqual(config.stt)
   })
 
+  test('with many models, it asks for one: the first of the list is nobody’s choice', () => {
+    const many: PipelineEditorCatalog = {
+      ...catalog,
+      connections: [
+        connection({ ...hosted, revisionId: 'muitos' }, [
+          ['llm', 'primeiro'],
+          ['llm', 'segundo'],
+        ]),
+      ],
+    }
+    expect(withConnection(config, 'llm', 'muitos', many).llm.model).toBe('')
+  })
+
   test('without a list of models, it asks for one instead of keeping the last', () => {
     expect(withConnection(config, 'llm', 'antiga-1', catalog).llm.model).toBe('')
+  })
+})
+
+describe('withModel', () => {
+  const details = (changes: Partial<ModelDetails>): ModelDetails => ({
+    name: null,
+    contextTokens: null,
+    pricePerMillionTokens: null,
+    acceptsTemperature: null,
+    reasoning: null,
+    reasoningEfforts: null,
+    retiresOn: null,
+    ...changes,
+  })
+  const told = connection(hosted, [
+    ['llm', 'grande'],
+    ['llm', 'pensador'],
+    ['llm', 'calado'],
+  ])
+  const withDetails: PipelineEditorCatalog = {
+    ...catalog,
+    connections: catalog.connections.map((known) =>
+      known.revisionId === hosted.revisionId
+        ? {
+            ...told,
+            models: told.models.map((option) =>
+              option.model === 'pensador'
+                ? {
+                    ...option,
+                    details: details({
+                      acceptsTemperature: false,
+                      reasoning: 'always',
+                      reasoningEfforts: ['high'],
+                    }),
+                  }
+                : option
+            ),
+          }
+        : known
+    ),
+  }
+
+  test('gives up only what the model is known to refuse', () => {
+    const thinker = withModel(config, 'llm', 'pensador', withDetails).llm
+    expect(thinker).toMatchObject({ model: 'pensador', reasoningEffort: null })
+    expect(refusesTemperature(thinker, withDetails)).toBe(true)
+    // Nothing is known of these two: one was listed without details, the other typed.
+    for (const model of ['calado', 'digitado']) {
+      const { llm } = withModel(config, 'llm', model, withDetails)
+      expect(llm).toEqual({ ...config.llm, model })
+      expect(refusesTemperature(llm, withDetails)).toBe(false)
+    }
+  })
+
+  test('offers the efforts of the model, and never one the protocol cannot send', () => {
+    const effortsFor = (model: string) => effortsOf({ ...config.llm, model }, withDetails)
+    expect(effortsFor('pensador')).toEqual(['high'])
+    expect(effortsFor('calado')).toContain('low')
+    expect(effortsOf({ ...config.llm, ...on(ollama), model: 'llama' }, catalog)).toEqual([])
+  })
+
+  test('the voice of a Piper model comes with it', () => {
+    const next = withModel(config, 'tts', 'piper-pt_BR-cadu-medium', catalog)
+    expect(next.tts).toMatchObject({ model: 'piper-pt_BR-cadu-medium', voice: 'cadu' })
   })
 })
 

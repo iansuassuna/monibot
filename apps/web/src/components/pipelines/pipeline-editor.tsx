@@ -1,12 +1,12 @@
 'use client'
 
 import {
-  LLM_REASONING_EFFORTS,
   type PipelineConfigV2,
   type PipelineEditorCatalog,
   pipelineDifferences,
   RETRIEVAL_MAX_TOP_K,
 } from '@monibot/types'
+import { ChevronsUpDown } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,18 +19,20 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
-  canReason,
+  type ChosenStage,
   checkConfig,
   connectionOptions,
+  effortsOf,
   hasOwnVoice,
   ISSUE_MESSAGES,
-  modelsOf,
+  refusesTemperature,
   servicesOf,
   withConnection,
-  withVoiceModel,
+  withModel,
 } from '@/lib/pipeline-editor'
 import { EFFORT_LABELS, languageLabel, summarize } from '@/lib/pipelines'
 import { cn } from '@/lib/utils'
+import { ModelDialog } from './model-dialog'
 import { numberFormatter, PipelinePath, type StageKey } from './pipeline-path'
 
 const NAME_MAX_LENGTH = 80
@@ -55,6 +57,9 @@ function numberProblem(field: NumberField, text: string): string | undefined {
   if (Number.isNaN(value) || value < min || value > max) return `De ${min} a ${max}.`
   return step === 1 && !Number.isInteger(value) ? 'Use um número inteiro.' : undefined
 }
+
+const describeNumber = (value: number | null) =>
+  value === null ? 'não enviada' : numberFormatter.format(value)
 
 interface Hint {
   text: string
@@ -127,9 +132,12 @@ export function PipelineEditor({
     temperature: String(initial.config.llm.temperature ?? ''),
   })
   const [submitted, setSubmitted] = useState(false)
+  const [choosing, setChoosing] = useState<ChosenStage>()
 
   useEffect(() => nameRef.current?.focus(), [])
 
+  // What was typed stays in `numbers`, and comes back with a model that takes it.
+  const noTemperature = refusesTemperature(config.llm, catalog)
   const next: PipelineConfigV2 = {
     ...config,
     retrieval: {
@@ -139,7 +147,8 @@ export function PipelineEditor({
     },
     llm: {
       ...config.llm,
-      temperature: numbers.temperature.trim() === '' ? null : Number(numbers.temperature),
+      temperature:
+        noTemperature || numbers.temperature.trim() === '' ? null : Number(numbers.temperature),
     },
   }
   const changed = pipelineDifferences(initial.config, next).filter(
@@ -150,8 +159,8 @@ export function PipelineEditor({
   const nameProblem = name.trim() === '' ? 'Informe um nome.' : undefined
   const isIncomplete =
     [next.stt.model, next.llm.model, next.tts.model, next.tts.voice].some((text) => !text.trim()) ||
-    (Object.keys(NUMBER_FIELDS) as NumberField[]).some((field) =>
-      numberProblem(field, numbers[field])
+    (Object.keys(NUMBER_FIELDS) as NumberField[]).some(
+      (field) => !(field === 'temperature' && noTemperature) && numberProblem(field, numbers[field])
     )
   const issues = checkConfig(next, catalog)
   const blocksPublishing = issues.some(({ severity }) => severity === 'error')
@@ -217,7 +226,7 @@ export function PipelineEditor({
     </Field>
   )
 
-  const connectionField = (stage: 'stt' | 'llm' | 'tts') => {
+  const connectionField = (stage: ChosenStage) => {
     const chosen = config[stage].connectionRevisionId
     const before = initial.config[stage].connectionRevisionId
     const options = connectionOptions(catalog, stage, chosen)
@@ -234,49 +243,60 @@ export function PipelineEditor({
     )
   }
 
-  /** Suggests what the connection listed and takes any other: not every service lists it all. */
-  const modelField = (stage: 'stt' | 'llm' | 'tts') => {
+  const modelField = (stage: ChosenStage) => {
     const { model, connectionRevisionId } = config[stage]
-    const own = model.trim() === '' ? 'Informe o modelo.' : undefined
+    const own = model.trim() === '' ? 'Escolha o modelo.' : undefined
     const hint = hintOf([`${stage}.model`], initial.config[stage].model, own)
     const fieldId = `${id}-${stage}-model`
     return (
       <Field id={fieldId} label="Modelo" hint={hint}>
-        <Input
+        <Button
           id={fieldId}
-          list={`${fieldId}-options`}
-          value={model}
+          type="button"
+          variant="outline"
           disabled={isSaving}
-          autoComplete="off"
-          spellCheck={false}
+          aria-haspopup="dialog"
           aria-describedby={`${fieldId}-hint`}
-          className="h-8"
           aria-invalid={hint?.tone === 'error'}
-          onChange={({ target }) =>
-            edit(
-              stage === 'tts'
-                ? withVoiceModel(config, target.value)
-                : { ...config, [stage]: { ...config[stage], model: target.value } }
-            )
-          }
+          title={model}
+          onClick={() => setChoosing(stage)}
+          className="w-full justify-between gap-2 px-2.5 font-normal"
+        >
+          <span className={cn('truncate', !model && 'text-muted-foreground')}>
+            {model || 'Escolher…'}
+          </span>
+          <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
+        </Button>
+        <ModelDialog
+          stage={stage}
+          connection={catalog.connections.find(
+            ({ revisionId }) => revisionId === connectionRevisionId
+          )}
+          inUse={model}
+          open={choosing === stage}
+          onOpenChange={(open) => setChoosing(open ? stage : undefined)}
+          onUse={(chosen) => {
+            setChoosing(undefined)
+            if (chosen !== model) edit(withModel(config, stage, chosen, catalog))
+          }}
         />
-        <datalist id={`${fieldId}-options`}>
-          {modelsOf(catalog, stage, connectionRevisionId).map((option) => (
-            <option key={option} value={option} />
-          ))}
-        </datalist>
       </Field>
     )
   }
 
-  const numberField = (field: NumberField, path: string, before: number | null) => {
+  const numberField = (
+    field: NumberField,
+    path: string,
+    before: number | null,
+    refusal?: string
+  ) => {
     const { label, min, max, step, optional } = NUMBER_FIELDS[field]
-    const own = numberProblem(field, numbers[field])
+    const text = refusal ? '' : numbers[field]
+    const own = numberProblem(field, text)
+    const empty = refusal ?? 'Vazia: o serviço decide.'
     const hint =
-      hintOf([path], before === null ? 'não enviada' : numberFormatter.format(before), own) ??
-      (optional && numbers[field].trim() === ''
-        ? { text: 'Vazia: o serviço decide.', tone: 'muted' as const }
-        : undefined)
+      (refusal ? undefined : hintOf([path], describeNumber(before), own)) ??
+      (optional && text.trim() === '' ? { text: empty, tone: 'muted' as const } : undefined)
     return (
       <Field id={`${id}-${field}`} label={label} hint={hint}>
         <Input
@@ -286,8 +306,8 @@ export function PipelineEditor({
           min={min}
           max={max}
           step={step}
-          value={numbers[field]}
-          disabled={isSaving}
+          value={text}
+          disabled={isSaving || refusal !== undefined}
           aria-invalid={Boolean(own)}
           aria-describedby={`${id}-${field}-hint`}
           className="h-8 font-mono tabular-nums"
@@ -303,13 +323,18 @@ export function PipelineEditor({
   const { stt, retrieval, llm, tts } = config
   const effortLabel = (effort: string | null) =>
     effort === null ? 'Não enviar' : (EFFORT_LABELS[effort] ?? effort)
+  const efforts = effortsOf(llm, catalog)
+  const effortHint = hintOf(
+    ['llm.reasoningEffort'],
+    effortLabel(initial.config.llm.reasoningEffort)
+  )
   const embeddingIssue = issues.find(
     ({ path, severity }) => path.startsWith('retrieval.embeddings') && severity === 'error'
   )
 
   const fields: Partial<Record<StageKey, ReactNode>> = {
     stt: (
-      <div className="grid gap-x-3 gap-y-1 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-2">
         {connectionField('stt')}
         {choice(
           'language',
@@ -342,33 +367,38 @@ export function PipelineEditor({
       </div>
     ),
     llm: (
-      <div className="grid gap-x-3 gap-y-1 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-2">
         {connectionField('llm')}
-        {numberField('temperature', 'llm.temperature', initial.config.llm.temperature)}
+        {numberField(
+          'temperature',
+          'llm.temperature',
+          initial.config.llm.temperature,
+          noTemperature ? 'Este modelo não aceita temperatura.' : undefined
+        )}
         <div className="sm:col-span-2">{modelField('llm')}</div>
-        {canReason(llm.adapterId) &&
+        {(efforts.length > 0 || llm.reasoningEffort || effortHint) &&
           choice(
             'effort',
             'Esforço de raciocínio',
             llm.reasoningEffort ?? NOT_SENT,
-            [null, ...LLM_REASONING_EFFORTS].map((effort) => ({
+            [...new Set([null, llm.reasoningEffort, ...efforts])].map((effort) => ({
               value: effort ?? NOT_SENT,
               label: effortLabel(effort),
             })),
-            hintOf(['llm.reasoningEffort'], effortLabel(initial.config.llm.reasoningEffort)),
+            effortHint,
             (value) =>
               edit({
                 ...config,
                 llm: {
                   ...llm,
-                  reasoningEffort: LLM_REASONING_EFFORTS.find((effort) => effort === value) ?? null,
+                  reasoningEffort: efforts.find((effort) => effort === value) ?? null,
                 },
               })
           )}
       </div>
     ),
     tts: (
-      <div className="grid gap-x-3 gap-y-1 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-3 gap-y-1 sm:grid-cols-2">
         {connectionField('tts')}
         {!hasOwnVoice(tts.model) && (
           <Field

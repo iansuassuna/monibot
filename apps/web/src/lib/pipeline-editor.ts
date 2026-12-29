@@ -1,11 +1,13 @@
 import {
   type ConnectedStage,
   type Connection,
+  type ModelOption,
   PIPELINE_ADAPTERS,
   type PipelineConfigV2,
   type PipelineEditorCatalog,
   type PipelineIssue,
   type PipelineTest,
+  type ReasoningEffort,
   type StageProblem,
   type SttMode,
   validatePipelineConfig,
@@ -29,6 +31,9 @@ export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
   voice_unsupported: 'Este modelo não tem esta voz.',
   embedding_model_not_indexed: 'O material está indexado com outro modelo.',
   model_unverified: 'A conexão não listou este modelo. Confira se o nome está certo.',
+  temperature_unsupported: 'Este modelo não aceita temperatura: ela seria ignorada. Deixe vazia.',
+  effort_unsupported: 'Este modelo não aceita este esforço. Escolha outro.',
+  reasons_first: 'Este modelo raciocina antes de responder: segundos de silêncio na chamada.',
 }
 
 const STAGE_NAMES: Record<string, string> = {
@@ -105,69 +110,89 @@ export function connectionOptions(
     : [{ revisionId: chosenId, label: 'Conexão desconhecida' }, ...options]
 }
 
-/** Models a connection listed for a stage. Others may be typed: not every service lists all. */
-export const modelsOf = (
+/** What a connection listed of a model, or undefined when it did not list it. */
+const listedModel = (
   { connections }: PipelineEditorCatalog,
   stage: ConnectedStage,
-  revisionId: string
-): string[] =>
-  (connections.find((connection) => connection.revisionId === revisionId)?.models ?? [])
-    .filter((option) => option.stage === stage)
-    .map(({ model }) => model)
+  { connectionRevisionId, model }: { connectionRevisionId: string; model: string }
+): ModelOption | undefined =>
+  connections
+    .find(({ revisionId }) => revisionId === connectionRevisionId)
+    ?.models.find((option) => option.stage === stage && option.model === model)
 
 /** Piper models have one voice each, in their name, and ignore any other that is asked for. */
 export const hasOwnVoice = (ttsModel: string) => voiceOfModel(ttsModel) !== 'alloy'
 
+/** A stage whose model is chosen. The one of the embeddings is the one the material has. */
+export type ChosenStage = 'stt' | 'llm' | 'tts'
+
+/** The configuration with another model, and without an effort the new one is known to refuse. */
+export function withModel(
+  config: PipelineConfigV2,
+  stage: ChosenStage,
+  model: string,
+  catalog: PipelineEditorCatalog
+): PipelineConfigV2 {
+  if (stage === 'stt') return { ...config, stt: { ...config.stt, model } }
+  if (stage === 'tts') {
+    return { ...config, tts: { ...config.tts, model, voice: voiceOfModel(model) } }
+  }
+  const llm = { ...config.llm, model }
+  const reasoningEffort =
+    effortsOf(llm, catalog).find((effort) => effort === llm.reasoningEffort) ?? null
+  return { ...config, llm: { ...llm, reasoningEffort } }
+}
+
+/** Not known to refuse is not a refusal: the service may not say. */
+export const refusesTemperature = (
+  llm: PipelineConfigV2['llm'],
+  catalog: PipelineEditorCatalog
+): boolean => listedModel(catalog, 'llm', llm)?.details?.acceptsTemperature === false
+
 /**
  * The configuration with another connection in a stage. The model stays when the new connection
- * also has it; otherwise the first one listed, or none.
+ * also has it. Otherwise it is asked for, unless there is only one: the first of a long list would
+ * be nobody's choice.
  */
 export function withConnection(
   config: PipelineConfigV2,
-  stage: 'stt' | 'llm' | 'tts',
+  stage: ChosenStage,
   revisionId: string,
   catalog: PipelineEditorCatalog
 ): PipelineConfigV2 {
   const connection = catalog.connections.find((known) => known.revisionId === revisionId)
   if (!connection) return config
-  const models = modelsOf(catalog, stage, revisionId)
+  const models = connection.models.filter((option) => option.stage === stage)
+  const [only] = models.length === 1 ? models : []
   const current = config[stage].model
-  const model = models.includes(current) ? current : (models[0] ?? '')
+  const model = models.some((option) => option.model === current) ? current : (only?.model ?? '')
   const selection = { adapterId: connection.adapterId, connectionRevisionId: revisionId }
-  if (stage === 'llm') {
-    const { reasoningEffort } = config.llm
-    return {
-      ...config,
-      llm: {
-        ...config.llm,
-        ...selection,
-        model,
-        reasoningEffort: canReason(connection.adapterId) ? reasoningEffort : null,
-      },
-    }
-  }
+  const moved = { ...config, [stage]: { ...config[stage], ...selection } }
   if (stage === 'stt') {
-    const mode = sttModeWith(connection.adapterId, config.stt.mode)
-    return { ...config, stt: { ...config.stt, ...selection, model, mode } }
+    moved.stt = { ...moved.stt, mode: sttModeWith(connection.adapterId, config.stt.mode) }
   }
-  return withVoiceModel({ ...config, tts: { ...config.tts, ...selection } }, model)
+  return withModel(moved, stage, model, catalog)
 }
 
 /** The mode stays when the protocol has it; otherwise the first it has. */
 const sttModeWith = (adapterId: string, current: SttMode): SttMode => {
-  const modes = PIPELINE_ADAPTERS.flatMap((adapter) =>
-    adapter.id === adapterId && adapter.stage === 'stt' ? adapter.modes : []
-  )
+  const modes = sttModesOf(adapterId)
   return modes.includes(current) ? current : (modes[0] ?? current)
 }
 
-export const withVoiceModel = (config: PipelineConfigV2, model: string): PipelineConfigV2 => ({
-  ...config,
-  tts: { ...config.tts, model, voice: voiceOfModel(model) },
-})
-
-export const canReason = (adapterId: string): boolean =>
-  PIPELINE_ADAPTERS.some(
-    (adapter) =>
-      adapter.id === adapterId && adapter.stage === 'llm' && adapter.reasoningEfforts.length > 0
+export const sttModesOf = (adapterId: string): readonly SttMode[] =>
+  PIPELINE_ADAPTERS.flatMap((adapter) =>
+    adapter.id === adapterId && adapter.stage === 'stt' ? adapter.modes : []
   )
+
+/** Efforts that can be asked of a model; empty when it cannot be asked for any. */
+export function effortsOf(
+  llm: PipelineConfigV2['llm'],
+  catalog: PipelineEditorCatalog
+): readonly ReasoningEffort[] {
+  const sent = PIPELINE_ADAPTERS.flatMap((adapter) =>
+    adapter.id === llm.adapterId && adapter.stage === 'llm' ? adapter.reasoningEfforts : []
+  )
+  const accepted = listedModel(catalog, 'llm', llm)?.details?.reasoningEfforts
+  return accepted ? sent.filter((effort) => accepted.includes(effort)) : sent
+}

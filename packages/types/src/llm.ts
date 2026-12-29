@@ -7,6 +7,7 @@ export const TUTOR_TEMPERATURE = 0.4
 export const LOCAL_LLM_PROVIDER = 'ollama'
 
 export const LLM_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const
+export type ReasoningEffort = (typeof LLM_REASONING_EFFORTS)[number]
 
 /** Reads `KEY=` (present but empty, as in `.env` and Compose) as not set. */
 const optionalEnv = <T extends z.ZodType>(schema: T) =>
@@ -53,7 +54,7 @@ export interface HostedLlm {
   apiKey: string
   model: string
   /** Unset: the parameter is not sent, as models without reasoning may reject it. */
-  reasoningEffort?: (typeof LLM_REASONING_EFFORTS)[number] | undefined
+  reasoningEffort?: ReasoningEffort | undefined
 }
 
 /**

@@ -1,0 +1,170 @@
+import type { ConnectedStage, Connection, ModelDetails, ModelOption } from '@monibot/types'
+import { sttModesOf } from './pipeline-editor'
+import { languageLabel, matchesPhrase, matchesSearch } from './pipelines'
+
+/** One row of the list of models. */
+export interface ModelChoice {
+  /** The name the service knows it by, which is what a pipeline records. */
+  id: string
+  name: string
+  /** Undefined when the connection did not list it. */
+  option: ModelOption | undefined
+}
+
+const byName = new Intl.Collator('pt-BR', { numeric: true })
+
+/** What a connection offers for a stage, in alphabetical order. */
+export function modelChoices(
+  connection: Connection | undefined,
+  stage: ConnectedStage
+): ModelChoice[] {
+  return (connection?.models ?? [])
+    .filter((option) => option.stage === stage)
+    .map((option) => ({ id: option.model, name: option.details?.name ?? option.model, option }))
+    .sort((a, b) => byName.compare(a.name, b.name))
+}
+
+/**
+ * What the search finds, and the model outside the list that may be used as well: the one typed,
+ * or, before anything is typed, the one in use. Not every service lists all it has.
+ */
+export function findModels(
+  choices: readonly ModelChoice[],
+  search: string,
+  inUse: string
+): { listed: ModelChoice[]; unlisted: ModelChoice | undefined } {
+  const typed = search.trim()
+  const id = typed || inUse.trim()
+  const isListed = choices.some((choice) => choice.id === id)
+  const textOf = (choice: ModelChoice) => `${choice.name} ${choice.id}`
+  const found = choices.filter((choice) => matchesSearch(textOf(choice), typed))
+  // Otherwise "gpt 5" would start with an older model that has a 5 in its date.
+  const isAsTyped = (choice: ModelChoice) => matchesPhrase(textOf(choice), typed)
+  return {
+    listed: found.toSorted((a, b) => Number(isAsTyped(b)) - Number(isAsTyped(a))),
+    unlisted:
+      id && !isListed ? { id, name: typed ? `Usar “${id}”` : id, option: undefined } : undefined,
+  }
+}
+
+/** "131 mil", and "1,1 milhão" from a million on, where a rounded number would hide too much. */
+const compactNumber = (maximumFractionDigits: number) =>
+  new Intl.NumberFormat('pt-BR', {
+    notation: 'compact',
+    compactDisplay: 'long',
+    maximumFractionDigits,
+  })
+const thousands = compactNumber(0)
+const millions = compactNumber(1)
+const dollars = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 3,
+})
+const day = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' })
+
+const tokens = (count: number) =>
+  `${(count < 1_000_000 ? thousands : millions).format(count)} tokens`
+
+const REASONING: Record<NonNullable<ModelDetails['reasoning']>, string> = {
+  never: 'Não raciocina',
+  when_asked: 'Só se for pedido',
+  optional: 'Pode raciocinar',
+  by_default: 'Raciocina, se nada for pedido',
+  always: 'Sempre raciocina',
+}
+
+/** How soon the text comes, which is what most tells one transcription from another. */
+const timingOf = ({ modes }: ModelOption, adapterId: string): string => {
+  const isLive = (modes ?? sttModesOf(adapterId)).includes('streaming')
+  return isLive ? 'Ao vivo, enquanto o aluno fala' : 'Depois que o aluno termina de falar'
+}
+
+/** Portuguese first, because it is the one a course here needs. */
+function describeLanguages(languages: readonly string[]): string {
+  const isPortuguese = (code: string) => /^pt\b/.test(code)
+  const [first, ...others] = [...languages].sort(
+    (a, b) => Number(isPortuguese(b)) - Number(isPortuguese(a))
+  )
+  if (!first) return 'Nenhum'
+  return others.length === 0
+    ? languageLabel(first)
+    : `${languageLabel(first)} e mais ${others.length}`
+}
+
+const NOTHING_TOLD = 'Sem detalhes'
+
+/** Under the name in the list: what most tells the models of a stage apart. */
+export function modelHint({ option }: ModelChoice, adapterId: string): string {
+  if (!option) return 'A conexão não listou este modelo'
+  if (option.stage === 'stt') return timingOf(option, adapterId)
+  if (option.stage === 'tts') {
+    const { voices } = option
+    if (!voices?.length) return NOTHING_TOLD
+    return voices.length === 1 ? `voz ${voices[0]}` : `${voices.length} vozes`
+  }
+  const { contextTokens, pricePerMillionTokens: price } = option.details ?? {}
+  const parts = [
+    price && (price.input + price.output === 0 ? 'Grátis' : priceRange(price)),
+    contextTokens && tokens(contextTokens),
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(' · ') : NOTHING_TOLD
+}
+
+const priceRange = ({ input, output }: { input: number; output: number }) =>
+  `${dollars.format(input)} / ${dollars.format(output)}`
+
+export interface ModelFact {
+  label: string
+  value: string
+  /** `unknown`: the service does not say, which is not the same as “no”. */
+  tone: 'normal' | 'warning' | 'unknown'
+}
+
+const fact = (label: string, value: string | null | undefined, isWarning = false): ModelFact =>
+  value
+    ? { label, value, tone: isWarning ? 'warning' : 'normal' }
+    : { label, value: 'O serviço não informa', tone: 'unknown' }
+
+/** What to compare before choosing, in the order it matters in a call. */
+export function modelFacts(option: ModelOption, adapterId: string): ModelFact[] {
+  const { stage, languages, voices, details } = option
+  if (stage === 'stt') {
+    return [
+      fact('Texto', timingOf(option, adapterId)),
+      fact('Idiomas', languages && describeLanguages(languages)),
+    ]
+  }
+  if (stage === 'tts') {
+    return [
+      fact('Voz', voices?.join(', ')),
+      ...(languages ? [fact('Idiomas', describeLanguages(languages))] : []),
+    ]
+  }
+  if (!details) return []
+  const { reasoning, contextTokens, pricePerMillionTokens: price, acceptsTemperature } = details
+  return [
+    fact(
+      'Raciocínio',
+      reasoning && REASONING[reasoning],
+      reasoning === 'always' || reasoning === 'by_default'
+    ),
+    fact(
+      'Temperatura',
+      acceptsTemperature === null ? null : acceptsTemperature ? 'Aceita' : 'Não aceita'
+    ),
+    fact('Contexto', contextTokens === null ? null : `Até ${tokens(contextTokens)}`),
+    ...(adapterId === 'ollama'
+      ? [fact('Preço', 'Nenhum: roda neste servidor')]
+      : [
+          fact('Preço para ler', price && `${dollars.format(price.input)} por milhão de tokens`),
+          fact(
+            'Preço para escrever',
+            price && `${dollars.format(price.output)} por milhão de tokens`
+          ),
+        ]),
+    ...(details.retiresOn
+      ? [fact('Sai do ar em', day.format(new Date(details.retiresOn)), true)]
+      : []),
+  ]
+}

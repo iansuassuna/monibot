@@ -418,12 +418,23 @@ Diálogo centralizado de até 784 px (`Dialog`, `rounded-xl`), aberto pelo botã
 - **Mesmo estilo de "Nova sessão":** lista, busca e painel iguais, sem linhas entre os valores. O traço vertical fica, porque liga as etapas em vez de separá-las. Aqui o identificador do modelo aparece inteiro. Ao editar, o painel fica branco.
 - **Edição no próprio lugar:** os campos ocupam a posição dos valores, sem diálogo. A linha abaixo de cada campo mostra o problema dele ou, se mudou, o valor anterior.
 - **Problemas:** em `destructive`, impedem publicar, mas não salvar o rascunho; em `warning-ink`, só avisam. Cada um diz o que fazer.
-- **Modelo é um campo de texto com sugestões,** porque nem todo serviço lista todos os seus modelos. O modelo de embeddings só aparece, porque trocá-lo exige indexar o material de novo.
-- **Temperatura vazia** quer dizer que ela não é enviada, e a tela diz isso.
+- **Modelo é um botão que abre a escolha,** descrita abaixo. O modelo de embeddings só aparece, porque trocá-lo exige indexar o material de novo.
+- **Temperatura vazia** quer dizer que ela não é enviada, e a tela diz isso. Se o modelo não aceita temperatura, o campo fica vazio e desativado, com o motivo, e o valor digitado volta com um modelo que aceite.
 - **Versões:** publicar cria a próxima, e as anteriores ficam para consulta. "Usar no rascunho" copia uma delas, sem publicar.
 - **Testar** pede confirmação e diz quem pode cobrar. O resultado fica acima do caminho, com uma frase por etapa que falhou, e some quando o rascunho muda.
 - **Arquivar** pede confirmação e pode ser desfeito. Nada é excluído. Sair com alterações também pede confirmação.
 - **Duas pessoas no mesmo rascunho:** quem salva depois recebe um aviso e não perde o que digitou.
+
+### Escolher modelo · 29/12/2026
+
+Diálogo de até 784 px, com o estilo de "Nova sessão", aberto pelo campo "Modelo" de uma pipeline. Uma conexão pode ter centenas de modelos, e quem escolhe precisa comparar: por isso é uma lista aberta com detalhes, e não um `Select`.
+
+- **Lista e detalhes meio a meio.** A segunda linha de cada modelo é o que mais o diferencia: preço e contexto no LLM, o momento do texto na transcrição, a voz na síntese. O identificador, que é o que a pipeline grava, aparece nos detalhes, abaixo do nome.
+- **Detalhes na ordem do que pesa em uma chamada:** raciocínio, temperatura, contexto e preço. Raciocinar e sair do ar ficam em `warning-ink`.
+- **"O serviço não informa",** em `muted-foreground`, nunca vira "não" nem zero.
+- **Nada muda até confirmar.** Clique e setas escolhem. "Usar modelo", Enter ou clique duplo confirmam. Esc, × e "Cancelar" deixam a pipeline como estava.
+- **A busca** começa com o foco, e o primeiro resultado já fica escolhido. O que tem as palavras juntas vem antes.
+- **Fora da lista.** Nem todo serviço lista tudo o que tem. O nome digitado aparece no fim, como "Usar “nome”", e a pipeline avisa que ele não foi conferido.
 
 ### Página Conexões · 28/12/2026
 
