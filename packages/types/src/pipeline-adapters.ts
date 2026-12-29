@@ -73,7 +73,7 @@ export const PIPELINE_ADAPTERS: readonly AdapterDescriptor[] = [
     stage: 'stt',
     label: 'ElevenLabs',
     languages: null,
-    modes: ['streaming'],
+    modes: ['batch', 'streaming'],
     interimText: true,
   },
   { id: 'ollama', stage: 'embeddings', label: 'Ollama' },

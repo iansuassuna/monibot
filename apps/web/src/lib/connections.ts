@@ -3,6 +3,7 @@ import {
   type ConnectionProblem,
   INSTALLATION_SERVICES,
   type ManagedAdapterId,
+  STT_MODES,
 } from '@monibot/types'
 import { ApiError } from '@/lib/rpc'
 
@@ -74,7 +75,7 @@ export const SERVICE_GROUPS: readonly {
       {
         id: 'elevenlabs',
         label: 'ElevenLabs',
-        description: 'Vozes, e transcrição enquanto o aluno fala.',
+        description: 'Vozes e transcrição, inclusive enquanto o aluno fala.',
         permissions: 'Text to Speech, Speech to Text, Voices e Models',
         adapterId: 'elevenlabs',
         endpoint: 'https://api.elevenlabs.io',
@@ -239,7 +240,8 @@ function missingPermissions({
   voices: readonly unknown[]
 }): string[] {
   const has = (stage: string) => models.some((model) => model.stage === stage)
-  const heard = has('stt') ? [] : ['Speech to Text']
+  const hears = STT_MODES.every((mode) => models.some(({ modes }) => modes?.includes(mode)))
+  const heard = hears ? [] : ['Speech to Text']
   // Both lists are left out of a key that may not speak, and are empty in one that may not list.
   if (!has('tts') && voices.length === 0) return [...heard, 'Text to Speech', 'Models', 'Voices']
   return [...heard, ...(has('tts') ? [] : ['Models']), ...(voices.length > 0 ? [] : ['Voices'])]

@@ -1,6 +1,7 @@
 import type { llm, stt, tts } from '@livekit/agents'
 import * as openai from '@livekit/agents-plugin-openai'
 import OpenAI from 'openai'
+import { ElevenLabsStt } from './elevenlabs-stt'
 import { createElevenLabsTranscriber } from './elevenlabs-transcriber'
 import { ElevenLabsTts } from './elevenlabs-tts'
 import { LiveSttPlaceholder } from './live-transcriber'
@@ -26,6 +27,10 @@ function createRecognizer(settings: ModelSettings['stt']): Pick<VoiceModels, 'st
       stt: new LiveSttPlaceholder(),
       recognizer: { mode: 'streaming', transcriber: createElevenLabsTranscriber(settings) },
     }
+  }
+  if (settings.adapterId === 'elevenlabs') {
+    const speechToText = new ElevenLabsStt(settings)
+    return { stt: speechToText, recognizer: { mode: 'batch', stt: speechToText } }
   }
   const { baseURL, apiKey, fetch: send, model, language } = settings
   const speechToText = new openai.STT({

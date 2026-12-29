@@ -1,8 +1,17 @@
 import { z } from 'zod'
 import { SPEECH_PLAYED_HZ } from './constants'
+import type { SttMode } from './pipeline-adapters'
+import { type PcmSpeech, wavOf } from './wav'
 
-/** Models of ElevenLabs' Realtime API. Its list of models does not say which ones they are. */
-export const ELEVENLABS_STT_MODELS = ['scribe_v2_realtime', 'scribe_v3_live'] as const
+/** ElevenLabs' models that transcribe. Its list of models leaves them out. */
+export const ELEVENLABS_STT_MODELS: Record<SttMode, readonly [string, ...string[]]> = {
+  streaming: ['scribe_v2_realtime', 'scribe_v3_live'],
+  batch: ['scribe_v3', 'scribe_v2'],
+}
+
+/** Each model has one mode, told by its name: the address of one mode refuses models of the other. */
+export const elevenLabsSttMode = (model: string): SttMode =>
+  /realtime|live/i.test(model) ? 'streaming' : 'batch'
 
 export interface ElevenLabsAudioFormat {
   /** 16-bit mono PCM: 8000, 16000, 22050, 24000, 44100 or 48000. */
@@ -34,6 +43,26 @@ export const elevenLabsAudioMessage = (
     commit,
     sample_rate: sampleRate,
   })
+
+/**
+ * The request for the text of a speech that ended. Only what was said: by default the service also
+ * writes sounds into the text, such as "(risos)", and the student never said those.
+ */
+export function elevenLabsTranscriptionRequest(
+  endpoint: string,
+  { model, language, speech }: { model: string; language: string; speech: PcmSpeech | null }
+): { url: string; body: FormData } {
+  const body = new FormData()
+  body.set('model_id', model)
+  body.set('language_code', language)
+  body.set('tag_audio_events', 'false')
+  body.set('diarize', 'false')
+  body.set('timestamps_granularity', 'none')
+  if (speech) body.set('file', wavOf(speech), 'fala.wav')
+  return { url: `${endpoint.replace(/\/+$/, '')}/v1/speech-to-text`, body }
+}
+
+export const elevenLabsTranscriptSchema = z.object({ text: z.string() })
 
 /** A voice's code, which goes in an address: a name typed in its place never reaches the service. */
 export const isElevenLabsVoice = (voice: string): boolean => /^[A-Za-z0-9]{1,64}$/.test(voice)

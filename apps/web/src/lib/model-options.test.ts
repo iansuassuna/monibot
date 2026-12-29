@@ -127,8 +127,9 @@ describe('modelFacts', () => {
     const timing = (changes: Partial<ModelOption>, adapterId: string) =>
       modelFacts(option('m', { stage: 'stt', ...changes }), adapterId)[0]?.value
     expect(timing({}, 'speaches')).toStartWith('Depois')
-    expect(timing({}, 'elevenlabs')).toStartWith('Ao vivo')
-    expect(timing({ modes: ['batch'] }, 'elevenlabs')).toStartWith('Depois')
+    expect(timing({ model: 'scribe_v3_live' }, 'elevenlabs')).toStartWith('Ao vivo')
+    expect(timing({ model: 'scribe_v3' }, 'elevenlabs')).toStartWith('Depois')
+    expect(timing({ modes: ['streaming'] }, 'elevenlabs')).toStartWith('Ao vivo')
   })
 })
 

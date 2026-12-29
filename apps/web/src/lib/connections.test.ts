@@ -40,12 +40,12 @@ describe('connectionStatus', () => {
   })
 
   test('an ElevenLabs key good for only some things says which one to allow', () => {
-    const model = (stage: 'stt' | 'tts') => ({
+    const model = (part: 'batch' | 'streaming' | 'tts') => ({
       connectionRevisionId: 'r',
-      stage,
+      stage: part === 'tts' ? part : ('stt' as const),
       model: 'm',
       languages: null,
-      modes: null,
+      modes: part === 'tts' ? null : [part],
       interimText: null,
       voices: null,
       sampleRateHz: null,
@@ -59,20 +59,27 @@ describe('connectionStatus', () => {
       accent: null,
       languages: null,
     }
-    const statusOf = (stages: ('stt' | 'tts')[], voices: Connection['voices']) =>
+    const statusOf = (parts: ('batch' | 'streaming' | 'tts')[], voices: Connection['voices']) =>
       connectionStatus({
         ...WORKING,
         adapterId: 'elevenlabs',
-        models: stages.map(model),
+        models: parts.map(model),
         voices,
       })
-    expect(statusOf(['stt', 'tts'], [voice])).toEqual({ label: 'Funciona', variant: 'success' })
+    expect(statusOf(['batch', 'streaming', 'tts'], [voice])).toEqual({
+      label: 'Funciona',
+      variant: 'success',
+    })
     expect(statusOf(['tts'], [voice]).detail).toContain('permite Speech to Text,')
-    expect(statusOf(['stt'], []).detail).toContain('permite Text to Speech, Models e Voices,')
-    expect(statusOf(['stt', 'tts'], []).detail).toContain('permite Voices,')
+    expect(statusOf(['batch', 'streaming'], []).detail).toContain(
+      'permite Text to Speech, Models e Voices,'
+    )
+    expect(statusOf(['batch', 'streaming', 'tts'], []).detail).toContain('permite Voices,')
+    // One of the two ways of transcribing is not all of that permission.
+    expect(statusOf(['streaming', 'tts'], [voice]).detail).toContain('permite Speech to Text,')
     expect(statusOf([], [voice]).detail).toContain('permite Speech to Text e Models,')
     // Tested before voices were asked for: nothing is missing, as far as is known.
-    expect(statusOf(['stt'], null)).toMatchObject({ label: 'Funciona', variant: 'success' })
+    expect(statusOf(['streaming'], null)).toMatchObject({ label: 'Funciona', variant: 'success' })
   })
 })
 

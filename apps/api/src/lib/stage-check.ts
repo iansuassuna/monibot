@@ -1,8 +1,8 @@
 import type { PinnedConnect, PinnedFetch } from '@monibot/outbound'
-import { openRouterRouting, type PipelineConfigV2, type StageProblem } from '@monibot/types'
+import { openRouterRouting, type PipelineConfigV2, type StageProblem, wavOf } from '@monibot/types'
 import { z } from 'zod'
 import { problemOfFailure } from './connection-probe'
-import { ElevenLabsRefusal, requestSpeech, tryLiveTranscription } from './elevenlabs'
+import { ElevenLabsRefusal, requestSpeech, transcribe, tryLiveTranscription } from './elevenlabs'
 
 /** The first request may have to load the model. */
 const CHECK_TIMEOUT_MS = 45_000
@@ -198,55 +198,42 @@ export const checkTts = (
 }
 
 /** One second of silence: enough to prove the model answers, and nobody's voice. */
-function silence(): Blob {
-  const size = SILENCE_SECONDS * SILENCE_HZ * 2
-  const wav = Buffer.alloc(44 + size)
-  wav.write('RIFF', 0)
-  wav.writeUInt32LE(36 + size, 4)
-  wav.write('WAVEfmt ', 8)
-  wav.writeUInt32LE(16, 16)
-  wav.writeUInt16LE(1, 20)
-  wav.writeUInt16LE(1, 22)
-  wav.writeUInt32LE(SILENCE_HZ, 24)
-  wav.writeUInt32LE(SILENCE_HZ * 2, 28)
-  wav.writeUInt16LE(2, 32)
-  wav.writeUInt16LE(16, 34)
-  wav.write('data', 36)
-  wav.writeUInt32LE(size, 40)
-  return new Blob([wav], { type: 'audio/wav' })
+const SILENCE = {
+  pcm: new Uint8Array(SILENCE_SECONDS * SILENCE_HZ * 2),
+  sampleRate: SILENCE_HZ,
 }
 
-async function checkLiveStt(
-  { endpoint, credential, connect }: StageService,
-  { model, language }: Pick<PipelineConfigV2['stt'], 'model' | 'language'>,
+type SttChoice = Pick<PipelineConfigV2['stt'], 'model' | 'language' | 'mode'>
+
+async function checkElevenLabsStt(
+  service: StageService,
+  { model, language, mode }: SttChoice,
   timeoutMs: number
 ): Promise<Problem> {
+  const signal = AbortSignal.timeout(timeoutMs)
   try {
-    await tryLiveTranscription({
-      endpoint,
-      credential,
-      connect,
-      model,
-      language,
-      silenceSeconds: LIVE_SILENCE_SECONDS,
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    if (mode === 'batch') {
+      await transcribe({ ...service, signal }, { model, language, speech: SILENCE })
+      return null
+    }
+    const silenceSeconds = LIVE_SILENCE_SECONDS
+    await tryLiveTranscription({ ...service, model, language, silenceSeconds, signal })
     return null
   } catch (error) {
-    return problemOfElevenLabs(error)
+    return signal.aborted ? 'timeout' : problemOfElevenLabs(error)
   }
 }
 
 export function checkStt(
   service: StageService,
-  { model, language }: Pick<PipelineConfigV2['stt'], 'model' | 'language'>,
+  { model, language, mode }: SttChoice,
   timeoutMs = CHECK_TIMEOUT_MS
 ): Promise<Problem> {
   if (service.adapterId === 'elevenlabs') {
-    return checkLiveStt(service, { model, language }, timeoutMs)
+    return checkElevenLabsStt(service, { model, language, mode }, timeoutMs)
   }
   const form = new FormData()
-  form.set('file', silence(), 'silencio.wav')
+  form.set('file', wavOf(SILENCE), 'silencio.wav')
   form.set('model', model)
   form.set('language', language)
   form.set('response_format', 'json')

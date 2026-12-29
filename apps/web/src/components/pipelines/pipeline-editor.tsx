@@ -223,6 +223,7 @@ export function PipelineEditor({
     (path, _index, paths) =>
       !path.endsWith('.adapterId') &&
       !(path === 'tts.voice' && hasOwnVoice(next.tts.model)) &&
+      !(path === 'stt.mode' && paths.includes('stt.model')) &&
       !(path === 'tts.sampleRateHz' && paths.includes('tts.model'))
   )
   const changes = changed.length + (name.trim() === initial.name ? 0 : 1)
@@ -355,7 +356,7 @@ export function PipelineEditor({
   const modelField = (stage: ChosenStage) => {
     const { model } = config[stage]
     const own = model.trim() === '' ? 'Escolha o modelo.' : undefined
-    const paths = [`${stage}.model`, `${stage}.sampleRateHz`]
+    const paths = [`${stage}.model`, `${stage}.mode`, `${stage}.sampleRateHz`]
     return comparedField(
       stage,
       'Modelo',
@@ -465,7 +466,7 @@ export function PipelineEditor({
             value: language,
             label: languageLabel(language),
           })),
-          hintOf(['stt.language', 'stt.mode'], languageLabel(initial.config.stt.language)),
+          hintOf(['stt.language'], languageLabel(initial.config.stt.language)),
           (language) => edit({ ...config, stt: { ...stt, language } })
         )}
         <div className="sm:col-span-2">{modelField('stt')}</div>

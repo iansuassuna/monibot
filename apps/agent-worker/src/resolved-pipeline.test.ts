@@ -240,6 +240,14 @@ describe('resolvePipeline', () => {
     })
     expect(JSON.stringify(config)).not.toContain('chave-de-voz')
     expect(await refusal(live('batch'), connections)).toEqual(['stt.mode'])
+
+    // The same account also transcribes after the speech, with models of its own.
+    const after = { ...live('batch'), stt: { ...live('batch').stt, model: 'scribe_v3' } }
+    const resolved = await resolvePipeline(after, connections)
+    expect(resolved.config.stt).toEqual(after.stt)
+    expect(resolved.settings.stt).toMatchObject({ mode: 'batch', apiKey: 'chave-de-voz' })
+    const neverLive = { ...after, stt: { ...after.stt, mode: 'streaming' as const } }
+    expect(await refusal(neverLive, connections)).toEqual(['stt.mode'])
   })
 
   test("a voice of the connection's own account is asked for at the connection's address", async () => {

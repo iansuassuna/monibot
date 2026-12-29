@@ -7,7 +7,7 @@ import {
   type ModelProvider,
 } from '@monibot/types'
 import type { Choice } from './choices'
-import { sttModesOf } from './pipeline-editor'
+import { sttModesOfModel } from './pipeline-editor'
 import { languageLabel } from './pipelines'
 
 export type ModelChoice = Choice<ModelOption>
@@ -54,8 +54,8 @@ const REASONING: Record<NonNullable<ModelDetails['reasoning']>, string> = {
 }
 
 /** How soon the text comes, which is what most tells one transcription from another. */
-const timingOf = ({ modes }: ModelOption, adapterId: string): string => {
-  const isLive = (modes ?? sttModesOf(adapterId)).includes('streaming')
+const timingOf = (option: ModelOption, adapterId: string): string => {
+  const isLive = sttModesOfModel({ adapterId, model: option.model }, option).includes('streaming')
   return isLive ? 'Ao vivo, enquanto o aluno fala' : 'Depois que o aluno termina de falar'
 }
 

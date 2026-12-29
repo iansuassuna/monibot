@@ -23,6 +23,7 @@ import {
   listVoices,
   tryLiveTranscription,
   tryToSpeak,
+  tryToTranscribe,
 } from './elevenlabs'
 import { lenient, readBounded } from './service-answer'
 
@@ -255,8 +256,8 @@ type Asked<Value> =
   | { is: 'failed'; problem: ConnectionProblem }
 
 /**
- * Asks for each thing a pipeline would need, at no cost: a transcription that is never spoken to, a
- * speech without a text, and the two lists. A key may be good for only some of them, and what it is
+ * Asks for each thing a pipeline would need, at no cost: a live transcription that is never spoken
+ * to, another without a recording, a speech without a text, and the two lists. A key may be good for only some of them, and what it is
  * good for can still be used.
  */
 async function probeElevenLabs({
@@ -268,7 +269,8 @@ async function probeElevenLabs({
 }: ProbeTarget): Promise<ProbeResult> {
   const signal = AbortSignal.timeout(timeoutMs)
   const account = { endpoint, credential, fetch, signal }
-  const [model] = ELEVENLABS_STT_MODELS
+  const [liveModel] = ELEVENLABS_STT_MODELS.streaming
+  const [batchModel] = ELEVENLABS_STT_MODELS.batch
   let isInvalid = false
   const asked = async <Value>(work: Promise<Value>): Promise<Asked<Value>> => {
     try {
@@ -286,13 +288,23 @@ async function probeElevenLabs({
       return { is: 'failed', problem }
     }
   }
-  const [hearing, speaking, speechModels, voices] = await Promise.all([
-    asked(tryLiveTranscription({ endpoint, credential, connect, model, language: 'pt', signal })),
+  const [live, batch, speaking, speechModels, voices] = await Promise.all([
+    asked(
+      tryLiveTranscription({
+        endpoint,
+        credential,
+        connect,
+        model: liveModel,
+        language: 'pt',
+        signal,
+      })
+    ),
+    asked(tryToTranscribe(account, batchModel)),
     asked(tryToSpeak(account)),
     asked(listSpeechModels(account)),
     asked(listVoices(account)),
   ])
-  const answers = [hearing, speaking, speechModels, voices]
+  const answers = [live, batch, speaking, speechModels, voices]
   const problems = answers.flatMap((answer) => (answer.is === 'failed' ? [answer.problem] : []))
   if (isInvalid || !answers.some(({ is }) => is === 'done')) {
     const hasAnswered =
@@ -312,8 +324,11 @@ async function probeElevenLabs({
     problem: problems[0] ?? null,
     credentialProved: credential ? true : null,
     models: [
-      ...(hearing.is === 'done' ? ELEVENLABS_STT_MODELS : []).map((known) =>
+      ...(live.is === 'done' ? ELEVENLABS_STT_MODELS.streaming : []).map((known) =>
         discovered('stt', known, { modes: ['streaming'], interimText: true })
+      ),
+      ...(batch.is === 'done' ? ELEVENLABS_STT_MODELS.batch : []).map((known) =>
+        discovered('stt', known, { modes: ['batch'], interimText: false })
       ),
       ...(canSpeak && speechModels.is === 'done' ? speechModels.value : []).map(
         ({ id, name, languages }) => discovered('tts', id, { languages, ...withDetails({ name }) })

@@ -13,6 +13,7 @@ import {
   SPEECH_PLAYED_HZ,
   type StageProblem,
   type SttMode,
+  sttModesOf,
   validatePipelineConfig,
   voiceOfModel,
 } from '@monibot/types'
@@ -30,7 +31,7 @@ export const ISSUE_MESSAGES: Record<PipelineIssue['code'], string> = {
   connection_disabled: 'Esta conexão está desativada. Ative-a em Conexões ou escolha outra.',
   credential_missing: 'Falta a credencial desta conexão. Informe-a em Conexões.',
   language_unsupported: 'Este modelo não transcreve este idioma.',
-  mode_unsupported: 'Esta conexão não transcreve deste modo.',
+  mode_unsupported: 'Este modelo não transcreve deste modo. Escolha-o de novo.',
   reasoning_unsupported: 'Esta conexão não aceita esforço de raciocínio.',
   voice_unsupported: 'Este modelo não tem esta voz. Escolha outra.',
   voice_unverified: 'A conexão não listou esta voz. Confira se o código está certo.',
@@ -156,7 +157,12 @@ export function withModel(
   model: string,
   catalog: PipelineEditorCatalog
 ): PipelineConfigV2 {
-  if (stage === 'stt') return { ...config, stt: { ...config.stt, model } }
+  if (stage === 'stt') {
+    const stt = { ...config.stt, model }
+    const modes = sttModesOfModel(stt, listedModel(catalog, 'stt', stt))
+    const mode = modes.includes(stt.mode) ? stt.mode : (modes[0] ?? stt.mode)
+    return { ...config, stt: { ...stt, mode } }
+  }
   if (stage === 'tts') {
     const tts = { ...config.tts, model }
     const recordedHz = listedModel(catalog, 'tts', tts)?.sampleRateHz
@@ -228,24 +234,21 @@ export function withConnection(
   const model = models.some((option) => option.model === current) ? current : (only?.model ?? '')
   const selection = { adapterId: connection.adapterId, connectionRevisionId: revisionId }
   const moved = { ...config, [stage]: { ...config[stage], ...selection } }
-  if (stage === 'stt') {
-    moved.stt = { ...moved.stt, mode: sttModeWith(connection.adapterId, config.stt.mode) }
-  }
   if (stage === 'tts' && !connection.voices?.some(({ id }) => id === config.tts.voice)) {
     moved.tts = { ...moved.tts, voice: '' }
   }
   return withModel(moved, stage, model, catalog)
 }
 
-/** The mode stays when the protocol has it; otherwise the first it has. */
-const sttModeWith = (adapterId: string, current: SttMode): SttMode => {
-  const modes = sttModesOf(adapterId)
-  return modes.includes(current) ? current : (modes[0] ?? current)
-}
-
-export const sttModesOf = (adapterId: string): readonly SttMode[] =>
+/** The ways in which a model of a connection can transcribe. */
+export const sttModesOfModel = (
+  stt: { adapterId: string; model: string },
+  listed: ModelOption | undefined
+): readonly SttMode[] =>
   PIPELINE_ADAPTERS.flatMap((adapter) =>
-    adapter.id === adapterId && adapter.stage === 'stt' ? adapter.modes : []
+    adapter.id === stt.adapterId && adapter.stage === 'stt'
+      ? sttModesOf(stt, adapter.modes, listed)
+      : []
   )
 
 /** Efforts that can be asked of a model; empty when it cannot be asked for any. */

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { RETRIEVAL_MAX_TOP_K, SPEECH_PLAYED_HZ } from './constants'
-import { isElevenLabsVoice } from './elevenlabs'
+import { elevenLabsSttMode, isElevenLabsVoice } from './elevenlabs'
 import { inferenceConfigSchema, workerInferenceConfigSchema } from './inference'
 import { LLM_REASONING_EFFORTS } from './llm'
 import { isOpenRouter, modelProviderIdSchema } from './openrouter'
@@ -13,6 +13,7 @@ import {
   type PipelineStage,
   pipelineRefSchema,
   STT_MODES,
+  type SttMode,
 } from './pipeline-adapters'
 import { pipelineConfigSchema } from './pipelines'
 
@@ -225,6 +226,19 @@ type Report = (
   severity?: PipelineIssue['severity']
 ) => void
 
+/**
+ * How a model transcribes, of the ways its adapter has: what its connection said or, in ElevenLabs,
+ * what its name tells.
+ */
+export function sttModesOf(
+  { adapterId, model }: { adapterId: string; model: string },
+  adapterModes: readonly SttMode[],
+  listed: { modes: readonly SttMode[] | null } | undefined
+): readonly SttMode[] {
+  const own = listed?.modes ?? (adapterId === 'elevenlabs' ? [elevenLabsSttMode(model)] : null)
+  return own ? adapterModes.filter((mode) => own.includes(mode)) : adapterModes
+}
+
 /** What the adapter and the model both allow; `null` when neither has a known limit. */
 function bothAllow<T>(adapter: readonly T[] | null, model: readonly T[] | null | undefined) {
   if (!adapter) return model ?? null
@@ -312,7 +326,7 @@ export function validatePipelineConfig(
     if (!allows(languages, language) && !allows(languages, baseLanguage)) {
       reportStt('language', 'language_unsupported')
     }
-    if (!allows(bothAllow(stt.adapter.modes, stt.model?.modes), mode)) {
+    if (!sttModesOf(config.stt, stt.adapter.modes, stt.model).includes(mode)) {
       reportStt('mode', 'mode_unsupported')
     }
   }
