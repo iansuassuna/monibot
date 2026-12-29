@@ -17,10 +17,10 @@ import {
   type RetrieveResponse,
 } from '@monibot/types'
 import { eq } from 'drizzle-orm'
-import { defaultLlmModel } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { chunkDocument } from './chunking.service'
 import { chat } from './llm.service'
+import { defaultLlm } from './offered-pipelines.service'
 import { embedQuery, embedTexts } from './ollama.service'
 
 const logger = createLogger('RagService')
@@ -124,11 +124,15 @@ export async function retrieveChunks(input: RetrieveRequest): Promise<RetrieveRe
   return { chunks, ragLatencyMs: Math.round(performance.now() - start) }
 }
 
-/** Answers the same question in both RAG conditions using the shared tutor prompts. */
+/**
+ * Answers the same question in both RAG conditions using the shared tutor prompts and the LLM of the
+ * default pipeline.
+ */
 export async function runPlayground(input: PlaygroundRequest): Promise<PlaygroundResponse> {
+  const llm = await defaultLlm()
   const userMessage = { role: 'user' as const, content: input.question }
 
-  const withoutRag = await chat([
+  const withoutRag = await chat(llm, [
     { role: 'system', content: buildTutorSystemPrompt() },
     userMessage,
   ])
@@ -138,7 +142,7 @@ export async function runPlayground(input: PlaygroundRequest): Promise<Playgroun
     topK: input.topK,
     minScore: input.minScore,
   })
-  const withRag = await chat([
+  const withRag = await chat(llm, [
     { role: 'system', content: buildTutorSystemPrompt() },
     { role: 'system', content: buildTutorContextMessage(retrieval.chunks) },
     userMessage,
@@ -152,6 +156,6 @@ export async function runPlayground(input: PlaygroundRequest): Promise<Playgroun
       ragLatencyMs: retrieval.ragLatencyMs,
       chunks: retrieval.chunks,
     },
-    model: defaultLlmModel,
+    model: llm.model,
   }
 }

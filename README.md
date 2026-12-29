@@ -218,7 +218,9 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 
 ### Pipeline of each session
 
-A pipeline is the set of models that a session answers with: LLM, embeddings, retrieval settings, speech recognition and voice. The API offers what this installation can run: the local one (Ollama) and, with the `LLM_*` variables, the hosted one, which is then the default.
+A pipeline is the set of models that a session answers with: LLM, embeddings, retrieval settings, speech recognition and voice. The API offers what this installation can run: the local one (Ollama), the hosted one with the `LLM_*` variables, and the ones researchers publish.
+
+- **The default** is already chosen in *Nova sessão* and answers in the RAG playground. A researcher picks it in *Pipelines*, among the published ones, with *Usar como padrão*. Until then it is the hosted one or, without the `LLM_*` variables, the local one; with `LOCAL_LLM=off`, there is none. When the default cannot run, no other takes its place.
 
 - **Versions.** The API derives them from the environment. When a setting changes, the pipeline gets a new version in `pipeline_versions`, and the earlier ones stay as they were.
 - **Snapshot.** The session keeps a copy in `tutoring_sessions.pipeline`, taken at creation. Exports carry `pipelineName`, `pipelineVersion` and `pipelineVersionId`, empty in sessions from before 2026-12-27.
@@ -270,6 +272,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `MATRIX_PUBLIC_URL` / `ELEMENT_CALL_URL` | `MATRIX_HOMESERVER_URL` / `http://127.0.0.1:8090` | Synapse and Element Call as reached by students' browsers (the call credentials carry them) |
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
+| `LOCAL_LLM` | `on` | `off` on a machine whose pipelines use other LLMs: Ollama then only searches the material, and its LLM (about 5 GB) is neither downloaded nor loaded by `bun run up` |
 | `LLM_REASONING_EFFORT` | — | `none` turns off the reasoning step of hosted models that have one |
 | `CONNECTIONS_KEYS` | — | API only: `version:key` pairs that seal the keys of the connections researchers add; without it none can be added. Generate with `echo "1:$(openssl rand -base64 32)"` and keep a copy outside the database. To rotate, append a higher version and keep the old one |
 | `TRUSTED_ENDPOINTS` | — | private services a connection may point to, as `scheme://host:port` separated by commas; every other connection needs HTTPS and a public address. The API and the worker must have the same |
@@ -281,6 +284,8 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 
 ### Hosted LLM
+
+There are two ways to use one. **In MoniBot**, a researcher adds it in *Conexões*, publishes a pipeline with it and makes that pipeline the default; the key is sealed in the database, and `LOCAL_LLM=off` keeps Ollama's LLM out of memory. **In `.env`**, as described here, everyone who can read the file can read the key.
 
 With the three `LLM_*` variables set, new sessions and the playground use that service, and `bun run up` neither downloads nor loads Ollama's LLM (about 5 GB of memory). It checks the key and the model with a one-token question before starting. Embeddings, speech recognition and speech synthesis stay local.
 

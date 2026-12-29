@@ -101,7 +101,7 @@ preflight() {
   fi
   check_memory
   echo "  ok  LiveKit: $(env_value LIVEKIT_URL '')"
-  if ! uses_hosted_llm && [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then
+  if uses_local_llm && [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then
     echo "  !!  OLLAMA_EMBED_NUM_GPU is not 0: on a small GPU every question evicts the LLM"
     echo "      (answers take 20-30 s). Set OLLAMA_EMBED_NUM_GPU=0 in .env unless the GPU holds both."
   fi
@@ -132,8 +132,8 @@ warm_models() {
   llm="$(env_value OLLAMA_LLM_MODEL llama3.1:8b)"
   tts="$(env_value TTS_MODEL speaches-ai/piper-pt_BR-faber-medium)"
   stt="$(env_value WHISPER_MODEL Systran/faster-whisper-small)"
-  if uses_hosted_llm; then
-    check_hosted_llm
+  if uses_hosted_llm; then check_hosted_llm; fi
+  if ! uses_local_llm; then
     unload_local_llm http://127.0.0.1:11434
   else
     curl -fsS -m 300 -o /dev/null http://127.0.0.1:11434/api/generate \

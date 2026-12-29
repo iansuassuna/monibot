@@ -105,6 +105,7 @@ Every error response is:
 ## Pipelines
 
 - `pipelines.service.ts` records versions; `managed-pipelines.service.ts` has the drafts and publishing; `offered-pipelines.service.ts` is what a new session may use, and resolves it again at creation.
+- At most one managed pipeline is the default (partial unique index). `listPipelines` marks it, or the environment's own when none is chosen; `defaultLlm` is what answers outside a session. A default that cannot run is reported, never replaced.
 - `pipeline-test.service.ts` tests a draft with fixed requests (`lib/stage-check.ts`), outside any session. It returns problem codes only, never what a service answered.
 - An issue of severity `error` (`validatePipelineConfig`) blocks publishing and new sessions; a `warning` only informs.
 

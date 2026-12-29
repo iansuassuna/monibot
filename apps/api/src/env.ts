@@ -16,6 +16,11 @@ const envSchema = z.object({
   SPEACHES_BASE_URL: z.url().default('http://localhost:8000'),
   OLLAMA_EMBED_MODEL: z.string().min(1).default('nomic-embed-text-v2-moe'),
   OLLAMA_LLM_MODEL: z.string().min(1).default('llama3.1:8b'),
+  /** `off` where Ollama only embeds: its LLM is then not downloaded, loaded nor the default. */
+  LOCAL_LLM: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.enum(['on', 'off']).default('on')
+  ),
   /**
    * GPU layers for the embedding model; `0` keeps it on the CPU so it never evicts the LLM from a
    * small GPU (each eviction reloads the LLM and adds seconds to the measured latencies).
@@ -56,7 +61,7 @@ export type Env = z.infer<typeof envSchema>
 /** The only place in apps/api that reads `process.env` (DATABASE_URL and BETTER_AUTH_* are read by their packages). */
 export const env: Env = envSchema.parse(process.env)
 
-/** Set when new sessions and the playground use a hosted LLM instead of Ollama's. */
+/** Set when the environment has a hosted LLM, which new sessions then use instead of Ollama's. */
 export const hostedLlm = hostedLlmEnvSchema.parse(process.env)
 
 export const defaultLlmModel = hostedLlm?.model ?? env.OLLAMA_LLM_MODEL

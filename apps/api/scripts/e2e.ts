@@ -293,6 +293,7 @@ await check('the pipelines have one default and keep their versions between requ
   const lists = answers.map(({ json }) => dataOf<ListedPipeline[]>(json))
   const [first = []] = lists
   assert(first.filter(({ isDefault }) => isDefault).length === 1, 'exactly one default')
+  assert(first[0]?.isDefault, 'the default does not come first')
   assert(
     lists.every((list) => isDeepStrictEqual(list, first)),
     'the first requests recorded different versions'
@@ -329,13 +330,18 @@ await check('a pipeline that cannot run is refused before any call room exists',
 const PROVIDER = 'http://127.0.0.1:4011'
 const PROVIDER_KEY = `sk-e2e-${crypto.randomUUID()}`
 const receivedKeys: (string | null)[] = []
+const receivedQuestions: unknown[] = []
 const createdConnectionIds: string[] = []
 Bun.serve({
   port: 4011,
   hostname: '127.0.0.1',
-  fetch(request) {
+  async fetch(request) {
     receivedKeys.push(request.headers.get('authorization'))
     const isKnown = request.headers.get('authorization') === `Bearer ${PROVIDER_KEY}`
+    if (isKnown && request.url.endsWith('/chat/completions')) {
+      receivedQuestions.push(await request.json())
+      return Response.json({ choices: [{ message: { content: 'E2E resposta' } }] })
+    }
     return isKnown
       ? Response.json({ data: [{ id: 'e2e-model' }] })
       : Response.json({ error: request.headers.get('authorization') }, { status: 401 })
@@ -564,6 +570,7 @@ interface E2EPipeline {
   draftIssues: { path: string; code: string; severity: string }[]
   published: { id: string; version: number; config: PipelineConfigV2 } | null
   hasUnpublishedChanges: boolean
+  isDefault: boolean
   archived: boolean
 }
 const createdPipelineIds: string[] = []
@@ -575,6 +582,10 @@ if (!baseConfig) throw new Error('The installation offers no pipeline')
 const managed = (path: string, method: string, body?: unknown, cookie: string = researcher) =>
   call(`/api/pipelines/managed${path}`, { method, body, cookie })
 const pipelineOf = (response: { json: unknown }) => dataOf<E2EPipeline>(response.json)
+/** Put back at the end: this may be somebody's installation. */
+const previousDefault = dataOf<E2EPipeline[]>((await managed('', 'GET')).json).find(
+  ({ isDefault }) => isDefault
+)
 
 await check('only researchers manage pipelines (403)', async () => {
   const id = crypto.randomUUID()
@@ -587,6 +598,7 @@ await check('only researchers manage pipelines (403)', async () => {
     ['GET', `/${id}/versions`],
     ['POST', `/${id}/restore`, { draftRevision: 1, versionId: id }],
     ['PUT', `/${id}/archived`, { archived: true }],
+    ['PUT', `/${id}/default`, { isDefault: true }],
   ]
   for (const [method, path, body] of routes) {
     const { status } = await managed(path, method, body, student)
@@ -752,6 +764,80 @@ if (canAddConnections) {
     await managed(`/${added.id}/archived`, 'PUT', { archived: true })
     assert(!(await offered()).some(({ id }) => id === published.id), 'an archived one is offered')
     return blocked.status
+  })
+}
+
+if (canAddConnections) {
+  await check('a researcher chooses the default, which nothing replaces', async () => {
+    const added = await call('/api/connections', {
+      cookie: researcher,
+      body: { ...NEW_CONNECTION, name: 'E2E LLM padrão' },
+    })
+    const llm = dataOf<E2EConnection>(added.json)
+    createdConnectionIds.push(llm.id)
+    const config = structuredClone(baseConfig)
+    Object.assign(config.llm, {
+      adapterId: 'openai-compatible',
+      connectionRevisionId: llm.revisionId,
+      model: 'e2e-model',
+      temperature: 0.3,
+    })
+    const publish = async (name: string) => {
+      const draft = pipelineOf(await managed('', 'POST', { name, config }))
+      createdPipelineIds.push(draft.id)
+      const early = await managed(`/${draft.id}/default`, 'PUT', { isDefault: true })
+      assert(early.status === 409, `a draft as the default: ${early.status}`)
+      const { draftRevision } = draft
+      return pipelineOf(await managed(`/${draft.id}/publish`, 'POST', { draftRevision }))
+    }
+    const pair = [await publish('E2E padrão A'), await publish('E2E padrão B')]
+    const choices = await Promise.all(
+      pair.map(({ id }) => managed(`/${id}/default`, 'PUT', { isDefault: true }))
+    )
+    const statuses = choices.map(({ status }) => status)
+    assert(statuses.join() === '200,200', `two choices at once: ${statuses}`)
+    const defaults = async () =>
+      dataOf<ListedPipeline[]>((await call('/api/pipelines', { cookie: researcher })).json).filter(
+        ({ isDefault }) => isDefault
+      )
+    const [chosen, ...others] = await defaults()
+    assert(chosen && others.length === 0, `${others.length + 1} defaults`)
+    const current = pair.find(({ published }) => published?.id === chosen.id)
+    assert(current, 'the default is not one of the two')
+
+    const archived = await managed(`/${current.id}/archived`, 'PUT', { archived: true })
+    assert(archived.status === 409, `archiving the default: ${archived.status}`)
+
+    const question = { question: 'O que é um laço?', topK: 1, minScore: 0 }
+    const ask = () => call('/api/knowledge/playground', { cookie: researcher, body: question })
+    const answered = await ask()
+    // The search in the material needs Ollama; the answer without it does not.
+    assert([200, 503].includes(answered.status), `playground: ${answered.status}`)
+    const [sent] = receivedQuestions as { model: string; temperature: number }[]
+    assert(sent?.model === 'e2e-model' && sent.temperature === 0.3, 'another LLM answered')
+    if (answered.status === 200) {
+      assert(dataOf<{ model: string }>(answered.json).model === 'e2e-model', 'another model')
+    }
+
+    const setEnabled = (enabled: boolean) =>
+      call(`/api/connections/${llm.id}`, { method: 'PUT', cookie: researcher, body: { enabled } })
+    await setEnabled(false)
+    const [blocked, ...rest] = await defaults()
+    assert(
+      blocked?.id === chosen.id && rest.length === 0,
+      'something took the place of the default'
+    )
+    assert(blocked.availability === 'needs_attention', `availability ${blocked.availability}`)
+    const asked = receivedQuestions.length
+    const refused = await ask()
+    assert(refused.status === 409, `playground with a blocked default: ${refused.status}`)
+    expectEnvelopeError(refused.json, 'PIPELINE_UNAVAILABLE')
+    assert(receivedQuestions.length === asked, 'a disabled connection was used')
+
+    await managed(`/${current.id}/default`, 'PUT', { isDefault: false })
+    if (previousDefault) await managed(`/${previousDefault.id}/default`, 'PUT', { isDefault: true })
+    assert((await defaults())[0]?.id === defaultPipeline?.id, 'the earlier default did not return')
+    return refused.status
   })
 }
 
@@ -2475,6 +2561,10 @@ if (createdPipelineIds.length > 0) {
     .where(inArray(tutoringSessions.pipelineVersionId, versionIds))
   await db.delete(pipelines).where(inArray(pipelines.id, createdPipelineIds))
   await db.delete(pipelineVersions).where(inArray(pipelineVersions.pipelineKey, createdPipelineIds))
+  // Only if a check stopped before giving the default back.
+  if (previousDefault) {
+    await db.update(pipelines).set({ isDefault: true }).where(eq(pipelines.id, previousDefault.id))
+  }
 }
 if (createdConnectionIds.length > 0) {
   const revisions = db

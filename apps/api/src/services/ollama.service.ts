@@ -1,5 +1,5 @@
 import { createLogger } from '@monibot/logger'
-import { EMBEDDING_DIMENSIONS, TUTOR_TEMPERATURE } from '@monibot/types'
+import { EMBEDDING_DIMENSIONS } from '@monibot/types'
 import { z } from 'zod'
 import { env } from '../env'
 import { upstreamUnavailable } from '../lib/http-error'
@@ -7,22 +7,12 @@ import { upstreamUnavailable } from '../lib/http-error'
 const logger = createLogger('OllamaService')
 
 const EMBED_TIMEOUT_MS = 60_000
-const CHAT_TIMEOUT_MS = 180_000
 const TAGS_TIMEOUT_MS = 3000
 const EMBED_BATCH_SIZE = 32
 
 const embedResponseSchema = z.object({
   embeddings: z.array(z.array(z.number()).length(EMBEDDING_DIMENSIONS)),
 })
-
-const chatResponseSchema = z.object({
-  message: z.object({ content: z.string() }),
-})
-
-export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string
-}
 
 async function post<T>(path: string, body: unknown, schema: z.ZodType<T>, timeoutMs: number) {
   let response: Response
@@ -102,15 +92,4 @@ export async function embedQuery(text: string): Promise<number[]> {
   const [embedding] = await embedTexts([text], 'query')
   if (!embedding) throw upstreamUnavailable('Ollama')
   return embedding
-}
-
-/** Non-streaming chat completion with a local model, sampled like the tutor's answers in a call. */
-export async function ollamaChat(messages: readonly ChatMessage[], model: string): Promise<string> {
-  const result = await post(
-    '/api/chat',
-    { model, messages, stream: false, options: { temperature: TUTOR_TEMPERATURE } },
-    chatResponseSchema,
-    CHAT_TIMEOUT_MS
-  )
-  return result.message.content
 }

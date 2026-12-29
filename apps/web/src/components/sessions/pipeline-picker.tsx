@@ -105,8 +105,10 @@ export function PipelinePicker({
               groups={[{ entries: matches }]}
               selectedId={selected?.id}
               onSelect={(pipeline) => edit({ pipeline })}
-              noteOf={({ availability }) =>
-                availability === 'available' ? undefined : 'Indisponível'
+              noteOf={({ isDefault, availability }) =>
+                [isDefault && 'Padrão', availability !== 'available' && 'Indisponível']
+                  .filter(Boolean)
+                  .join(' · ') || undefined
               }
               disabled={disabled}
               className="min-h-0 flex-1"

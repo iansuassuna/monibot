@@ -10,6 +10,8 @@ import {
   Pencil,
   Plus,
   Send,
+  Star,
+  StarOff,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRef, useState } from 'react'
@@ -67,7 +69,11 @@ import { useSessionDraftStore } from '@/stores/session-draft-store'
 import { PipelineEditor } from './pipeline-editor'
 import { PipelinePath } from './pipeline-path'
 
-type ListEntry = PipelineEntry & { config: PipelineConfigV2; managed?: ManagedPipeline }
+type ListEntry = PipelineEntry & {
+  config: PipelineConfigV2
+  isDefault: boolean
+  managed?: ManagedPipeline
+}
 
 interface Editing {
   /** Unset for a new pipeline. */
@@ -82,12 +88,15 @@ const DRAFT = 'draft'
 const SAVED_TOAST = 'pipeline-saved'
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 
-function noteOf({ managed }: ListEntry): string | undefined {
+function stateOf(managed: ManagedPipeline | undefined): string | undefined {
   if (!managed || managed.archived) return undefined
   if (managed.published?.issues.some(({ severity }) => severity === 'error')) return 'Com problemas'
   if (!managed.published) return 'Rascunho'
   return managed.hasUnpublishedChanges ? 'Alterações não publicadas' : undefined
 }
+
+const noteOf = ({ isDefault, managed }: ListEntry): string | undefined =>
+  [isDefault && 'Padrão', stateOf(managed)].filter(Boolean).join(' · ') || undefined
 
 function Issues({ issues }: { issues: readonly PipelineIssue[] }) {
   if (issues.length === 0) return null
@@ -158,20 +167,28 @@ export function PipelinesPanel() {
     version: pipeline.published?.version ?? 1,
     config: pipeline.draft,
     services,
+    isDefault: pipeline.isDefault,
     managed: pipeline,
   })
   const own = (managed.data ?? []).filter(({ archived }) => !archived).map(toEntry)
   const archived = (managed.data ?? []).filter((pipeline) => pipeline.archived).map(toEntry)
   const installation: ListEntry[] = (catalog.data?.templates ?? []).map(
-    ({ versionId, name, config }) => ({
-      id: versionId,
-      name,
-      version: offered.data?.find(({ id }) => id === versionId)?.version ?? 1,
-      config,
-      services,
-    })
+    ({ versionId, name, config }) => {
+      const current = offered.data?.find(({ id }) => id === versionId)
+      return {
+        id: versionId,
+        name,
+        version: current?.version ?? 1,
+        config,
+        services,
+        isDefault: current?.isDefault ?? false,
+      }
+    }
   )
   const entries = [...own, ...installation, ...archived]
+  /** What a new pipeline starts from: what new sessions already use. */
+  const starting =
+    own.find(({ isDefault }) => isDefault)?.managed?.published?.config ?? installation[0]?.config
   const selected = entries.find(({ id }) => id === requestedId) ?? entries[0]
   const pipeline = selected?.managed
   const versions = usePipelineVersions(pipeline?.published ? pipeline.id : undefined)
@@ -269,9 +286,11 @@ export function PipelinesPanel() {
     const readiness =
       availability === undefined
         ? ''
-        : availability === 'available'
-          ? ' Pronta para novas sessões.'
-          : ` ${UNAVAILABLE_REASONS[availability]}`
+        : availability !== 'available'
+          ? ` ${UNAVAILABLE_REASONS[availability]}`
+          : selected.isDefault
+            ? ' É a padrão: já vem escolhida em Nova sessão.'
+            : ' Pronta para novas sessões.'
     if (!pipeline) return `Versão ${selected.version}, definida pelo servidor.${readiness}`
     if (oldVersion) {
       const when = dateFormatter.format(new Date(oldVersion.createdAt))
@@ -284,7 +303,7 @@ export function PipelinesPanel() {
       : `Versão ${pipeline.published.version}, publicada.${readiness}`
   }
 
-  usePageShortcut('n', () => startNew('', installation[0]?.config))
+  usePageShortcut('n', () => startNew('', starting))
 
   const issues = oldVersion || !pipeline ? [] : pipeline.draftIssues
   /** Of the draft on the screen: a result says nothing about a later one. */
@@ -322,8 +341,8 @@ export function PipelinesPanel() {
           <Button
             type="button"
             size="sm"
-            disabled={!installation[0] || change.isPending}
-            onClick={() => startNew('', installation[0]?.config)}
+            disabled={!starting || change.isPending}
+            onClick={() => startNew('', starting)}
           >
             <Plus aria-hidden="true" />
             Nova pipeline
@@ -521,13 +540,46 @@ export function PipelinesPanel() {
                             Publicar
                           </Button>
                         )}
+                        {pipeline.published && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={change.isPending}
+                            onClick={() =>
+                              run(
+                                () =>
+                                  change.mutateAsync({
+                                    kind: 'default',
+                                    id: pipeline.id,
+                                    input: { isDefault: !pipeline.isDefault },
+                                  }),
+                                ({ isDefault }) =>
+                                  isDefault
+                                    ? 'Agora ela já vem escolhida em Nova sessão.'
+                                    : 'Ela não é mais a padrão.'
+                              )
+                            }
+                          >
+                            {pipeline.isDefault ? (
+                              <StarOff aria-hidden="true" />
+                            ) : (
+                              <Star aria-hidden="true" />
+                            )}
+                            {pipeline.isDefault ? 'Deixar de ser padrão' : 'Usar como padrão'}
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="icon-sm"
                           variant="ghost"
                           aria-label={`Arquivar: ${pipeline.name}`}
-                          title="Arquivar"
-                          disabled={change.isPending}
+                          title={
+                            pipeline.isDefault
+                              ? 'Para arquivar, escolha antes outra padrão'
+                              : 'Arquivar'
+                          }
+                          disabled={change.isPending || pipeline.isDefault}
                           onClick={() => setConfirmingArchive(true)}
                         >
                           <Archive aria-hidden="true" />

@@ -7,6 +7,9 @@ llm_setting() { grep -E "^$1=" "$ROOT/.env" | tail -1 | cut -d= -f2- || true; }
 # True when any of the three is set, so that an incomplete setup is reported instead of ignored.
 uses_hosted_llm() { [ -n "$(llm_setting LLM_BASE_URL)$(llm_setting LLM_API_KEY)$(llm_setting LLM_MODEL)" ]; }
 
+# LOCAL_LLM=off: the pipelines use other services, so Ollama only searches the material.
+uses_local_llm() { ! uses_hosted_llm && [ "$(llm_setting LOCAL_LLM)" != off ]; }
+
 # One-token question: proves the address, the key, its credit and the model name.
 check_hosted_llm() {
   local url key model effort status

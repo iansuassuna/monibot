@@ -217,7 +217,8 @@ const LISTS: Record<string, { path: string; read: (body: unknown) => DiscoveredM
   },
 }
 
-async function readBounded(response: Response): Promise<string> {
+/** The body, unless it is far longer than any answer expected here. */
+export async function readBounded(response: Response): Promise<string> {
   const chunks: Uint8Array[] = []
   let size = 0
   for await (const chunk of response.body ?? []) {
