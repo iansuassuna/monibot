@@ -1,11 +1,6 @@
 'use client'
 
-import {
-  type Connection,
-  createConnectionSchema,
-  MANAGED_ADAPTER_IDS,
-  type ManagedAdapterId,
-} from '@monibot/types'
+import { type Connection, createConnectionSchema } from '@monibot/types'
 import { XIcon } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -23,7 +18,9 @@ import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
@@ -33,7 +30,14 @@ import {
   useSaveConnection,
   useTestConnection,
 } from '@/hooks/queries/connections'
-import { endpointRefusal, PROTOCOLS } from '@/lib/connections'
+import {
+  endpointRefusal,
+  OPENROUTER,
+  SERVICE_GROUPS,
+  type ServiceChoice,
+  serviceById,
+  serviceOf,
+} from '@/lib/connections'
 import { describeError } from '@/lib/errors'
 import { ApiError } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
@@ -61,6 +65,9 @@ const FIELDS: Record<ConnectionTask['kind'], readonly FieldName[]> = {
 const { name: nameSchema, endpoint: endpointSchema, credential } = createConnectionSchema.shape
 const credentialSchema = credential.unwrap()
 
+/** Only a company's name says which connection it is; a server of one's own needs another. */
+const suggestedName = ({ endpoint, label }: ServiceChoice) => (endpoint ? label : '')
+
 interface ConnectionDialogProps {
   task: ConnectionTask | undefined
   onClose: () => void
@@ -76,7 +83,7 @@ export function ConnectionDialog({ task, onClose }: ConnectionDialogProps) {
         showCloseButton={false}
         onOpenAutoFocus={(event) => {
           event.preventDefault()
-          contentRef.current?.querySelector('input')?.focus()
+          contentRef.current?.querySelector<HTMLElement>('input, [role="combobox"]')?.focus()
         }}
         className="flex max-h-[calc(100dvh-1.5rem)] max-w-[calc(100%-1.5rem)] flex-col gap-0 p-0 shadow-xl sm:max-w-lg"
       >
@@ -96,12 +103,10 @@ interface ConnectionFormProps {
 function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) {
   const id = useId()
   const current = task.kind === 'create' ? undefined : task.connection
-  const [adapterId, setAdapterId] = useState<ManagedAdapterId>(
-    () => MANAGED_ADAPTER_IDS.find((known) => known === current?.adapterId) ?? 'openai-compatible'
-  )
+  const [service, setService] = useState(() => (current ? serviceOf(current) : OPENROUTER))
   const [values, setValues] = useState({
-    name: current?.name ?? '',
-    endpoint: current?.endpoint ?? '',
+    name: current?.name ?? suggestedName(service),
+    endpoint: current?.endpoint ?? service.endpoint ?? '',
     credential: '',
   })
   const [needsCredential, setNeedsCredential] = useState(
@@ -113,7 +118,6 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
   const test = useTestConnection()
 
   const { title, save: saveLabel, saved } = TEXTS[task.kind]
-  const protocol = PROTOCOLS[adapterId]
   const fields = FIELDS[task.kind].filter(
     (field) => field !== 'credential' || task.kind === 'credential' || needsCredential
   )
@@ -140,7 +144,10 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
     }
     switch (task.kind) {
       case 'create':
-        return { kind: 'create', input: { name: values.name, adapterId, ...destination } }
+        return {
+          kind: 'create',
+          input: { name: values.name, adapterId: service.adapterId, ...destination },
+        }
       case 'address':
         return {
           kind: 'address',
@@ -156,6 +163,21 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
       case 'rename':
         return { kind: 'update', id: task.connection.id, input: { name: values.name } }
     }
+  }
+
+  const chooseService = (chosenId: string) => {
+    const next = serviceById(chosenId)
+    if (!next) return
+    // What was typed stays; what came with the last service goes with it.
+    const follow = (value: string, last: string, suggestion: string) =>
+      value === '' || value === last ? suggestion : value
+    setValues({
+      ...values,
+      name: follow(values.name, suggestedName(service), suggestedName(next)),
+      endpoint: follow(values.endpoint, service.endpoint ?? '', next.endpoint ?? ''),
+    })
+    setNeedsCredential(next.credential !== 'rarely')
+    setService(next)
   }
 
   const focusField = (field: FieldName) =>
@@ -255,53 +277,56 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
           </Alert>
         )}
 
+        {task.kind === 'create' && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={`${id}-service`} className="text-[13px]">
+              Qual serviço?
+            </Label>
+            <Select value={service.id} disabled={save.isPending} onValueChange={chooseService}>
+              <SelectTrigger
+                id={`${id}-service`}
+                aria-describedby={`${id}-service-hint`}
+                className="w-full"
+              >
+                <SelectValue>{service.label}</SelectValue>
+              </SelectTrigger>
+              <SelectContent position="popper" className="w-(--radix-select-trigger-width)">
+                {SERVICE_GROUPS.map(({ label, services }) => (
+                  <SelectGroup key={label}>
+                    <SelectLabel>{label}</SelectLabel>
+                    {services.map((known) => (
+                      <SelectItem key={known.id} value={known.id} textValue={known.label}>
+                        <span className="flex flex-col whitespace-normal">
+                          {known.label}
+                          <span className="text-muted-foreground text-xs">{known.description}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                ))}
+              </SelectContent>
+            </Select>
+            <p id={`${id}-service-hint`} className="text-muted-foreground text-xs">
+              {service.description}
+            </p>
+          </div>
+        )}
+
         {has('name') &&
           textField('name', 'Nome', 'Como ela aparece nas pipelines.', {
             maxLength: 80,
             placeholder: 'Ex. Servidor de voz do laboratório',
           })}
 
-        {task.kind === 'create' && (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={`${id}-protocol`} className="text-[13px]">
-              Protocolo
-            </Label>
-            <Select
-              value={adapterId}
-              disabled={save.isPending}
-              onValueChange={(value) => {
-                const next = MANAGED_ADAPTER_IDS.find((known) => known === value)
-                if (!next) return
-                setAdapterId(next)
-                setNeedsCredential(PROTOCOLS[next].asksForCredential)
-                // An address that was typed stays; one that came with the protocol goes with it.
-                if (!values.endpoint || values.endpoint === protocol.endpoint)
-                  setValues({ ...values, endpoint: PROTOCOLS[next].endpoint ?? '' })
-              }}
-            >
-              <SelectTrigger id={`${id}-protocol`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                {MANAGED_ADAPTER_IDS.map((known) => (
-                  <SelectItem key={known} value={known}>
-                    {PROTOCOLS[known].label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-
         {has('endpoint') &&
-          textField('endpoint', 'Endereço', protocol.endpointHint, {
+          textField('endpoint', 'Endereço', service.endpointHint, {
             type: 'url',
             inputMode: 'url',
             maxLength: 500,
-            placeholder: protocol.example,
+            placeholder: service.example,
           })}
 
-        {has('endpoint') && (
+        {has('endpoint') && !(service.credential === 'always' && needsCredential) && (
           <div className="flex items-center justify-between gap-3">
             <Label htmlFor={`${id}-needs`} className="text-[13px]">
               O serviço pede uma credencial
@@ -318,8 +343,10 @@ function ConnectionForm({ task, onSavingChange, onClose }: ConnectionFormProps) 
         {has('credential') &&
           textField(
             'credential',
-            'Credencial',
-            'É guardada cifrada e nunca volta a aparecer. Para mudar, digite outra.',
+            service.credential === 'always' ? 'Chave da API' : 'Credencial',
+            service.credential === 'always'
+              ? `Você a cria na sua conta: ${service.label}. É guardada cifrada e nunca volta a aparecer.`
+              : 'É guardada cifrada e nunca volta a aparecer. Para mudar, digite outra.',
             // Not `off`, which browsers ignore in passwords and offer the account's own.
             { type: 'password', autoComplete: 'new-password', maxLength: 4096 }
           )}

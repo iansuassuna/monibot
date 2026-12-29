@@ -107,7 +107,7 @@ describe('withConnection', () => {
 describe('connectionOptions', () => {
   test('offers only current, enabled connections of the stage', () => {
     const labels = connectionOptions(catalog, 'llm', hosted.revisionId).map(({ label }) => label)
-    expect(labels).toEqual(['Ollama', 'llm.example'])
+    expect(labels).toEqual(['Modelos deste servidor', 'llm.example'])
   })
   test('a choice that is no longer offered stays in its field, and says why', () => {
     const labelOf = (id: string) =>

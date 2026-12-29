@@ -1,5 +1,5 @@
 import type { PipelineVersion } from '@monibot/types'
-import { LOCAL_LLM_PROVIDER } from '@monibot/types'
+import { INSTALLATION_SERVICES, LOCAL_LLM_PROVIDER } from '@monibot/types'
 
 /** What a list and its details show of a pipeline. */
 export type PipelineEntry = Pick<PipelineVersion, 'id' | 'name' | 'version' | 'config' | 'services'>
@@ -37,8 +37,8 @@ export const EFFORT_LABELS: Record<string, string> = {
 }
 
 const SERVICE_LABELS: Record<string, string> = {
-  [LOCAL_LLM_PROVIDER]: 'Ollama',
-  speaches: 'Speaches',
+  [LOCAL_LLM_PROVIDER]: INSTALLATION_SERVICES.ollama.name,
+  speaches: INSTALLATION_SERVICES.speaches.name,
   silero: 'Silero VAD',
 }
 
@@ -83,7 +83,7 @@ export function summarize({ config, services }: Pick<PipelineEntry, 'config' | '
     },
     embeddings: {
       model: config.embeddingModel,
-      service: 'Ollama',
+      service: INSTALLATION_SERVICES.ollama.name,
       isExternal: false,
       topK: config.retrievalTopK,
       minScore: config.retrievalMinScore,
@@ -115,6 +115,10 @@ export function describeDestinations(
     .join(' ')
 }
 
+/** Whoever knows the program behind a service can still search for it. */
+const programOf = (service: string) =>
+  Object.values(INSTALLATION_SERVICES).find(({ name }) => name === service)?.program ?? ''
+
 /** Entries whose name, provider or models have every word of the search. */
 export function filterPipelines<Entry extends PipelineEntry>(
   entries: readonly Entry[],
@@ -127,7 +131,7 @@ export function filterPipelines<Entry extends PipelineEntry>(
       [
         entry.name,
         embeddings.model,
-        ...[llm, stt, tts].flatMap(({ model, service }) => [model, service]),
+        ...[llm, stt, tts].flatMap(({ model, service }) => [model, service, programOf(service)]),
       ].join(' ')
     )
     return words.every((word) => text.includes(word))
@@ -177,6 +181,7 @@ export const UNAVAILABLE_REASONS: Record<
   string
 > = {
   model_missing: 'Falta instalar um modelo desta pipeline.',
-  service_unavailable: 'Um serviço desta instalação não respondeu: o Ollama ou o Speaches.',
+  service_unavailable:
+    'Um serviço deste servidor não respondeu: o de modelos (Ollama) ou o de voz (Speaches).',
   needs_attention: 'Uma conexão desta pipeline foi desativada ou perdeu a credencial.',
 }

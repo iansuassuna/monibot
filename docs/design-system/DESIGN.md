@@ -434,6 +434,8 @@ Os serviços que as pipelines usam. São registros com várias colunas e ações
 - **Formulários em diálogo** (até 512 px), um por tarefa: criar, mudar endereço, trocar credencial e renomear. O foco começa no primeiro campo, e o endereço recusado é explicado no próprio campo.
 - **Credencial só entra.** O campo é de senha, começa vazio e nunca mostra a atual, nem em parte. Mudar o endereço pede a credencial de novo.
 - **Testar** mantém a largura com "Testando…". Nada se move além do diálogo e do menu.
+- **"Qual serviço?", e não o protocolo · 29/12/2026.** A primeira pergunta de "Nova conexão". O `Select` tem dois grupos, "Na nuvem, com chave" e "Em um servidor seu", e cada opção leva uma linha que explica o que ela é, repetida abaixo do campo. Escolher preenche o nome e o endereço conhecidos, sem apagar o que foi digitado.
+- **Nome antes do programa.** Os serviços da instalação se chamam "Modelos deste servidor" e "Voz deste servidor". Ollama e Speaches, os programas que os rodam, ficam na coluna "Serviço". Quem procura por eles ainda encontra.
 
 ### Radius Scale (`--radius: 0.625rem` / `10px` base, `base-nova` derived)
 - `rounded-sm` (`6px`): `Kbd`, compact badges, checkboxes

@@ -159,6 +159,12 @@ function shortHash(text: string): string {
   return hash.toString(16).padStart(16, '0')
 }
 
+/** What the installation's own services do, by the program that runs them: its name alone says little. */
+export const INSTALLATION_SERVICES = {
+  [LOCAL_LLM_PROVIDER]: { name: 'Modelos deste servidor', program: 'Ollama' },
+  speaches: { name: 'Voz deste servidor', program: 'Speaches' },
+} as const
+
 export interface ServiceEnvironment {
   ollamaUrl: string
   speachesUrl: string
@@ -200,8 +206,8 @@ export function environmentConnections({
     }
   }
   return [
-    connection('env-speaches', 'Speaches', 'speaches', speachesUrl),
-    connection('env-ollama', 'Ollama', LOCAL_LLM_PROVIDER, ollamaUrl),
+    connection('env-speaches', INSTALLATION_SERVICES.speaches.name, 'speaches', speachesUrl),
+    connection('env-ollama', INSTALLATION_SERVICES.ollama.name, LOCAL_LLM_PROVIDER, ollamaUrl),
     ...(hosted
       ? [
           connection(

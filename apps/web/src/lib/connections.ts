@@ -1,46 +1,142 @@
-import type { Connection, ConnectionProblem, ManagedAdapterId } from '@monibot/types'
+import {
+  type Connection,
+  type ConnectionProblem,
+  INSTALLATION_SERVICES,
+  type ManagedAdapterId,
+} from '@monibot/types'
 import { ApiError } from '@/lib/rpc'
 
-export const PROTOCOLS: Record<
-  ManagedAdapterId,
-  {
-    label: string
-    endpointHint: string
-    example: string
-    /** Where the service always is, unless it is told otherwise. */
-    endpoint?: string
-    asksForCredential: boolean
-  }
-> = {
-  'openai-compatible': {
-    label: 'API compatível com OpenAI',
-    endpointHint: 'Com o caminho da versão, em geral /v1.',
-    example: 'https://api.exemplo.com/v1',
-    asksForCredential: true,
-  },
-  speaches: {
-    label: 'Speaches',
-    endpointHint: 'Só o endereço do servidor, sem /v1.',
-    example: 'https://voz.exemplo.com',
-    asksForCredential: false,
-  },
-  ollama: {
-    label: 'Ollama',
-    endpointHint: 'Só o endereço do servidor, sem /api.',
-    example: 'https://modelos.exemplo.com',
-    asksForCredential: false,
-  },
-  elevenlabs: {
-    label: 'ElevenLabs',
-    endpointHint: 'Transcreve enquanto o aluno fala. Mude só se sua conta usa outra região.',
-    example: 'https://api.elevenlabs.io',
-    endpoint: 'https://api.elevenlabs.io',
-    asksForCredential: true,
-  },
+export interface ServiceChoice {
+  id: string
+  label: string
+  description: string
+  adapterId: ManagedAdapterId
+  endpointHint: string
+  /** Where the service always is, unless it is told otherwise. */
+  endpoint?: string
+  example?: string
+  /** `always`: no account, no answer, so the form does not ask whether it needs one. */
+  credential: 'always' | 'usually' | 'rarely'
 }
 
-export const protocolLabel = (adapterId: string): string =>
-  Object.entries(PROTOCOLS).find(([id]) => id === adapterId)?.[1].label ?? adapterId
+const KNOWN_ADDRESS = 'Já preenchido. Mude só se a sua conta usa outro endereço.'
+
+/** What the form opens with. */
+export const OPENROUTER: ServiceChoice = {
+  id: 'openrouter',
+  label: 'OpenRouter',
+  description: 'Modelos de linguagem de várias empresas, com uma só chave.',
+  adapterId: 'openai-compatible',
+  endpoint: 'https://openrouter.ai/api/v1',
+  endpointHint: KNOWN_ADDRESS,
+  credential: 'always',
+}
+
+const OTHER_SERVICE: ServiceChoice = {
+  id: 'other',
+  label: 'Outro serviço',
+  description: 'Qualquer um que diga ser compatível com a API da OpenAI.',
+  adapterId: 'openai-compatible',
+  endpointHint: 'Com o caminho da versão, em geral /v1.',
+  example: 'https://api.exemplo.com/v1',
+  credential: 'usually',
+}
+
+/** The services of the form, by who runs them. Several speak the same protocol. */
+export const SERVICE_GROUPS: readonly {
+  label: string
+  services: readonly ServiceChoice[]
+}[] = [
+  {
+    label: 'Na nuvem, com chave',
+    services: [
+      OPENROUTER,
+      {
+        id: 'groq',
+        label: 'Groq',
+        description: 'Modelos de linguagem abertos, com respostas rápidas.',
+        adapterId: 'openai-compatible',
+        endpoint: 'https://api.groq.com/openai/v1',
+        endpointHint: KNOWN_ADDRESS,
+        credential: 'always',
+      },
+      {
+        id: 'openai',
+        label: 'OpenAI',
+        description: 'Os modelos de linguagem do ChatGPT.',
+        adapterId: 'openai-compatible',
+        endpoint: 'https://api.openai.com/v1',
+        endpointHint: KNOWN_ADDRESS,
+        credential: 'always',
+      },
+      {
+        id: 'elevenlabs',
+        label: 'ElevenLabs',
+        description: 'Transcrição enquanto o aluno fala.',
+        adapterId: 'elevenlabs',
+        endpoint: 'https://api.elevenlabs.io',
+        endpointHint: 'Já preenchido. Mude só se a sua conta usa outra região.',
+        credential: 'always',
+      },
+      OTHER_SERVICE,
+    ],
+  },
+  {
+    label: 'Em um servidor seu',
+    services: [
+      {
+        id: 'ollama',
+        label: 'Modelos (Ollama)',
+        description: 'Ollama é um programa que roda modelos de linguagem no seu servidor.',
+        adapterId: 'ollama',
+        endpointHint: 'Só o endereço do servidor, sem /api.',
+        example: 'https://modelos.exemplo.com',
+        credential: 'rarely',
+      },
+      {
+        id: 'speaches',
+        label: 'Voz (Speaches)',
+        description: 'Speaches é um programa que transcreve e fala no seu servidor.',
+        adapterId: 'speaches',
+        endpointHint: 'Só o endereço do servidor, sem /v1.',
+        example: 'https://voz.exemplo.com',
+        credential: 'rarely',
+      },
+    ],
+  },
+]
+
+const SERVICES = SERVICE_GROUPS.flatMap(({ services }) => services)
+
+export const serviceById = (id: string): ServiceChoice | undefined =>
+  SERVICES.find((service) => service.id === id)
+
+const hostOf = (endpoint: string) => (URL.canParse(endpoint) ? new URL(endpoint).host : undefined)
+
+/** Which service of the form a connection is. A shared protocol is told apart by the address. */
+export function serviceOf({
+  adapterId,
+  endpoint,
+}: Pick<Connection, 'adapterId' | 'endpoint'>): ServiceChoice {
+  const speaking = SERVICES.filter((service) => service.adapterId === adapterId)
+  const host = hostOf(endpoint)
+  return (
+    speaking.find((service) => service.endpoint && hostOf(service.endpoint) === host) ??
+    speaking.find((service) => !service.endpoint) ??
+    speaking[0] ??
+    OTHER_SERVICE
+  )
+}
+
+/** What the table says a connection is: the company, or the program that runs on a server. */
+export function serviceName(connection: Pick<Connection, 'adapterId' | 'endpoint'>): string {
+  const { adapterId } = connection
+  if (adapterId === 'ollama' || adapterId === 'speaches') {
+    return INSTALLATION_SERVICES[adapterId].program
+  }
+  const service = serviceOf(connection)
+  return service === OTHER_SERVICE ? 'Compatível com a API da OpenAI' : service.label
+}
 
 export const STAGE_LABELS: Record<Connection['stages'][number], string> = {
   stt: 'Transcrição',
@@ -65,7 +161,7 @@ export const PROBLEM_MESSAGES: Record<ConnectionProblem, string> = {
   unauthorized: 'O serviço recusou a credencial. Troque-a e teste de novo.',
   wrong_path: 'O serviço respondeu, mas não neste caminho. Confira o fim do endereço, como /v1.',
   bad_status: 'O serviço respondeu com um erro. Teste de novo mais tarde.',
-  bad_response: 'A resposta não é a deste protocolo. Confira o protocolo e o endereço.',
+  bad_response: 'A resposta não é a deste serviço. Confira o serviço e o endereço.',
 }
 
 export interface ConnectionStatus {
