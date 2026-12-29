@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { initializeLogger, llm } from '@livekit/agents'
 import { AudioFrame } from '@livekit/rtc-node'
-import type { HostedLlm } from '@monibot/types'
 import { describeInference } from './inference-config'
 import { resolveInference } from './resolved-inference'
 import { createVoiceModels } from './voice-models'
@@ -10,7 +9,7 @@ initializeLogger({ pretty: false, level: 'silent' })
 
 const received = new Map<string, Record<string, unknown>>()
 
-/** Stands for the three servers: speech at the root, Ollama and the hosted LLM under a path each. */
+/** Stands for both servers: speech at the root, Ollama under a path. */
 const server = Bun.serve({
   port: 0,
   async fetch(request) {
@@ -35,17 +34,11 @@ const env = {
   STT_LANGUAGE: 'pt',
   TTS_MODEL: 'piper',
 }
-const HOSTED: HostedLlm = {
-  baseUrl: `${origin}/hosted/v1`,
-  apiKey: 'chave-secreta',
-  model: 'vendor/model',
-  reasoningEffort: 'low',
-}
 const connOptions = { maxRetry: 0, retryIntervalMs: 0, timeoutMs: 5_000 }
 
 /** Uses every model once, as a turn does, and returns what is recorded of them. */
 async function runTurn(llmModel: string) {
-  const inference = resolveInference(llmModel, { env, hosted: HOSTED })
+  const inference = resolveInference(llmModel, env)
   const models = createVoiceModels(inference.settings)
   const speech = new AudioFrame(new Int16Array(1_600), 16_000, 1, 1_600)
   await models.stt.recognize([speech], AbortSignal.timeout(5_000))
@@ -58,24 +51,19 @@ async function runTurn(llmModel: string) {
 }
 
 describe('createVoiceModels', () => {
-  test.each([
-    { llmModel: 'llama3.1:8b', path: '/ollama/v1/chat/completions', provider: 'ollama' },
-    {
-      llmModel: 'vendor/model',
-      path: '/hosted/v1/chat/completions',
-      provider: new URL(origin).host,
-    },
-  ])('what is recorded for $llmModel is what the servers are asked for', async (expected) => {
-    const recorded = await runTurn(expected.llmModel)
+  test('what is recorded is what the servers are asked for', async () => {
+    const recorded = await runTurn('llama3.1:8b')
 
-    expect([...received.keys()].sort()).toEqual(
-      [expected.path, '/v1/audio/speech', '/v1/audio/transcriptions'].sort()
-    )
-    const chat = received.get(expected.path)
-    expect(chat?.model).toBe(expected.llmModel)
+    expect([...received.keys()].sort()).toEqual([
+      '/ollama/v1/chat/completions',
+      '/v1/audio/speech',
+      '/v1/audio/transcriptions',
+    ])
+    const chat = received.get('/ollama/v1/chat/completions')
+    expect(chat?.model).toBe('llama3.1:8b')
     const transcription = received.get('/v1/audio/transcriptions')
     expect(recorded).toMatchObject({
-      llmProvider: expected.provider,
+      llmProvider: 'ollama',
       temperature: chat?.temperature,
       reasoningEffort: chat?.reasoning_effort ?? null,
       sttModel: transcription?.model,
@@ -83,7 +71,6 @@ describe('createVoiceModels', () => {
       ttsModel: received.get('/v1/audio/speech')?.model,
     })
     expect(recorded.sttModel).toBe('whisper')
-    expect(JSON.stringify(recorded)).not.toContain(HOSTED.apiKey)
   })
 
   test('the voice keeps the settings the study runs with', async () => {

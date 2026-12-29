@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
+import type { TutoringSessionRow } from '@monibot/db'
 import {
   canonicalJson,
-  type HostedLlm,
+  FORMER_ENVIRONMENT_LLM,
   LOCAL_LLM_PROVIDER,
   type PipelineCatalog,
   type PipelineConfig,
@@ -15,8 +16,8 @@ import {
   workerPipelineConfig,
 } from '@monibot/types'
 
-export interface OfferedPipeline {
-  key: 'local' | 'hosted'
+export interface InstallationPipeline {
+  key: 'local'
   name: string
   config: PipelineConfig
   isDefault: boolean
@@ -25,46 +26,43 @@ export interface OfferedPipeline {
 interface Deployment {
   speech: SpeechEnv
   embeddingModel: string
-  localLlmModel: string
-  /** Whether this server is meant to run an LLM. Without it, the local one is never the default. */
+  llmModel: string
+  /** Whether this server is meant to run an LLM. Without it, this pipeline is never the default. */
   hasLocalLlm: boolean
-  hosted: HostedLlm | undefined
+}
+
+/** The configuration that needs nothing but this installation's own services. */
+export function installationPipeline({
+  speech,
+  embeddingModel,
+  llmModel,
+  hasLocalLlm,
+}: Deployment): InstallationPipeline {
+  return {
+    key: 'local',
+    name: 'Local · Ollama',
+    config: { ...workerPipelineConfig(llmModel, speech), embeddingModel },
+    isDefault: hasLocalLlm,
+  }
 }
 
 /**
- * The configurations this deployment can run a session with, the default one first. Only the LLM
- * varies: speech and retrieval are the same for the whole deployment.
+ * Whether a session answered, or would, with the LLM the environment had until 2026-12-29. MoniBot
+ * no longer has its key, and nothing takes its place.
  */
-export function offeredPipelines({
-  speech,
-  embeddingModel,
-  localLlmModel,
-  hasLocalLlm,
-  hosted,
-}: Deployment): OfferedPipeline[] {
-  const configFor = (llmModel: string): PipelineConfig => ({
-    ...workerPipelineConfig(llmModel, { speech, hosted }),
-    embeddingModel,
-  })
-  const local: OfferedPipeline = {
-    key: 'local',
-    name: 'Local · Ollama',
-    config: configFor(localLlmModel),
-    isDefault: !hosted && hasLocalLlm,
+export function neededFormerLlm({
+  pipeline,
+  inferenceConfig,
+}: Pick<TutoringSessionRow, 'pipeline' | 'inferenceConfig'>): boolean {
+  const config = pipeline?.config
+  if (config?.schemaVersion === 2) {
+    return config.llm.connectionRevisionId.startsWith(FORMER_ENVIRONMENT_LLM)
   }
-  if (!hosted) return [local]
-  const config = configFor(hosted.model)
-  const remote: OfferedPipeline = {
-    key: 'hosted',
-    name: `Hospedada · ${config.llmProvider}`,
-    config,
-    isDefault: true,
-  }
-  // Under the same name, the model always runs on the hosted service.
-  return hosted.model === localLlmModel ? [remote] : [remote, local]
+  const provider = config?.llmProvider ?? inferenceConfig?.llmProvider
+  return provider !== undefined && provider !== LOCAL_LLM_PROVIDER
 }
 
-/** A configuration from before v2 in the terms of v2, over the environment's own connections. */
+/** The installation's configuration in the terms of v2, over the environment's connections. */
 export function toConfigV2(
   config: PipelineConfig,
   environment: readonly PipelineConnection[]
@@ -74,7 +72,7 @@ export function toConfigV2(
     if (!connection) throw new Error(`The environment has no connection ${id}`)
     return { adapterId: connection.adapterId, connectionRevisionId: connection.revisionId }
   }
-  const { llmProvider, temperature, reasoningEffort } = config
+  const { temperature, reasoningEffort } = config
   return {
     schemaVersion: 2,
     vad: { adapterId: config.vadModel },
@@ -90,7 +88,7 @@ export function toConfigV2(
       minScore: config.retrievalMinScore,
     },
     llm: {
-      ...on(llmProvider === LOCAL_LLM_PROVIDER ? 'env-ollama' : 'env-hosted-llm'),
+      ...on('env-ollama'),
       model: config.llmModel,
       temperature,
       reasoningEffort,
@@ -133,10 +131,7 @@ export function availabilityOfV2(
       path,
       connection: catalog.connections.find((known) => known.revisionId === connectionRevisionId),
     }))
-    .filter(
-      ({ connection }) =>
-        connection?.source === 'environment' && connection.location === 'installation'
-    )
+    .filter(({ connection }) => connection?.source === 'environment')
   if (local.some(({ connection }) => connection?.reachability === 'unreachable')) {
     return 'service_unavailable'
   }
@@ -155,8 +150,8 @@ export function availabilityOf(
   installed: readonly string[] | undefined
 ): PipelineVersion['availability'] {
   if (!installed) return 'service_unavailable'
-  const needed = [config.embeddingModel]
-  if (config.llmProvider === LOCAL_LLM_PROVIDER) needed.push(config.llmModel)
   const present = new Set(installed.map(withTag))
-  return needed.every((model) => present.has(withTag(model))) ? 'available' : 'model_missing'
+  return [config.embeddingModel, config.llmModel].every((model) => present.has(withTag(model)))
+    ? 'available'
+    : 'model_missing'
 }

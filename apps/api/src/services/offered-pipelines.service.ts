@@ -4,19 +4,17 @@ import { availabilityOf, availabilityOfV2, toConfigV2 } from '../lib/pipeline-ca
 import { ENVIRONMENT } from './connections.service'
 import { listManagedPipelines, readPipelineCatalog } from './managed-pipelines.service'
 import { listInstalledModels } from './ollama.service'
-import { OFFERED, versionOf } from './pipelines.service'
+import { INSTALLATION_PIPELINE, versionOf } from './pipelines.service'
 
-/** The configurations of the environment, the default one first. */
-async function listInstallationPipelines(): Promise<PipelineVersion[]> {
-  const installed = await listInstalledModels()
-  return Promise.all(
-    OFFERED.map(async ({ isDefault, ...pipeline }) => {
-      const { id, name, version } = await versionOf(pipeline)
-      const { config } = pipeline
-      const availability = availabilityOf(config, installed)
-      return { id, name, version, config, services: {}, isDefault, availability }
-    })
-  )
+async function describeInstallationPipeline(): Promise<PipelineVersion> {
+  const { isDefault, ...pipeline } = INSTALLATION_PIPELINE
+  const [installed, { id, name, version }] = await Promise.all([
+    listInstalledModels(),
+    versionOf(pipeline),
+  ])
+  const { config } = pipeline
+  const availability = availabilityOf(config, installed)
+  return { id, name, version, config, services: {}, isDefault, availability }
 }
 
 /** The published version of each pipeline made in MoniBot, by name. */
@@ -60,19 +58,19 @@ async function listPublishedPipelines(): Promise<PipelineVersion[]> {
     })
 }
 
-/** What new sessions can choose from: the default, the installation's own, then the others. */
+/** What new sessions can choose from: the default, the installation's own one, then the others. */
 export async function listPipelines(): Promise<PipelineVersion[]> {
   const [installation, published] = await Promise.all([
-    listInstallationPipelines(),
+    describeInstallationPipeline(),
     listPublishedPipelines(),
   ])
   // Also when it cannot run now: nothing takes the place of what a researcher chose.
   const chosen = published.find(({ isDefault }) => isDefault)
-  const own = chosen ? installation.map((entry) => ({ ...entry, isDefault: false })) : installation
+  const own = { ...installation, isDefault: installation.isDefault && !chosen }
   return [
     ...(chosen ? [chosen] : []),
     // An alternative that was never installed is not an outage worth showing.
-    ...own.filter(({ isDefault, availability }) => isDefault || availability !== 'model_missing'),
+    ...(own.isDefault || own.availability !== 'model_missing' ? [own] : []),
     ...published.filter((entry) => entry !== chosen),
   ]
 }

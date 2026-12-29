@@ -18,7 +18,7 @@ import {
   voiceOfModel,
 } from '@monibot/types'
 import { PROBLEM_MESSAGES, stagesFound } from './connections'
-import type { PipelineEntry } from './pipelines'
+import { missingService, type PipelineEntry } from './pipelines'
 import { voicesFor } from './voice-options'
 
 /** What is wrong and what to do about it. */
@@ -128,7 +128,7 @@ export function connectionOptions(
     }))
   return options.some(({ revisionId }) => revisionId === chosenId)
     ? options
-    : [{ revisionId: chosenId, label: 'Conexão desconhecida' }, ...options]
+    : [{ revisionId: chosenId, label: missingService(chosenId) }, ...options]
 }
 
 /** What a connection listed of a model, or undefined when it did not list it. */

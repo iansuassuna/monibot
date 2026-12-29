@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createLogger } from '@monibot/logger'
 import type { PipelineConfigV2, TutoringSession, WorkerInferenceConfig } from '@monibot/types'
 import { fetchSessionConnections, sendInferenceConfig } from './api-client'
-import { env, hostedLlm, trustedEndpoints } from './env'
+import { env, trustedEndpoints } from './env'
 import {
   describeInference,
   describeInferenceV2,
@@ -33,7 +33,7 @@ export async function prepareInference(
 ): Promise<SessionInference | undefined> {
   const requested = session.pipeline?.config
   if (requested?.schemaVersion === 2) return preparePipeline(session, requested, grant)
-  const { config, settings } = resolveInference(session.llmModel, { env, hosted: hostedLlm })
+  const { config, settings } = resolveInference(session.llmModel, env)
   const unsupported = unsupportedPipelineFields(requested, config)
   if (unsupported.length > 0) return refuse(session, { unsupported })
   return { settings, pendingReport: describeInference(config, env.APP_COMMIT) }
@@ -47,7 +47,6 @@ async function preparePipeline(
   try {
     const { config, settings } = await resolvePipeline(requested, {
       env,
-      hosted: hostedLlm,
       trusted: trustedEndpoints,
       fetchConnections: () => {
         if (!grant) throw new PipelineRefusedError(['grant'])

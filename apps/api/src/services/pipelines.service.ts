@@ -1,15 +1,14 @@
 import { type DbExecutor, getDb, type PipelineVersionRow, pipelineVersions } from '@monibot/db'
 import type { StoredPipelineConfig } from '@monibot/types'
 import { and, eq, max, sql } from 'drizzle-orm'
-import { env, hostedLlm } from '../env'
-import { offeredPipelines, pipelineFingerprint } from '../lib/pipeline-catalog'
+import { env } from '../env'
+import { installationPipeline, pipelineFingerprint } from '../lib/pipeline-catalog'
 
-export const OFFERED = offeredPipelines({
+export const INSTALLATION_PIPELINE = installationPipeline({
   speech: env,
   embeddingModel: env.OLLAMA_EMBED_MODEL,
-  localLlmModel: env.OLLAMA_LLM_MODEL,
+  llmModel: env.OLLAMA_LLM_MODEL,
   hasLocalLlm: env.LOCAL_LLM === 'on',
-  hosted: hostedLlm,
 })
 
 /** The recorded version of a configuration, added as the pipeline's next one if it is new. */

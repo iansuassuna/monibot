@@ -33,7 +33,7 @@ import {
   workerConnectionsOf,
 } from '@monibot/types'
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
-import { credentialVault, env, hostedLlm, sessionGrants, trustedEndpoints } from '../env'
+import { credentialVault, env, sessionGrants, trustedEndpoints } from '../env'
 import { type ProbeResult, probeConnection } from '../lib/connection-probe'
 import type { CredentialVault } from '../lib/credential-vault'
 import { HttpError, notFound, upstreamUnavailable } from '../lib/http-error'
@@ -48,7 +48,6 @@ const connect = createPinnedConnect({ trusted: trustedEndpoints })
 export const ENVIRONMENT = environmentConnections({
   ollamaUrl: env.OLLAMA_BASE_URL,
   speachesUrl: env.SPEACHES_BASE_URL,
-  hosted: hostedLlm,
 })
 
 /** What this API embeds a question with, in the terms of a pipeline. */
@@ -89,7 +88,7 @@ async function describeEnvironment(
       result: probeConnection({
         adapterId: connection.adapterId,
         endpoint: connection.endpoint,
-        credential: connection.id === 'env-hosted-llm' ? hostedLlm?.apiKey : undefined,
+        credential: undefined,
         // Set by whoever deploys, as every other service in the environment.
         fetch: (input, init) => fetch(input, init),
         connect,
@@ -377,7 +376,7 @@ export async function openService(
     return {
       adapterId: own.adapterId,
       endpoint: own.endpoint,
-      credential: own.id === 'env-hosted-llm' ? hostedLlm?.apiKey : undefined,
+      credential: undefined,
       // Set by whoever deploys, as every other service in the environment.
       fetch: (input, init) => fetch(input, init),
       connect,

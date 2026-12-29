@@ -16,7 +16,7 @@ const generated = { generator: `\${{secret(48, "abcdef0123456789")}}` }
 const dockerfile = (dockerfilePath: string) => ({ builder: 'DOCKERFILE' as const, dockerfilePath })
 const appImage = dockerfile('docker/Dockerfile')
 
-/** Virginia: the region closest to the students in Brazil and to the hosted LLM. */
+/** Virginia: the region closest to the students in Brazil and to the LLM services. */
 const REGION = 'us-east4-eqdc4a'
 /** One replica, in REGION, for every service. */
 const placement = { regions: { [REGION]: 1 } }
@@ -170,10 +170,6 @@ export default defineRailway(() => {
       LIVEKIT_URL: preserve(),
       LIVEKIT_API_KEY: preserve(),
       LIVEKIT_API_SECRET: preserve(),
-      LLM_BASE_URL: preserve(),
-      LLM_API_KEY: preserve(),
-      LLM_MODEL: preserve(),
-      LLM_REASONING_EFFORT: preserve(),
       // Set by hand, and never given to the worker: it unseals the keys of every connection.
       CONNECTIONS_KEYS: preserve(),
       TRUSTED_ENDPOINTS: preserve(),
@@ -210,10 +206,6 @@ export default defineRailway(() => {
       WHISPER_MODEL,
       TTS_MODEL,
       STT_LANGUAGE,
-      LLM_BASE_URL: from('api', 'LLM_BASE_URL'),
-      LLM_API_KEY: from('api', 'LLM_API_KEY'),
-      LLM_MODEL: from('api', 'LLM_MODEL'),
-      LLM_REASONING_EFFORT: from('api', 'LLM_REASONING_EFFORT'),
       TRUSTED_ENDPOINTS: from('api', 'TRUSTED_ENDPOINTS'),
       // Set by `railway.sh deploy`: the image has no Git history.
       APP_COMMIT: preserve(),

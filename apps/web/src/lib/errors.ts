@@ -24,6 +24,10 @@ export class AgentArrivalTimeoutError extends Error {
   override name = 'AgentArrivalTimeoutError'
 }
 
+/** Whether the same request could ever work: a session that got too old never opens again. */
+export const canRetry = (error: unknown) =>
+  !(error instanceof ApiError && error.code === 'SESSION_OUTDATED')
+
 export function describeError(error: unknown): string {
   if (error instanceof AgentArrivalTimeoutError) {
     return 'O MoniBot não entrou na chamada a tempo. Tente de novo.'

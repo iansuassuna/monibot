@@ -25,7 +25,7 @@ import { env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
 import { pipelineFingerprint, toConfigV2 } from '../lib/pipeline-catalog'
 import { currentRevisions, ENVIRONMENT, listConnectionRevisions } from './connections.service'
-import { OFFERED, versionOf } from './pipelines.service'
+import { INSTALLATION_PIPELINE, versionOf } from './pipelines.service'
 
 const logger = createLogger('ManagedPipelinesService')
 
@@ -41,21 +41,16 @@ export async function readPipelineCatalog(): Promise<PipelineCatalog> {
 }
 
 export async function getEditorCatalog(): Promise<PipelineEditorCatalog> {
-  const [connections, templates] = await Promise.all([
+  const { name, config } = INSTALLATION_PIPELINE
+  const [connections, { id: versionId }] = await Promise.all([
     listConnectionRevisions(),
-    Promise.all(
-      OFFERED.map(async (pipeline) => ({
-        versionId: (await versionOf(pipeline)).id,
-        name: pipeline.name,
-        config: toConfigV2(pipeline.config, ENVIRONMENT),
-      }))
-    ),
+    versionOf(INSTALLATION_PIPELINE),
   ])
   return {
     connections,
     currentRevisionIds: currentRevisions(connections).map(({ revisionId }) => revisionId),
     indexedEmbeddingModel: env.OLLAMA_EMBED_MODEL,
-    templates,
+    templates: [{ versionId, name, config: toConfigV2(config, ENVIRONMENT) }],
   }
 }
 

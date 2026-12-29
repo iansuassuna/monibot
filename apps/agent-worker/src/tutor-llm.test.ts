@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { initializeLogger, llm } from '@livekit/agents'
-import { resolveInference } from './resolved-inference'
 import { createTutorLlm, type TutorLlmSettings } from './tutor-llm'
 
 initializeLogger({ pretty: false, level: 'silent' })
@@ -16,7 +15,6 @@ interface Received {
 const received: Received[] = []
 let refuse = false
 
-/** Stands for both servers: Ollama under `/ollama`, the hosted provider under `/hosted`. */
 const server = Bun.serve({
   port: 0,
   async fetch(request) {
@@ -42,24 +40,25 @@ beforeEach(() => {
   refuse = false
 })
 
-const sources = {
-  env: {
-    OLLAMA_BASE_URL: `${server.url}ollama`,
-    SPEACHES_BASE_URL: `${server.url}speech`,
-    WHISPER_MODEL: 'whisper',
-    STT_LANGUAGE: 'pt',
-    TTS_MODEL: 'piper',
-  },
-  hosted: {
-    baseUrl: `${server.url}hosted/v1`,
-    apiKey: 'secret-key',
-    model: 'vendor/model',
-    reasoningEffort: 'none' as const,
-  },
+const LOCAL: TutorLlmSettings = {
+  baseURL: `${server.url}ollama/v1`,
+  apiKey: 'ollama',
+  model: 'llama3.1:8b',
+  temperature: 0.4,
+  reasoningEffort: null,
+  isHosted: false,
+}
+const HOSTED: TutorLlmSettings = {
+  ...LOCAL,
+  baseURL: `${server.url}hosted/v1`,
+  apiKey: 'secret-key',
+  model: 'vendor/model',
+  reasoningEffort: 'none',
+  isHosted: true,
 }
 
-async function ask(model: string, changes: Partial<TutorLlmSettings> = {}) {
-  const tutor = createTutorLlm({ ...resolveInference(model, sources).settings.llm, ...changes })
+async function ask(settings: TutorLlmSettings) {
+  const tutor = createTutorLlm(settings)
   const errors: unknown[] = []
   tutor.on('error', (event) => errors.push(event))
   const chatCtx = llm.ChatContext.empty()
@@ -74,8 +73,8 @@ async function ask(model: string, changes: Partial<TutorLlmSettings> = {}) {
 }
 
 describe('createTutorLlm', () => {
-  test('sends a session with the hosted model to the provider, with its key', async () => {
-    expect((await ask('vendor/model')).answer).toBe('Oi')
+  test('asks the service of the settings, with its key and reasoning effort', async () => {
+    expect((await ask(HOSTED)).answer).toBe('Oi')
     expect(received).toEqual([
       {
         path: '/hosted/v1/chat/completions',
@@ -86,8 +85,8 @@ describe('createTutorLlm', () => {
     ])
   })
 
-  test('keeps an earlier session in Ollama, without the hosted key or reasoning setting', async () => {
-    expect((await ask('llama3.1:8b')).answer).toBe('Oi')
+  test('leaves the reasoning effort out when there is none to send', async () => {
+    expect((await ask(LOCAL)).answer).toBe('Oi')
     expect(received).toEqual([
       {
         path: '/ollama/v1/chat/completions',
@@ -99,7 +98,7 @@ describe('createTutorLlm', () => {
   })
 
   test('asks OpenRouter for the chosen provider alone, without a substitute', async () => {
-    const answer = await ask('vendor/model', { sendsExactly: true, provider: 'deepinfra/fp8' })
+    const answer = await ask({ ...HOSTED, sendsExactly: true, provider: 'deepinfra/fp8' })
     expect(answer.answer).toBe('Oi')
     expect(received[0]?.routing).toEqual({
       only: ['deepinfra/fp8'],
@@ -110,7 +109,7 @@ describe('createTutorLlm', () => {
 
   test("keeps the provider's words out of the errors the SDK logs", async () => {
     refuse = true
-    const { errors } = await ask('vendor/model')
+    const { errors } = await ask(HOSTED)
     const [event] = errors as { error: Error & { statusCode: number; body: unknown } }[]
     expect(event?.error.statusCode).toBe(403)
     expect(`${event?.error.message} ${event?.error.stack} ${JSON.stringify(event)}`).not.toContain(

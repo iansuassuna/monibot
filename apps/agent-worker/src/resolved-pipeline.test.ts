@@ -3,7 +3,6 @@ import { initializeLogger, llm } from '@livekit/agents'
 import { AudioFrame } from '@livekit/rtc-node'
 import {
   environmentConnections,
-  type HostedLlm,
   type PipelineConfigV2,
   type SessionConnections,
 } from '@monibot/types'
@@ -44,15 +43,13 @@ beforeEach(() => {
 
 const { origin } = server.url
 const env = { SPEACHES_BASE_URL: `${origin}/speech`, OLLAMA_BASE_URL: `${origin}/ollama` }
-const HOSTED: HostedLlm = { baseUrl: `${origin}/env/v1`, apiKey: 'sk-ambiente', model: 'qualquer' }
 const MANAGED = '7b0c9b0e-6d0f-4c62-9a52-0d6f3a1f4c11'
 
-const [speaches, ollama, hosted] = environmentConnections({
+const [speaches, ollama] = environmentConnections({
   ollamaUrl: env.OLLAMA_BASE_URL,
   speachesUrl: env.SPEACHES_BASE_URL,
-  hosted: HOSTED,
 }).map(({ adapterId, revisionId }) => ({ adapterId, connectionRevisionId: revisionId }))
-if (!speaches || !ollama || !hosted) throw new Error('The environment has three connections')
+if (!speaches || !ollama) throw new Error('The environment has two connections')
 const managed = { adapterId: 'openai-compatible', connectionRevisionId: MANAGED }
 
 const pipeline = (llm: Partial<PipelineConfigV2['llm']> = {}): PipelineConfigV2 => ({
@@ -69,7 +66,6 @@ const sources = (
   changes: Partial<PipelineSources> = {}
 ): PipelineSources => ({
   env,
-  hosted: HOSTED,
   trusted: new Set([origin]),
   fetchConnections: async () => ({ connections }),
   ...changes,
@@ -128,19 +124,19 @@ describe('resolvePipeline', () => {
 
   test('the plugin neither adds nor drops a parameter of the LLM', async () => {
     const on = (config: Partial<PipelineConfigV2['llm']>) =>
-      runTurn(pipeline({ ...hosted, ...config }), sources())
+      runTurn(pipeline({ ...managed, ...config }), sources([connection('a/v1', 'sk-um')]))
     await on({ model: 'gpt-5.1', temperature: 0.4, reasoningEffort: null })
-    expect(chatOf('env/v1')?.body.temperature).toBe(0.4)
-    expect(chatOf('env/v1')?.body).not.toHaveProperty('reasoning_effort')
+    expect(chatOf('a/v1')?.body.temperature).toBe(0.4)
+    expect(chatOf('a/v1')?.body).not.toHaveProperty('reasoning_effort')
 
     received.length = 0
     await on({ model: 'gpt-5.1', temperature: null, reasoningEffort: 'low' })
-    expect(chatOf('env/v1')?.body.reasoning_effort).toBe('low')
-    expect(chatOf('env/v1')?.body).not.toHaveProperty('temperature')
+    expect(chatOf('a/v1')?.body.reasoning_effort).toBe('low')
+    expect(chatOf('a/v1')?.body).not.toHaveProperty('temperature')
 
     received.length = 0
     await on({ model: 'llama', temperature: 0 })
-    expect(chatOf('env/v1')?.body.temperature).toBe(0)
+    expect(chatOf('a/v1')?.body.temperature).toBe(0)
   })
 
   test('two sessions at once never use each other’s service or key', async () => {

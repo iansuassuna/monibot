@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { RETRIEVAL_DEFAULT_MIN_SCORE, RETRIEVAL_DEFAULT_TOP_K } from './constants'
 import { inferenceConfigSchema } from './inference'
-import { type HostedLlm, hostedLlmFor, LOCAL_LLM_PROVIDER, TUTOR_TEMPERATURE } from './llm'
+import { LOCAL_LLM_PROVIDER, TUTOR_TEMPERATURE } from './llm'
 
 /**
  * Speech models, the same for every session of a deployment. Parsed by the API, which shows and
@@ -40,17 +40,13 @@ export type PipelineConfig = z.infer<typeof pipelineConfigSchema>
 /** The part the worker decides; the embedding model is the API's, which does the retrieval. */
 export type WorkerPipelineConfig = Omit<PipelineConfig, 'embeddingModel'>
 
-/** What this deployment runs a session with, given its LLM. */
-export function workerPipelineConfig(
-  llmModel: string,
-  { speech, hosted }: { speech: SpeechEnv; hosted: HostedLlm | undefined }
-): WorkerPipelineConfig {
-  const target = hostedLlmFor(llmModel, hosted)
+/** What this deployment runs a session with, given its LLM: only services of its own. */
+export function workerPipelineConfig(llmModel: string, speech: SpeechEnv): WorkerPipelineConfig {
   return {
     llmModel,
-    llmProvider: target ? new URL(target.baseUrl).host : LOCAL_LLM_PROVIDER,
+    llmProvider: LOCAL_LLM_PROVIDER,
     temperature: TUTOR_TEMPERATURE,
-    reasoningEffort: target?.reasoningEffort ?? null,
+    reasoningEffort: null,
     retrievalTopK: RETRIEVAL_DEFAULT_TOP_K,
     retrievalMinScore: RETRIEVAL_DEFAULT_MIN_SCORE,
     speechService: 'speaches',

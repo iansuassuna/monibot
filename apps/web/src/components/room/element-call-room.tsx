@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { type ReactNode, useEffect, useState } from 'react'
 import { useAwaitAgent, useEnterCall } from '@/hooks/queries/sessions'
 import { presenceOnCallSuccess, RecallLimit } from '@/lib/agent-call'
-import { describeError } from '@/lib/errors'
+import { canRetry, describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useAgentStateStore } from '@/stores/agent-state-store'
 import { useRoomStore } from '@/stores/room-store'
@@ -109,7 +109,7 @@ export function ElementCallRoom({
         return {
           kind: 'error',
           message: describeError(credentials.error),
-          canRetry: true,
+          canRetry: canRetry(credentials.error),
         }
       }
       return { kind: 'ready' }
@@ -119,7 +119,7 @@ export function ElementCallRoom({
       return {
         kind: 'error',
         message: describeError(agentArrival.error),
-        canRetry: true,
+        canRetry: canRetry(agentArrival.error),
       }
     }
     // A successful but stale answer can leave the call unopened. Allow another attempt.
