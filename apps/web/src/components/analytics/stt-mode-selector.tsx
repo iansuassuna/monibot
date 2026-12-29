@@ -10,14 +10,18 @@ const MODE_LABELS: Record<SttMode, string> = {
 export function SttModeSelector({
   mode,
   onChange,
+  disabled = false,
 }: {
   mode: SttMode
   onChange: (mode: SttMode) => void
+  /** With a pipeline chosen, which has a single mode. */
+  disabled?: boolean
 }) {
   return (
     <ToggleGroup
       type="single"
       value={mode}
+      disabled={disabled}
       onValueChange={(value) => {
         const next = STT_MODES.find((known) => known === value)
         if (next) onChange(next)

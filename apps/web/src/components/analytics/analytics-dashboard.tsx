@@ -1,12 +1,14 @@
 'use client'
 
 import { latencyMetricsOf, type SttMode } from '@monibot/types'
+import { useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Alert } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSessionParticipants } from '@/hooks/queries/sessions'
-import { useAnalytics } from '@/hooks/queries/telemetry'
+import { useAnalytics, useMeasuredPipelines } from '@/hooks/queries/telemetry'
 import { describeError } from '@/lib/errors'
+import { analyticsHref, PIPELINE_PARAM } from '@/lib/pipeline-metrics'
 import { ApiError } from '@/lib/rpc'
 import { describeCallAccounts, plural, STATISTICS, type Statistic } from './analytics-summary'
 import { ConditionCards } from './condition-cards'
@@ -15,6 +17,7 @@ import { ExportBar } from './export-bar'
 import { FullStatistics } from './full-statistics'
 import { LatencyChartCard } from './latency-chart-card'
 import { LatencyTable } from './latency-table'
+import { PipelineFilter } from './pipeline-filter'
 import { SusCard, TamCard } from './score-cards'
 import { StatisticSelector } from './statistic-selector'
 import { SttModeSelector } from './stt-mode-selector'
@@ -22,8 +25,12 @@ import { SttModeSelector } from './stt-mode-selector'
 const timeFormatter = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'short' })
 
 export function AnalyticsDashboard() {
-  const [sttMode, setSttMode] = useState<SttMode>('batch')
-  const analytics = useAnalytics(sttMode)
+  const versionId = useSearchParams().get(PIPELINE_PARAM) || undefined
+  const [requestedMode, setRequestedMode] = useState<SttMode>('batch')
+  const analytics = useAnalytics(
+    versionId ? { pipelineVersionId: versionId } : { sttMode: requestedMode }
+  )
+  const pipelines = useMeasuredPipelines()
   const participants = useSessionParticipants()
   const [statistic, setStatistic] = useState<Statistic>(STATISTICS[1])
 
@@ -42,8 +49,18 @@ export function AnalyticsDashboard() {
       }))
     : null
 
+  const sttMode = versionId
+    ? (analytics.data?.sttMode ??
+      pipelines.data?.find((pipeline) => pipeline.versionId === versionId)?.sttMode ??
+      requestedMode)
+    : requestedMode
   const metrics = latencyMetricsOf(sttMode)
-  const counts = [describeCallAccounts(participants.data), ...(cells ? describeTotals(cells) : [])]
+  const counts = [
+    // The accounts are of every session, so beside one pipeline's they would be read as its own.
+    versionId ? null : describeCallAccounts(participants.data),
+    ...(cells ? describeTotals(cells) : []),
+    versionId ? 'os arquivos trazem todas as pipelines' : null,
+  ]
 
   return (
     <>
@@ -55,7 +72,16 @@ export function AnalyticsDashboard() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SttModeSelector mode={sttMode} onChange={setSttMode} />
+          <PipelineFilter
+            pipelines={pipelines.data}
+            versionId={versionId}
+            onChange={showPipeline}
+          />
+          <SttModeSelector
+            mode={sttMode}
+            onChange={setRequestedMode}
+            disabled={versionId !== undefined}
+          />
           <StatisticSelector statistic={statistic} onChange={setStatistic} />
         </div>
         {/* Out of the flow, so that a failed refresh does not move the page. */}
@@ -65,9 +91,11 @@ export function AnalyticsDashboard() {
         >
           {analytics.data && analytics.error
             ? `${describeRefreshError(analytics.error)} Dados de ${timeFormatter.format(new Date(analytics.data.generatedAt))}.`
-            : participants.data &&
-              participants.error &&
-              'Não foi possível atualizar o número de contas.'}
+            : pipelines.error
+              ? 'Não foi possível atualizar a lista de pipelines.'
+              : participants.data &&
+                participants.error &&
+                'Não foi possível atualizar o número de contas.'}
         </p>
       </div>
 
@@ -94,6 +122,11 @@ export function AnalyticsDashboard() {
       </div>
     </>
   )
+}
+
+/** In the address, so that the page Pipelines can link to it and a reload keeps it. */
+function showPipeline(versionId: string | undefined) {
+  window.history.replaceState(null, '', analyticsHref(versionId))
 }
 
 /** An expired login needs an action; a server failure may pass by the next refresh. */

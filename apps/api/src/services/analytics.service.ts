@@ -2,6 +2,7 @@ import {
   discardedTurns,
   getDb,
   interactionLogs,
+  pipelineVersions,
   tutoringSessions,
   userEvaluations,
 } from '@monibot/db'
@@ -10,10 +11,13 @@ import {
   type AnalyticsResponse,
   type ConditionAnalytics,
   latencyMetricsOf,
+  type MeasuredPipeline,
   type MetricSummary,
+  sttModeOf,
 } from '@monibot/types'
-import { count, countDistinct, eq, sql } from 'drizzle-orm'
+import { count, countDistinct, desc, eq, max, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
+import { notFound } from '../lib/http-error'
 
 const summarize = (column: AnyPgColumn) => ({
   mean: sql<number>`coalesce(avg(${column}), 0)`.mapWith(Number),
@@ -39,12 +43,19 @@ const DESIGN_CELLS = [
 /**
  * Mean, p50, p95, and sample standard deviation of every latency metric and questionnaire
  * score, for each cell of the ragEnabled × avatarEnabled design. Always returns all four cells.
- * Sessions whose students saw their words live are another cohort, asked for with `sttMode`.
+ * Sessions whose students saw their words live are another cohort, asked for with `sttMode`. With a
+ * pipeline version, only its sessions count.
  */
-export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<AnalyticsResponse> {
+export async function getAnalytics({
+  sttMode: requestedMode,
+  pipelineVersionId,
+}: AnalyticsQuery): Promise<AnalyticsResponse> {
   const db = getDb()
-  // As `sttModeOf`: the session keeps its pipeline from its creation on.
-  const inMode = sql`coalesce(${tutoringSessions.pipeline}->'config'->'stt'->>'mode', 'batch') = ${sttMode}`
+  const sttMode = pipelineVersionId ? await modeOfVersion(pipelineVersionId) : requestedMode
+  const isCounted = pipelineVersionId
+    ? eq(tutoringSessions.pipelineVersionId, pipelineVersionId)
+    : // As `sttModeOf`: the session keeps its pipeline from its creation on.
+      sql`coalesce(${tutoringSessions.pipeline}->'config'->'stt'->>'mode', 'batch') = ${sttMode}`
 
   const [sessionCounts, latencyRows, discardedCounts, evaluationRows] = await Promise.all([
     db
@@ -54,7 +65,7 @@ export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<Analyti
         sessionCount: count(),
       })
       .from(tutoringSessions)
-      .where(inMode)
+      .where(isCounted)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
     db
       .select({
@@ -73,7 +84,7 @@ export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<Analyti
       })
       .from(interactionLogs)
       .innerJoin(tutoringSessions, eq(interactionLogs.sessionId, tutoringSessions.id))
-      .where(inMode)
+      .where(isCounted)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
     db
       .select({
@@ -83,7 +94,7 @@ export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<Analyti
       })
       .from(discardedTurns)
       .innerJoin(tutoringSessions, eq(discardedTurns.sessionId, tutoringSessions.id))
-      .where(inMode)
+      .where(isCounted)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
     db
       .select({
@@ -96,7 +107,7 @@ export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<Analyti
       })
       .from(userEvaluations)
       .innerJoin(tutoringSessions, eq(userEvaluations.sessionId, tutoringSessions.id))
-      .where(inMode)
+      .where(isCounted)
       .groupBy(tutoringSessions.ragEnabled, tutoringSessions.avatarEnabled),
   ])
 
@@ -137,4 +148,30 @@ export async function getAnalytics({ sttMode }: AnalyticsQuery): Promise<Analyti
   })
 
   return { sttMode, conditions, generatedAt: new Date().toISOString() }
+}
+
+async function modeOfVersion(id: string) {
+  const [version] = await getDb()
+    .select({ config: pipelineVersions.config })
+    .from(pipelineVersions)
+    .where(eq(pipelineVersions.id, id))
+  if (!version) throw notFound('Pipeline version')
+  return sttModeOf(version)
+}
+
+/** Versions with sessions, the last one used first. */
+export async function listMeasuredPipelines(): Promise<MeasuredPipeline[]> {
+  const rows = await getDb()
+    .select({
+      versionId: pipelineVersions.id,
+      name: pipelineVersions.name,
+      version: pipelineVersions.version,
+      config: pipelineVersions.config,
+      sessionCount: count(),
+    })
+    .from(tutoringSessions)
+    .innerJoin(pipelineVersions, eq(tutoringSessions.pipelineVersionId, pipelineVersions.id))
+    .groupBy(pipelineVersions.id)
+    .orderBy(desc(max(tutoringSessions.createdAt)))
+  return rows.map(({ config, ...version }) => ({ ...version, sttMode: sttModeOf({ config }) }))
 }

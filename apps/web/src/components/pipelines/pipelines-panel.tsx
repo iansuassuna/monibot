@@ -67,6 +67,7 @@ import { ApiError } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useSessionDraftStore } from '@/stores/session-draft-store'
 import { PipelineEditor } from './pipeline-editor'
+import { PipelineMetrics } from './pipeline-metrics'
 import { PipelinePath } from './pipeline-path'
 
 type ListEntry = PipelineEntry & {
@@ -194,6 +195,8 @@ export function PipelinesPanel() {
   const versions = usePipelineVersions(pipeline?.published ? pipeline.id : undefined)
   const oldVersion = pipeline && versions.data?.find(({ id }) => id === requestedVersion)
   const shown = oldVersion ?? selected
+  /** What sessions ran with: a draft was never in one. */
+  const measured = oldVersion ?? (pipeline ? pipeline.published : selected)
   const groups = [
     { label: 'Criadas no MoniBot', entries: filterPipelines(own, search) },
     { label: 'Desta instalação', entries: filterPipelines(installation, search) },
@@ -620,6 +623,7 @@ export function PipelinesPanel() {
                 <PipelinePath
                   summary={summarize({ config: oldVersion?.config ?? selected.config, services })}
                 />
+                {measured && <PipelineMetrics versionId={measured.id} version={measured.version} />}
               </div>
             )
           )}

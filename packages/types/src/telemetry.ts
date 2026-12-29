@@ -217,7 +217,11 @@ export const conditionAnalyticsSchema = z.object({
 })
 export type ConditionAnalytics = z.infer<typeof conditionAnalyticsSchema>
 
-export const analyticsQuerySchema = z.object({ sttMode: z.enum(STT_MODES).default('batch') })
+export const analyticsQuerySchema = z.object({
+  sttMode: z.enum(STT_MODES).default('batch'),
+  /** Only sessions of this version, whose own transcription mode replaces `sttMode`. */
+  pipelineVersionId: uuidSchema.optional(),
+})
 export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>
 
 export const analyticsResponseSchema = z.object({
@@ -227,3 +231,16 @@ export const analyticsResponseSchema = z.object({
   generatedAt: isoDateTimeSchema,
 })
 export type AnalyticsResponse = z.infer<typeof analyticsResponseSchema>
+
+/**
+ * A version that sessions were created with. Versions of a pipeline are told apart, because each
+ * may run other models.
+ */
+export const measuredPipelineSchema = z.object({
+  versionId: uuidSchema,
+  name: z.string().min(1),
+  version: z.number().int().positive(),
+  sttMode: z.enum(STT_MODES),
+  sessionCount: z.number().int().positive(),
+})
+export type MeasuredPipeline = z.infer<typeof measuredPipelineSchema>

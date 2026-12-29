@@ -8,7 +8,7 @@ import { success } from '../lib/envelope'
 import { validate } from '../lib/validate'
 import { requireResearcher } from '../middlewares/auth.middleware'
 import { requireAgentSecret } from '../middlewares/internal-auth.middleware'
-import { getAnalytics } from '../services/analytics.service'
+import { getAnalytics, listMeasuredPipelines } from '../services/analytics.service'
 import { recordDiscardedTurn, recordInteraction } from '../services/telemetry.service'
 
 export const telemetryRoutes = new Hono()
@@ -23,4 +23,7 @@ export const telemetryRoutes = new Hono()
   )
   .get('/analytics', requireResearcher, validate('query', analyticsQuerySchema), async (c) =>
     c.json(success(await getAnalytics(c.req.valid('query'))), 200)
+  )
+  .get('/analytics/pipelines', requireResearcher, async (c) =>
+    c.json(success(await listMeasuredPipelines()), 200)
   )
