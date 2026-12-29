@@ -15,11 +15,8 @@ import Link from 'next/link'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChangingValue } from '@/components/domain/changing-value'
-import {
-  PipelineListbox,
-  type PipelineListboxHandle,
-} from '@/components/pipelines/pipeline-listbox'
-import { PipelineSearch } from '@/components/pipelines/pipeline-search'
+import type { ChoiceListboxHandle } from '@/components/domain/choice-listbox'
+import { PipelineListbox, PipelineSearch } from '@/components/pipelines/pipeline-listbox'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -140,7 +137,7 @@ export function PipelinesPanel() {
   const change = useChangePipeline()
   const test = useTestPipeline()
   const isDraftOpen = useSessionDraftStore((state) => state.isManagingPipelines)
-  const listRef = useRef<PipelineListboxHandle>(null)
+  const listRef = useRef<ChoiceListboxHandle>(null)
   const [search, setSearch] = useState('')
   const [requestedId, setRequestedId] = useState<string>()
   const [requestedVersion, setRequestedVersion] = useState(DRAFT)
@@ -368,7 +365,6 @@ export function PipelinesPanel() {
           ) : found > 0 ? (
             <PipelineListbox
               ref={listRef}
-              label="Pipelines"
               groups={groups}
               selectedId={editing && !editing.id ? undefined : selected?.id}
               onSelect={({ id }) => leaveEditor(() => select(id))}

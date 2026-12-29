@@ -385,7 +385,7 @@ Quem escolhe precisa comparar? Essa pergunta decide o componente.
 | --- | --- |
 | 2 a 4 opções curtas, que valem a pena ver juntas | `RadioGroup` em cartões ou `ToggleGroup` |
 | Lista curta de valores conhecidos, em que o nome basta (categoria, voz, versão) | `Select` com `position="popper"` |
-| Itens que se comparam pelos detalhes, ou lista que pode crescer | Lista aberta com busca e detalhes ao lado (`PipelineListbox`) |
+| Itens que se comparam pelos detalhes, ou lista que pode crescer | Lista aberta com busca e detalhes ao lado (`ChoiceListbox` e `ChoiceSearch`) |
 | Registros com várias colunas e ações | `Table` |
 
 **Lista aberta com detalhes:**

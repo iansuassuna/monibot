@@ -4,11 +4,8 @@ import type { PipelineVersion } from '@monibot/types'
 import { ArrowUpRight } from 'lucide-react'
 import Link from 'next/link'
 import { type Ref, useRef } from 'react'
-import {
-  PipelineListbox,
-  type PipelineListboxHandle,
-} from '@/components/pipelines/pipeline-listbox'
-import { PipelineSearch } from '@/components/pipelines/pipeline-search'
+import type { ChoiceListboxHandle } from '@/components/domain/choice-listbox'
+import { PipelineListbox, PipelineSearch } from '@/components/pipelines/pipeline-listbox'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { usePipelines } from '@/hooks/queries/pipelines'
@@ -57,7 +54,7 @@ export function PipelinePicker({
   disabled,
   manageRef,
 }: PipelinePickerProps) {
-  const listRef = useRef<PipelineListboxHandle>(null)
+  const listRef = useRef<ChoiceListboxHandle>(null)
   const search = useSessionDraftStore((state) => state.pipelineSearch)
   const ragEnabled = useSessionDraftStore((state) => state.condition?.ragEnabled)
   const edit = useSessionDraftStore((state) => state.edit)
@@ -105,7 +102,6 @@ export function PipelinePicker({
           {catalog && matches.length > 0 ? (
             <PipelineListbox
               ref={listRef}
-              label="Pipelines"
               groups={[{ entries: matches }]}
               selectedId={selected?.id}
               onSelect={(pipeline) => edit({ pipeline })}

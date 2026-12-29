@@ -3,18 +3,22 @@
 import { Search } from 'lucide-react'
 import type { RefObject } from 'react'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
-import type { PipelineListboxHandle } from './pipeline-listbox'
+import type { ChoiceListboxHandle } from './choice-listbox'
 
-/** Search above a pipeline list. ArrowDown goes to the list; Enter never submits a form around it. */
-export function PipelineSearch({
+/** Search above a list of choices. ArrowDown goes to the list; Enter never submits a form around it. */
+export function ChoiceSearch({
+  label,
+  placeholder,
   value,
   onChange,
   listRef,
   disabled,
 }: {
+  label: string
+  placeholder: string
   value: string
   onChange: (value: string) => void
-  listRef: RefObject<PipelineListboxHandle | null>
+  listRef: RefObject<ChoiceListboxHandle | null>
   disabled?: boolean
 }) {
   return (
@@ -27,8 +31,8 @@ export function PipelineSearch({
         type="search"
         value={value}
         disabled={disabled}
-        placeholder="Buscar nome ou modelo"
-        aria-label="Buscar pipeline por nome ou modelo"
+        placeholder={placeholder}
+        aria-label={label}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
