@@ -33,6 +33,8 @@ interface ChoiceListboxProps<Entry extends { id: string }> {
   detailOf: (entry: Entry) => string
   selectedId: string | undefined
   onSelect: (entry: Entry) => void
+  /** Enter or a double click, where choosing is not yet using. */
+  onConfirm?: (entry: Entry) => void
   disabled?: boolean
   className?: string
 }
@@ -49,6 +51,7 @@ export function ChoiceListbox<Entry extends { id: string }>({
   detailOf,
   selectedId,
   onSelect,
+  onConfirm,
   disabled = false,
   className,
 }: ChoiceListboxProps<Entry>) {
@@ -75,6 +78,11 @@ export function ChoiceListbox<Entry extends { id: string }>({
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (disabled || event.metaKey || event.ctrlKey || event.altKey) return
+    const selected = entries[selectedIndex]
+    if (event.key === 'Enter' && onConfirm && selected) {
+      event.preventDefault()
+      return onConfirm(selected)
+    }
     const last = entries.length - 1
     const targets: Record<string, number> = {
       ArrowDown: Math.min(selectedIndex + 1, last),
@@ -134,6 +142,7 @@ export function ChoiceListbox<Entry extends { id: string }>({
                   aria-selected={selected}
                   title={name}
                   onClick={() => !disabled && onSelect(entry)}
+                  onDoubleClick={() => !disabled && onConfirm?.(entry)}
                   className={cn(
                     'flex min-h-13 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] leading-[18px] transition-colors duration-100',
                     selected

@@ -157,6 +157,11 @@ export const PIPELINE_ISSUE_CODES = [
   'embedding_model_not_indexed',
   /** The connection did not list this model: it may exist, or be a typing mistake. */
   'model_unverified',
+  /** The service would drop it in silence, and the session would record a value nobody used. */
+  'temperature_unsupported',
+  'effort_unsupported',
+  /** Seconds of silence in a call, unless an effort says otherwise. */
+  'reasons_first',
 ] as const
 
 /** One problem of a configuration, tied to the field to change. An `error` blocks publishing. */
@@ -289,6 +294,20 @@ export function validatePipelineConfig(
   const { reasoningEffort } = config.llm
   if (llm && reasoningEffort && !llm.adapter.reasoningEfforts.includes(reasoningEffort)) {
     reportLlm('reasoningEffort', 'reasoning_unsupported')
+  }
+  const details = llm?.model?.details
+  if (details) {
+    // Warnings only: a service can be wrong about its own models.
+    if (config.llm.temperature !== null && details.acceptsTemperature === false) {
+      reportLlm('temperature', 'temperature_unsupported', 'warning')
+    }
+    if (reasoningEffort && !allows(details.reasoningEfforts, reasoningEffort)) {
+      reportLlm('reasoningEffort', 'effort_unsupported', 'warning')
+    }
+    const { reasoning } = details
+    if (reasoning === 'always' || (reasoning === 'by_default' && !reasoningEffort)) {
+      reportLlm('reasoningEffort', 'reasons_first', 'warning')
+    }
   }
 
   const reportTts = reportIn('tts')
