@@ -19,7 +19,7 @@ interface PipelineFilterProps {
   onChange: (versionId: string | undefined) => void
 }
 
-/** One entry per version: two versions may run other models, so they are never averaged together. */
+/** One entry per version, because each may run other models. */
 export function PipelineFilter({ pipelines, versionId, onChange }: PipelineFilterProps) {
   const selected = pipelines?.find((pipeline) => pipeline.versionId === versionId)
   const unlisted = pipelines ? 'Pipeline sem sessões' : 'Pipeline escolhida'
