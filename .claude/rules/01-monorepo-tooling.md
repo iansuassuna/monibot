@@ -21,6 +21,11 @@ paths:
 - **Turborepo** orchestrates per-workspace scripts. Root scripts delegate (`turbo run typecheck`), they never `cd` into a workspace.
 - `bunfig.toml` pins exact versions (`exact = true`); there is no minimum release age, so `bun add` resolves the newest published version. Add dependencies with `bun add <pkg>` inside the workspace (`bun add --cwd packages/db drizzle-orm`), never by hand-editing a version you did not resolve.
 
+## Vulnerable dependencies
+
+- `bun audit` must report nothing. `bun audit fix` takes the lowest safe version within every range.
+- `overrides` in the root `package.json` holds only what that cannot fix, because a dependency's own range excludes the safe version. MoniBot runs none of that code: `adm-zip` is of an install script Bun blocks, `glob` of a LiveKit command-line tool, and the `esbuild` of `@esbuild-kit/core-utils` comes with `drizzle-kit`. Remove an entry once its dependency accepts the safe version (`bun why <pkg>`).
+
 ## Env files in scripts
 
 - Load the root env with `bun --env-file=../../.env run <bin>` — **never** `bun --env-file=… x <bin>`: `bun x` does not pass the env file to the spawned command.
