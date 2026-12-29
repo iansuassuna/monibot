@@ -350,6 +350,10 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -363,6 +367,17 @@
       /* biome-ignore lint/complexity/noImportantStyles: WCAG 2.3.3 global reduced-motion override must defeat utility classes */
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/* Unlayered, to beat the `cursor-default` utility without editing the generated shadcn files. */
+[data-slot="dropdown-menu-item"],
+[data-slot="dropdown-menu-checkbox-item"],
+[data-slot="dropdown-menu-radio-item"],
+[data-slot="dropdown-menu-sub-trigger"],
+[data-slot="select-item"] {
+  &:not([data-disabled]) {
+    cursor: pointer;
   }
 }
 

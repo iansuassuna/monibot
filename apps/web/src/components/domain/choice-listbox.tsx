@@ -144,7 +144,8 @@ export function ChoiceListbox<Entry extends { id: string }>({
                   onClick={() => !disabled && onSelect(entry)}
                   onDoubleClick={() => !disabled && onConfirm?.(entry)}
                   className={cn(
-                    'flex min-h-13 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] leading-[18px] transition-colors duration-100',
+                    'flex min-h-13 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] leading-[18px] transition-colors duration-100',
+                    disabled ? 'cursor-not-allowed' : 'cursor-pointer',
                     selected
                       ? 'bg-accent/70 text-accent-foreground'
                       : !disabled && 'hover:bg-muted/60'

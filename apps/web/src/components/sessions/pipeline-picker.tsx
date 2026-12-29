@@ -82,7 +82,7 @@ export function PipelinePicker({
           href="/dashboard/pipelines"
           aria-disabled={disabled}
           onNavigate={(event) => (disabled ? event.preventDefault() : setManaging(true))}
-          className="inline-flex items-center gap-1 rounded-sm font-medium text-[13px] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="inline-flex items-center gap-1 rounded-sm font-medium text-[13px] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 aria-disabled:cursor-not-allowed"
         >
           Gerenciar pipelines
           <ArrowUpRight aria-hidden="true" className="size-3.5" />
