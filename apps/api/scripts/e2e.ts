@@ -34,6 +34,7 @@ import { createLogger } from '@monibot/logger'
 import {
   agentDispatchMetadataSchema,
   type PipelineConfigV2,
+  type PipelineVersion,
   pipelineConfigSchema,
   pipelineConfigV2Schema,
   type SessionEvent,
@@ -257,15 +258,7 @@ await check('researcher creates sessions with explicit experimental flags', asyn
   return audio.status
 })
 
-interface ListedPipeline {
-  id: string
-  name: string
-  version: number
-  isDefault: boolean
-  availability: string
-  config: Record<string, unknown> & { llmModel: string }
-}
-let defaultPipeline: ListedPipeline | undefined
+let defaultPipeline: PipelineVersion | undefined
 let pipelineSessionId = ''
 
 /** Rooms the bot is in: every session created adds one. */
@@ -290,7 +283,7 @@ await check('the pipelines have one default and keep their versions between requ
   const answers = await Promise.all(
     [1, 2, 3].map(() => call('/api/pipelines', { cookie: researcher }))
   )
-  const lists = answers.map(({ json }) => dataOf<ListedPipeline[]>(json))
+  const lists = answers.map(({ json }) => dataOf<PipelineVersion[]>(json))
   const [first = []] = lists
   assert(first.filter(({ isDefault }) => isDefault).length === 1, 'exactly one default')
   assert(first[0]?.isDefault, 'the default does not come first')
@@ -797,7 +790,7 @@ if (canAddConnections) {
     const statuses = choices.map(({ status }) => status)
     assert(statuses.join() === '200,200', `two choices at once: ${statuses}`)
     const defaults = async () =>
-      dataOf<ListedPipeline[]>((await call('/api/pipelines', { cookie: researcher })).json).filter(
+      dataOf<PipelineVersion[]>((await call('/api/pipelines', { cookie: researcher })).json).filter(
         ({ isDefault }) => isDefault
       )
     const [chosen, ...others] = await defaults()
@@ -903,23 +896,33 @@ await check(
   'an agent that runs something else is refused, and the pipeline is exported',
   async () => {
     assert(defaultPipeline, 'no default pipeline')
-    const { llmModel, speechService, vadModel, embeddingModel, ...worker } = defaultPipeline.config
-    const report = (changes: object) =>
+    const { config } = defaultPipeline
+    // The default is the environment's, or the one a researcher chose.
+    const ranWith = (ttsModel?: string) => {
+      if (config.schemaVersion !== 2) {
+        const { schemaVersion, llmModel, speechService, vadModel, embeddingModel, ...worker } =
+          config
+        return { ...worker, ...(ttsModel ? { ttsModel } : {}) }
+      }
+      const { topK, minScore } = config.retrieval
+      const tts = { ...config.tts, ...(ttsModel ? { model: ttsModel } : {}) }
+      return { config: { ...config, retrieval: { topK, minScore }, tts } }
+    }
+    const report = (ttsModel?: string) =>
       call(`/api/sessions/${pipelineSessionId}/inference-config`, {
         headers: { 'x-agent-secret': agentSecret },
         body: {
-          ...worker,
+          ...ranWith(ttsModel),
           codeVersion: null,
           agentsVersion: '0',
           promptVersion: '0',
           preemptiveGeneration: false,
-          ...changes,
         },
       })
-    const other = await report({ ttsModel: 'outra-voz' })
+    const other = await report('outra-voz')
     assert(other.status === 409, `another voice: ${other.status}`)
     expectEnvelopeError(other.json, 'PIPELINE_UNAVAILABLE')
-    const same = await report({})
+    const same = await report()
     assert(same.status === 200, `its own configuration: ${same.status} ${same.text}`)
     for (const dataset of ['evaluations', 'interactions', 'discarded-turns', 'participants']) {
       const csv = await call(`/api/evaluations/export?dataset=${dataset}&format=csv`, {
