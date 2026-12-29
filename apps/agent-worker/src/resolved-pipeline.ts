@@ -8,7 +8,6 @@ import {
 import {
   elevenLabsSttMode,
   environmentConnections,
-  type HostedLlm,
   isOpenRouter,
   type PipelineConfigV2,
   pipelineDifferences,
@@ -30,7 +29,6 @@ export class PipelineRefusedError extends Error {
 
 export interface PipelineSources {
   env: Pick<WorkerEnv, 'SPEACHES_BASE_URL' | 'OLLAMA_BASE_URL'>
-  hosted: HostedLlm | undefined
   trusted: TrustedEndpoints
   /** Asks the API for this session's connections. Not called when the environment has them all. */
   fetchConnections: () => Promise<SessionConnections>
@@ -67,17 +65,20 @@ const baseUrlOf = ({ adapterId, endpoint }: Service) =>
  */
 export async function resolvePipeline(
   requested: PipelineConfigV2,
-  { env, hosted, trusted, fetchConnections }: PipelineSources
+  { env, trusted, fetchConnections }: PipelineSources
 ): Promise<ResolvedPipeline> {
   const own = environmentConnections({
     ollamaUrl: env.OLLAMA_BASE_URL,
     speachesUrl: env.SPEACHES_BASE_URL,
-    hosted,
-  }).map(({ id, revisionId, adapterId, endpoint, location }): Service => {
-    const isHosted = location === 'external'
-    const apiKey = id === 'env-hosted-llm' ? (hosted?.apiKey ?? NO_KEY) : NO_KEY
-    return { revisionId, adapterId, endpoint, apiKey, isHosted }
-  })
+  }).map(
+    ({ revisionId, adapterId, endpoint }): Service => ({
+      revisionId,
+      adapterId,
+      endpoint,
+      apiKey: NO_KEY,
+      isHosted: false,
+    })
+  )
   const isOwn = (id: string) => own.some(({ revisionId }) => revisionId === id)
   const managed = workerConnectionsOf(requested).every(isOwn)
     ? []

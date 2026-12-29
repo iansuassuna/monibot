@@ -10,7 +10,7 @@ Modular monolith on Bun Workspaces and Turborepo:
 
 - `apps/web`: Next.js (App Router) frontend.
 - `apps/api`: Bun + Hono HTTP/RPC backend.
-- `apps/agent-worker`: LiveKit Agents worker (Silero VAD → STT, Whisper by default → RAG → LLM → Piper TTS). The LLM is Ollama by default, or a hosted service when the `LLM_*` variables are set.
+- `apps/agent-worker`: LiveKit Agents worker (Silero VAD → STT, Whisper by default → RAG → LLM → Piper TTS). The LLM is Ollama by default, or the service of the session's pipeline.
 - `packages/db`: PostgreSQL 16 + pgvector schema, Drizzle client, vector queries, migrations.
 - `packages/auth`: Better Auth configuration shared by web and API.
 - `packages/types`: Zod contracts, constants and prompts.

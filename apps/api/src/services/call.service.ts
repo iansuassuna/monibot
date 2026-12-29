@@ -30,6 +30,7 @@ import { wakeEmbeddingModel } from './ollama.service'
 import { recordParticipant } from './session-participants.service'
 import {
   adoptCallRoom,
+  assertLlmRemains,
   findSessionByRequest,
   getSessionRow,
   hasAdoptedCallRoom,
@@ -91,6 +92,7 @@ export async function enterCall(
 ): Promise<StudentCallCredentials> {
   const row = await getSessionRow(sessionId)
   if (row.status === 'ended') throw new HttpError(409, 'CONFLICT', 'Tutoring session has ended')
+  assertLlmRemains(row)
   const roomId = row.matrixRoomId
   if (!roomId || !row.callRoomEncrypted) {
     throw new HttpError(409, 'SESSION_OUTDATED', 'Tutoring session has no encrypted call room')
@@ -193,6 +195,7 @@ async function getEncryptedCall(sessionId: string) {
 /** Calls MoniBot for a page whose call he has left or never reached. */
 export async function callAgentAgain(sessionId: string): Promise<AgentCallResult> {
   const { session, roomId } = await getEncryptedCall(sessionId)
+  assertLlmRemains(session)
   const result = await callAgent(session, roomId)
   await getEncryptedCall(sessionId)
   return result

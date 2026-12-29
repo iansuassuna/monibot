@@ -1,10 +1,5 @@
 import type { PinnedFetch } from '@monibot/outbound'
-import {
-  type HostedLlm,
-  hostedLlmFor,
-  type WorkerPipelineConfig,
-  workerPipelineConfig,
-} from '@monibot/types'
+import { type WorkerPipelineConfig, workerPipelineConfig } from '@monibot/types'
 import type { ElevenLabsSttSettings } from './elevenlabs-stt'
 import type { ElevenLabsSettings } from './elevenlabs-transcriber'
 import type { ElevenLabsTtsSettings } from './elevenlabs-tts'
@@ -12,13 +7,10 @@ import type { WorkerEnv } from './env'
 import type { TutorLlmSettings } from './tutor-llm'
 import type { TutorTtsSettings } from './tutor-tts'
 
-export interface InferenceSources {
-  env: Pick<
-    WorkerEnv,
-    'SPEACHES_BASE_URL' | 'OLLAMA_BASE_URL' | 'WHISPER_MODEL' | 'STT_LANGUAGE' | 'TTS_MODEL'
-  >
-  hosted: HostedLlm | undefined
-}
+export type InferenceEnv = Pick<
+  WorkerEnv,
+  'SPEACHES_BASE_URL' | 'OLLAMA_BASE_URL' | 'WHISPER_MODEL' | 'STT_LANGUAGE' | 'TTS_MODEL'
+>
 
 export type SttSettings =
   | {
@@ -53,15 +45,10 @@ export interface ResolvedInference {
 
 /**
  * The only place that turns the worker's environment into the models of a session without a v2
- * pipeline, so that what is
- * recorded is what runs.
+ * pipeline, so that what is recorded is what runs.
  */
-export function resolveInference(
-  llmModel: string,
-  { env, hosted }: InferenceSources
-): ResolvedInference {
-  const config = workerPipelineConfig(llmModel, { speech: env, hosted })
-  const target = hostedLlmFor(llmModel, hosted)
+export function resolveInference(llmModel: string, env: InferenceEnv): ResolvedInference {
+  const config = workerPipelineConfig(llmModel, env)
   const speechURL = `${env.SPEACHES_BASE_URL}/v1`
   return {
     config,
@@ -75,13 +62,13 @@ export function resolveInference(
         language: config.sttLanguage,
       },
       llm: {
-        adapterId: target ? 'openai-compatible' : 'ollama',
-        baseURL: target?.baseUrl ?? `${env.OLLAMA_BASE_URL}/v1`,
-        apiKey: target?.apiKey ?? 'ollama',
+        adapterId: 'ollama',
+        baseURL: `${env.OLLAMA_BASE_URL}/v1`,
+        apiKey: 'ollama',
         model: config.llmModel,
         temperature: config.temperature,
         reasoningEffort: config.reasoningEffort,
-        isHosted: target !== undefined,
+        isHosted: false,
       },
       // Piper has one voice per model and ignores the name.
       tts: {

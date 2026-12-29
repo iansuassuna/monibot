@@ -1,74 +1,57 @@
 import { describe, expect, test } from 'bun:test'
 import {
   environmentConnections,
-  type HostedLlm,
+  type InferenceConfig,
   type PipelineConfigV2,
   pipelineConfigV2Schema,
   pipelineMismatches,
+  type StoredPipelineConfig,
   workerPipelineConfig,
 } from '@monibot/types'
 import {
   availabilityOf,
-  offeredPipelines,
+  installationPipeline,
+  neededFormerLlm,
   pipelineFingerprint,
   toConfigV2,
 } from './pipeline-catalog'
 
 const speech = { WHISPER_MODEL: 'whisper', STT_LANGUAGE: 'pt', TTS_MODEL: 'piper' }
-const hosted: HostedLlm = {
-  baseUrl: 'https://llm.example/api/v1',
-  apiKey: 'chave-secreta',
-  model: 'vendor/grande',
+const deployment = { speech, embeddingModel: 'nomic', llmModel: 'llama:8b', hasLocalLlm: true }
+const { name, config } = installationPipeline(deployment)
+
+const v2: PipelineConfigV2 = {
+  schemaVersion: 2,
+  vad: { adapterId: 'silero' },
+  stt: {
+    adapterId: 'speaches',
+    connectionRevisionId: 'speech-r1',
+    model: 'whisper',
+    language: 'pt',
+    mode: 'batch',
+  },
+  retrieval: {
+    embeddings: { adapterId: 'ollama', connectionRevisionId: 'ollama-r1', model: 'nomic' },
+    topK: 4,
+    minScore: 0.35,
+  },
+  llm: {
+    adapterId: 'openai-compatible',
+    connectionRevisionId: 'hosted-r2',
+    model: 'llama',
+    temperature: 0.4,
+    reasoningEffort: null,
+  },
+  tts: { adapterId: 'speaches', connectionRevisionId: 'speech-r1', model: 'piper', voice: 'a' },
 }
-const deployment = {
-  speech,
-  embeddingModel: 'nomic',
-  localLlmModel: 'llama:8b',
-  hasLocalLlm: true,
-  hosted: undefined,
-}
 
-const only = (pipelines: ReturnType<typeof offeredPipelines>) => {
-  const [first] = pipelines
-  if (!first) throw new Error('No pipeline offered')
-  return first
-}
-
-describe('offeredPipelines', () => {
-  test('without a hosted model, only the local one is offered', () => {
-    expect(offeredPipelines(deployment)).toHaveLength(1)
-    expect(only(offeredPipelines(deployment))).toMatchObject({ key: 'local', isDefault: true })
-  })
-
-  test('a hosted model becomes the default, and exactly one pipeline is', () => {
-    const offered = offeredPipelines({ ...deployment, hosted })
-    expect(offered.map(({ key, isDefault }) => [key, isDefault])).toEqual([
-      ['hosted', true],
-      ['local', false],
-    ])
-    expect(offered.map(({ config }) => config.llmProvider)).toEqual(['llm.example', 'ollama'])
-  })
-
-  test('a server without an LLM of its own has no default until one is chosen', () => {
-    const [local] = offeredPipelines({ ...deployment, hasLocalLlm: false })
-    expect(local).toMatchObject({ key: 'local', isDefault: false })
-  })
-
-  test('the key and the address of the hosted service stay out', () => {
-    const text = JSON.stringify(offeredPipelines({ ...deployment, hosted }))
-    expect(text).not.toContain(hosted.apiKey)
-    expect(text).not.toContain('/api/v1')
-  })
-
-  test('a local model with the hosted one’s name is not offered: it would run hosted', () => {
-    const offered = offeredPipelines({ ...deployment, localLlmModel: hosted.model, hosted })
-    expect(offered.map(({ key }) => key)).toEqual(['hosted'])
-  })
+test('a server without an LLM of its own has no default until one is chosen', () => {
+  expect(installationPipeline(deployment).isDefault).toBe(true)
+  expect(installationPipeline({ ...deployment, hasLocalLlm: false }).isDefault).toBe(false)
 })
 
 describe('pipelineFingerprint', () => {
   test('ignores the order of the keys, and changes with any value', () => {
-    const { name, config } = only(offeredPipelines(deployment))
     const reversed = Object.fromEntries(Object.entries(config).reverse()) as typeof config
     const print = pipelineFingerprint({ name, config })
     expect(pipelineFingerprint({ name, config: reversed })).toBe(print)
@@ -76,35 +59,10 @@ describe('pipelineFingerprint', () => {
   })
 
   test('a v1 configuration keeps the fingerprint its recorded versions have', () => {
-    expect(pipelineFingerprint(only(offeredPipelines(deployment)))).toBe(
+    expect(pipelineFingerprint({ name, config })).toBe(
       '64ba27f3d805ad62344d5adf967d58a43f2a5f50ff950be6d032713a21e24bb0'
     )
   })
-
-  const v2: PipelineConfigV2 = {
-    schemaVersion: 2,
-    vad: { adapterId: 'silero' },
-    stt: {
-      adapterId: 'speaches',
-      connectionRevisionId: 'speech-r1',
-      model: 'whisper',
-      language: 'pt',
-      mode: 'batch',
-    },
-    retrieval: {
-      embeddings: { adapterId: 'ollama', connectionRevisionId: 'ollama-r1', model: 'nomic' },
-      topK: 4,
-      minScore: 0.35,
-    },
-    llm: {
-      adapterId: 'openai-compatible',
-      connectionRevisionId: 'hosted-r2',
-      model: 'llama',
-      temperature: 0.4,
-      reasoningEffort: null,
-    },
-    tts: { adapterId: 'speaches', connectionRevisionId: 'speech-r1', model: 'piper', voice: 'a' },
-  }
 
   test('v2 ignores the order of the keys at every level', () => {
     const reverse = (value: object): object =>
@@ -137,21 +95,17 @@ describe('pipelineFingerprint', () => {
 })
 
 describe('availabilityOf', () => {
-  const { config } = only(offeredPipelines(deployment))
-  const remote = only(offeredPipelines({ ...deployment, hosted })).config
-
   test('matches a model listed with the tag Ollama adds', () => {
     expect(availabilityOf(config, ['nomic:latest', 'llama:8b'])).toBe('available')
   })
   test('does not take another size of the model for it', () => {
     expect(availabilityOf(config, ['nomic:latest', 'llama:70b'])).toBe('model_missing')
   })
-  test('a hosted model needs only the embeddings in Ollama', () => {
-    expect(availabilityOf(remote, ['nomic:latest'])).toBe('available')
-    expect(availabilityOf(remote, [])).toBe('model_missing')
+  test('needs the embeddings as much as the LLM', () => {
+    expect(availabilityOf(config, ['llama:8b'])).toBe('model_missing')
   })
   test('an Ollama that does not answer is not one without models', () => {
-    expect(availabilityOf(remote, undefined)).toBe('service_unavailable')
+    expect(availabilityOf(config, undefined)).toBe('service_unavailable')
   })
 })
 
@@ -159,47 +113,74 @@ describe('toConfigV2', () => {
   const environment = environmentConnections({
     ollamaUrl: 'http://ollama:11434',
     speachesUrl: 'http://speaches:8000',
-    hosted,
   })
 
-  test('each model stays on the service it runs on, without its address or key', () => {
-    const converted = offeredPipelines({ ...deployment, hosted }).map(({ config }) =>
-      pipelineConfigV2Schema.parse(toConfigV2(config, environment))
-    )
+  test('each model stays on the service it runs on, without its address', () => {
+    const converted = pipelineConfigV2Schema.parse(toConfigV2(config, environment))
+    const { stt, retrieval, llm, tts } = converted
     expect(
-      converted.map(({ llm }) => [llm.model, llm.connectionRevisionId.replace(/-[^-]+$/, '')])
+      [stt, retrieval.embeddings, llm, tts].map(({ model, connectionRevisionId }) => [
+        model,
+        connectionRevisionId.replace(/-[^-]+$/, ''),
+      ])
     ).toEqual([
-      ['vendor/grande', 'env-hosted-llm'],
+      ['whisper', 'env-speaches'],
+      ['nomic', 'env-ollama'],
       ['llama:8b', 'env-ollama'],
+      ['piper', 'env-speaches'],
     ])
-    expect(JSON.stringify(converted)).not.toMatch(/chave-secreta|llm\.example|:\/\//)
-  })
-
-  test('the address of an LLM in the environment is offered for nothing else', () => {
-    const own = environment.find(({ id }) => id === 'env-hosted-llm')
-    expect(own?.stages).toEqual(['llm'])
+    expect(JSON.stringify(converted)).not.toContain('://')
   })
 
   test('the voice is the one Piper speaks with, not the name the service ignores', () => {
     const spoken = { ...speech, TTS_MODEL: 'speaches-ai/piper-pt_BR-faber-medium' }
-    const { config } = only(offeredPipelines({ ...deployment, speech: spoken }))
-    expect(toConfigV2(config, environment).tts.voice).toBe('faber')
+    const faber = installationPipeline({ ...deployment, speech: spoken })
+    expect(toConfigV2(faber.config, environment).tts.voice).toBe('faber')
+  })
+})
+
+describe('neededFormerLlm', () => {
+  const sessionWith = (config: StoredPipelineConfig) => ({
+    pipeline: { versionId: crypto.randomUUID(), name: 'A', version: 1, config },
+    inferenceConfig: null,
+  })
+  const ran = (llmProvider: string) => ({ ...recorded, llmProvider })
+  const recorded: InferenceConfig = {
+    ...config,
+    codeVersion: null,
+    agentsVersion: '1',
+    promptVersion: 'a',
+    preemptiveGeneration: false,
+  }
+  const on = (connectionRevisionId: string): PipelineConfigV2 => ({
+    ...v2,
+    llm: { ...v2.llm, connectionRevisionId },
+  })
+
+  test('tells it in every way a session has recorded its LLM', () => {
+    expect(neededFormerLlm(sessionWith({ ...config, llmProvider: 'llm.example' }))).toBe(true)
+    expect(neededFormerLlm(sessionWith(on('env-hosted-llm-16f0')))).toBe(true)
+    expect(neededFormerLlm({ pipeline: null, inferenceConfig: ran('llm.example') })).toBe(true)
+  })
+
+  test('a session with an LLM that is still here goes on', () => {
+    expect(neededFormerLlm(sessionWith(config))).toBe(false)
+    expect(neededFormerLlm({ pipeline: null, inferenceConfig: ran('ollama') })).toBe(false)
+    expect(neededFormerLlm({ pipeline: null, inferenceConfig: null })).toBe(false)
+  })
+
+  test('the service of a connection is outside too, but its key is still here', () => {
+    const { pipeline } = sessionWith(on(crypto.randomUUID()))
+    expect(neededFormerLlm({ pipeline, inferenceConfig: ran('openrouter.ai') })).toBe(false)
   })
 })
 
 describe('pipelineMismatches', () => {
-  const { config } = only(offeredPipelines(deployment))
-
   test('a worker with the same settings matches', () => {
-    expect(
-      pipelineMismatches(config, workerPipelineConfig('llama:8b', { speech, hosted: undefined }))
-    ).toEqual([])
+    expect(pipelineMismatches(config, workerPipelineConfig('llama:8b', speech))).toEqual([])
   })
   test('names what a worker with other settings would run differently', () => {
-    const worker = workerPipelineConfig('llama:8b', {
-      speech: { ...speech, TTS_MODEL: 'outra-voz' },
-      hosted: { ...hosted, model: 'llama:8b' },
-    })
-    expect(pipelineMismatches(config, worker).sort()).toEqual(['llmProvider', 'ttsModel'])
+    const worker = workerPipelineConfig('llama:70b', { ...speech, TTS_MODEL: 'outra-voz' })
+    expect(pipelineMismatches(config, worker).sort()).toEqual(['llmModel', 'ttsModel'])
   })
 })

@@ -48,23 +48,9 @@ NODE
 secrets() {
   [ -f "$ENV_FILE" ] || fail "$ENV_FILE not found"
   local key value
-  local keys=(LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET)
-  if grep -qE '^LLM_(BASE_URL|API_KEY|MODEL)=.' "$ENV_FILE"; then
-    keys+=(LLM_BASE_URL LLM_API_KEY LLM_MODEL LLM_REASONING_EFFORT)
-  else
-    # Not cleared: Railway has its own pipelines, which may still depend on them.
-    echo "  ..  LLM_*: not in $ENV_FILE, so what Railway has stays as it is"
-  fi
-  for key in "${keys[@]}"; do
+  for key in LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
     value="$(grep -E "^$key=" "$ENV_FILE" | tail -1 | cut -d= -f2-)" || true
-    if [ -z "$value" ]; then
-      [ "$key" = LLM_REASONING_EFFORT ] || fail "$key is not set in $ENV_FILE"
-      # Kept, the value of an earlier model would go on being sent to this one. The CLI refuses an
-      # empty value through stdin, and this one is no secret.
-      railway variable set --service api --skip-deploys "$key=" >/dev/null
-      echo "  ok  $key (cleared: not set in $ENV_FILE)"
-      continue
-    fi
+    [ -n "$value" ] || fail "$key is not set in $ENV_FILE"
     if [ "$key" = LIVEKIT_URL ] && [ "${value#wss://}" = "$value" ]; then
       fail "LIVEKIT_URL must be the LiveKit Cloud address (wss://...): browsers connect to it"
     fi

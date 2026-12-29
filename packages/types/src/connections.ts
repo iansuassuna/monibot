@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { uuidSchema } from './common'
-import { type HostedLlm, LOCAL_LLM_PROVIDER } from './llm'
+import { LOCAL_LLM_PROVIDER } from './llm'
 import {
   type AdapterDescriptor,
   CONNECTED_STAGES,
@@ -171,11 +171,11 @@ export const INSTALLATION_SERVICES = {
   speaches: { name: 'Voz deste servidor', program: 'Speaches' },
 } as const
 
-export interface ServiceEnvironment {
-  ollamaUrl: string
-  speachesUrl: string
-  hosted: HostedLlm | undefined
-}
+/**
+ * How the revision of the LLM in the environment (`LLM_*`, until 2026-12-29) begins. No connection
+ * has it any more; recorded pipelines still name it.
+ */
+export const FORMER_ENVIRONMENT_LLM = 'env-hosted-llm-'
 
 /**
  * The connections whoever deploys set by environment variables. The API and the worker each build
@@ -185,46 +185,34 @@ export interface ServiceEnvironment {
 export function environmentConnections({
   ollamaUrl,
   speachesUrl,
-  hosted,
-}: ServiceEnvironment): PipelineConnection[] {
+}: {
+  ollamaUrl: string
+  speachesUrl: string
+}): PipelineConnection[] {
   const connection = (
     id: string,
-    name: string,
-    adapterId: string,
-    address: string,
-    isExternal = false
+    adapterId: keyof typeof INSTALLATION_SERVICES,
+    address: string
   ): PipelineConnection => {
     const { origin, pathname } = new URL(address)
     const endpoint = origin + pathname.replace(/\/+$/, '')
     return {
       id,
       revisionId: `${id}-${shortHash(endpoint)}`,
-      name,
+      name: INSTALLATION_SERVICES[adapterId].name,
       source: 'environment',
       adapterId,
-      // The address in the environment is of an LLM, whatever else its service does.
-      stages: isExternal ? ['llm'] : stagesOfConnection(adapterId, false),
+      stages: stagesOfConnection(adapterId, false),
       endpoint,
-      location: isExternal ? 'external' : 'installation',
-      credential: isExternal ? 'set' : 'not_needed',
+      location: 'installation',
+      credential: 'not_needed',
       enabled: true,
       reachability: 'not_verified',
       checkedAt: null,
     }
   }
   return [
-    connection('env-speaches', INSTALLATION_SERVICES.speaches.name, 'speaches', speachesUrl),
-    connection('env-ollama', INSTALLATION_SERVICES.ollama.name, LOCAL_LLM_PROVIDER, ollamaUrl),
-    ...(hosted
-      ? [
-          connection(
-            'env-hosted-llm',
-            new URL(hosted.baseUrl).host,
-            'openai-compatible',
-            hosted.baseUrl,
-            true
-          ),
-        ]
-      : []),
+    connection('env-speaches', 'speaches', speachesUrl),
+    connection('env-ollama', LOCAL_LLM_PROVIDER, ollamaUrl),
   ]
 }

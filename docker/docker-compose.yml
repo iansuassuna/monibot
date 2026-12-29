@@ -35,10 +35,6 @@ x-app-env: &app-env
   WHISPER_MODEL: ${WHISPER_MODEL:-Systran/faster-whisper-small}
   STT_LANGUAGE: ${STT_LANGUAGE:-pt}
   TTS_MODEL: ${TTS_MODEL:-speaches-ai/piper-pt_BR-faber-medium}
-  LLM_BASE_URL: ${LLM_BASE_URL:-}
-  LLM_API_KEY: ${LLM_API_KEY:-}
-  LLM_MODEL: ${LLM_MODEL:-}
-  LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
   TRUSTED_ENDPOINTS: ${TRUSTED_ENDPOINTS:-}
   LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
   LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
@@ -79,14 +75,13 @@ services:
       ollama: { condition: service_healthy }
     environment:
       OLLAMA_HOST: http://ollama:11434
-      HOSTED_LLM: ${LLM_MODEL:-}
       LOCAL_LLM: ${LOCAL_LLM:-on}
     entrypoint: ["sh", "-c"]
     # Pulls only what is missing, so starting does not need the internet. The local LLM is not pulled
-    # with LOCAL_LLM=off, nor when a hosted one replaces it.
+    # with LOCAL_LLM=off.
     command:
       - >-
-        llm=${OLLAMA_LLM_MODEL:-llama3.1:8b}; [ -z "$$HOSTED_LLM" ] && [ "$$LOCAL_LLM" != off ] || llm=;
+        llm=${OLLAMA_LLM_MODEL:-llama3.1:8b}; [ "$$LOCAL_LLM" != off ] || llm=;
         for model in ${OLLAMA_EMBED_MODEL:-nomic-embed-text-v2-moe} $$llm; do
         ollama show "$$model" >/dev/null 2>&1 || ollama pull "$$model" || exit 1; done
     restart: "no"

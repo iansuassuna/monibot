@@ -1,5 +1,5 @@
 import type { PipelineVersion } from '@monibot/types'
-import { INSTALLATION_SERVICES, LOCAL_LLM_PROVIDER } from '@monibot/types'
+import { FORMER_ENVIRONMENT_LLM, INSTALLATION_SERVICES, LOCAL_LLM_PROVIDER } from '@monibot/types'
 
 /** What a list and its details show of a pipeline. */
 export type PipelineEntry = Pick<PipelineVersion, 'id' | 'name' | 'version' | 'config' | 'services'>
@@ -50,12 +50,21 @@ const SERVICE_LABELS: Record<string, string> = {
 /** The name of a service, or the host of an external provider as it is. */
 export const serviceLabel = (service: string) => SERVICE_LABELS[service] ?? service
 
+const isFormerLlm = (revisionId: string) => revisionId.startsWith(FORMER_ENVIRONMENT_LLM)
+
+/** The name of a connection this installation does not have, or no longer. */
+export const missingService = (revisionId: string) =>
+  isFormerLlm(revisionId) ? 'Serviço do .env (não é mais usado)' : 'Conexão desconhecida'
+
 export function summarize({ config, services }: Pick<PipelineEntry, 'config' | 'services'>) {
   if (config.schemaVersion === 2) {
     const stage = (selection: { model: string; connectionRevisionId: string }): StageSummary => {
       const service = services[selection.connectionRevisionId]
-      const isExternal = service?.location === 'external'
-      if (!service) return { model: selection.model, service: 'Conexão desconhecida', isExternal }
+      if (!service) {
+        const { model, connectionRevisionId: id } = selection
+        return { model, service: missingService(id), isExternal: isFormerLlm(id) }
+      }
+      const isExternal = service.location === 'external'
       const { name, host } = service
       const label = isExternal && !name.includes(host) ? `${name} (${host})` : name
       return { model: selection.model, service: label, isExternal }

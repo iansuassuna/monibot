@@ -1,5 +1,5 @@
 import { parseTrustedEndpoints } from '@monibot/outbound'
-import { hostedLlmEnvSchema, speechEnvSchema } from '@monibot/types'
+import { speechEnvSchema } from '@monibot/types'
 import { z } from 'zod'
 import { createVault, parseVaultKeys } from './lib/credential-vault'
 import { createSessionGrants } from './lib/session-grant'
@@ -61,10 +61,13 @@ export type Env = z.infer<typeof envSchema>
 /** The only place in apps/api that reads `process.env` (DATABASE_URL and BETTER_AUTH_* are read by their packages). */
 export const env: Env = envSchema.parse(process.env)
 
-/** Set when the environment has a hosted LLM, which new sessions then use instead of Ollama's. */
-export const hostedLlm = hostedLlmEnvSchema.parse(process.env)
-
-export const defaultLlmModel = hostedLlm?.model ?? env.OLLAMA_LLM_MODEL
+/** The LLM in the environment, until 2026-12-29: those still set, only to say that nothing reads them. */
+export const ignoredSettings = [
+  'LLM_BASE_URL',
+  'LLM_API_KEY',
+  'LLM_MODEL',
+  'LLM_REASONING_EFFORT',
+].filter((name) => process.env[name])
 
 /**
  * Seals the keys of the connections researchers add; undefined without `CONNECTIONS_KEYS`, and then

@@ -21,7 +21,7 @@ export const pipelineVersions = pgTable(
   'pipeline_versions',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    /** Which pipeline this is a version of: `local`, `hosted`, or the id of a row in `pipelines`. */
+    /** `local`, the id of a row in `pipelines` or, until 2026-12-29, `hosted`. */
     pipelineKey: text('pipeline_key').notNull(),
     version: integer('version').notNull(),
     name: text('name').notNull(),

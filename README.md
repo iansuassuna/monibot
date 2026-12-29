@@ -2,9 +2,9 @@
 
 Intelligent virtual teaching assistant for synchronous tutoring in **Fundamentos de Programação**. MoniBot joins an Element Call (MatrixRTC) call as a voice participant, answers students' questions with a speech → RAG → LLM → speech pipeline, and records per-turn latency and SUS/TAM questionnaires for a 2 × 2 experiment: **RAG on/off × avatar on/off**.
 
-By default everything runs on one machine: PostgreSQL + pgvector, Ollama, faster-whisper and Piper (via [speaches](https://github.com/speaches-ai/speaches)), LiveKit, Synapse and Element Call. Three parts can change through `.env`:
+By default everything runs on one machine: PostgreSQL + pgvector, Ollama, faster-whisper and Piper (via [speaches](https://github.com/speaches-ai/speaches)), LiveKit, Synapse and Element Call. Three parts can change:
 
-- **The LLM** can be a hosted service, for machines that cannot run it (*Hosted LLM* below).
+- **The models** can be services outside, for machines that cannot run them. A researcher adds each one, with its key, in MoniBot (*LLM outside this machine* below).
 - **Speech recognition** can run on an NVIDIA GPU (*Speech on the GPU* below).
 - **Calls from other computers** go through a test server on a VPN and LiveKit Cloud (*Tests from other computers* below).
 
@@ -28,7 +28,7 @@ apps/web           Next.js — knowledge studio + RAG playground, sessions, the 
 apps/api           Bun + Hono — typed RPC (AppType), RAG ingestion/retrieval, LiveKit agent dispatch,
                    Matrix application service (session call rooms, students' Matrix accounts and call credentials,
                    MoniBot's call account), live agent events over SSE, telemetry, analytics, CSV/JSON export
-apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → LLM (Ollama or hosted) → Piper, its own Matrix client
+apps/agent-worker  LiveKit Agents (Bun) — Silero VAD → Whisper → RAG → LLM → Piper, its own Matrix client
                    and a media key per participant (E2EE),
                    avatar video track, agent state (sent through the API), telemetry
 packages/db        Drizzle schema (auth, knowledge, sessions with their participants and turns, evaluations),
@@ -61,7 +61,7 @@ The browser only talks to the web origin: Next.js proxies `/api/*` to the API, s
 
 - [Bun](https://bun.sh) 1.4+
 - Linux, with rootless Podman and a Compose provider (or Docker: set `CONTAINER_RUNTIME=docker`)
-- About 5 GB of free memory with a hosted LLM, and more with the local one: `bun run up` stops when there is less (`SKIP_MEMORY_CHECK=1` runs it anyway)
+- About 5 GB of free memory without the local LLM, and more with it: `bun run up` stops when there is less (`SKIP_MEMORY_CHECK=1` runs it anyway)
 - About 10 GB of disk for models; an NVIDIA GPU is optional (*Speech on the GPU* below; Ollama runs on the CPU in this setup)
 
 ## Quick start
@@ -221,11 +221,11 @@ All in integer milliseconds. The worker runs the clocks, except for `ragLatencyM
 
 ### Pipeline of each session
 
-A pipeline is the set of models that a session answers with: LLM, embeddings, retrieval settings, speech recognition and voice. The API offers what this installation can run: the local one (Ollama), the hosted one with the `LLM_*` variables, and the ones researchers publish.
+A pipeline is the set of models that a session answers with: LLM, embeddings, retrieval settings, speech recognition and voice. The API offers what this installation can run: the local one (Ollama) and the ones researchers publish.
 
-- **The default** is already chosen in *Nova sessão* and answers in the RAG playground. A researcher picks it in *Pipelines*, among the published ones, with *Usar como padrão*. Until then it is the hosted one or, without the `LLM_*` variables, the local one; with `LOCAL_LLM=off`, there is none. When the default cannot run, no other takes its place.
+- **The default** is already chosen in *Nova sessão* and answers in the RAG playground. A researcher picks it in *Pipelines*, among the published ones, with *Usar como padrão*. Until then it is the local one; with `LOCAL_LLM=off`, there is none. When the default cannot run, no other takes its place.
 
-- **Versions.** The API derives them from the environment. When a setting changes, the pipeline gets a new version in `pipeline_versions`, and the earlier ones stay as they were.
+- **Versions.** The API derives those of the local pipeline from the environment. When a setting changes, it gets a new version in `pipeline_versions`, and the earlier ones stay as they were.
 - **Snapshot.** The session keeps a copy in `tutoring_sessions.pipeline`, taken at creation. Exports carry `pipelineName`, `pipelineVersion` and `pipelineVersionId`, empty in sessions from before 2026-12-27.
 - **No substitution.** The API refuses a pipeline that cannot run now, before it creates the call room. A worker whose settings differ from the session's snapshot does not join, and logs which ones: restore them or create another session.
 - **`WHISPER_MODEL`, `STT_LANGUAGE` and `TTS_MODEL` must be the same in the API and the worker.** `docker-compose` and Railway's configuration pass them to both.
@@ -277,9 +277,7 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 | `MATRIX_BOT_USER_ID` | `@monibot:localhost` | the appservice's `sender_localpart` user; its server part is the homeserver's `server_name`. For a homeserver other than the local one, generate its registration file with `docker/synapse/render-appservice.sh`, and `lk-jwt-service`'s with `render-lk-jwt-appservice.sh` |
 | `MATRIX_PUBLIC_URL` / `ELEMENT_CALL_URL` | `MATRIX_HOMESERVER_URL` / `http://127.0.0.1:8090` | Synapse and Element Call as reached by students' browsers (the call credentials carry them) |
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_LLM_MODEL` | `nomic-embed-text-v2-moe` / `llama3.1:8b` | sessions can override the LLM per session |
-| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | — | optional hosted, OpenAI-compatible LLM (all three or none), for machines that cannot run the local one: see *Hosted LLM* below |
 | `LOCAL_LLM` | `on` | `off` on a machine whose pipelines use other LLMs: Ollama then only searches the material, and its LLM (about 5 GB) is neither downloaded nor loaded by `bun run up` |
-| `LLM_REASONING_EFFORT` | — | `none` turns off the reasoning step of hosted models that have one |
 | `CONNECTIONS_KEYS` | — | API only: `version:key` pairs that seal the keys of the connections researchers add; without it none can be added. Generate with `echo "1:$(openssl rand -base64 32)"` and keep a copy outside the database. To rotate, append a higher version and keep the old one |
 | `TRUSTED_ENDPOINTS` | — | private services a connection may point to, as `scheme://host:port` separated by commas; every other connection needs HTTPS and a public address. The API and the worker must have the same |
 | `WHISPER_MODEL` / `TTS_MODEL` | `Systran/faster-whisper-small` / `speaches-ai/piper-pt_BR-faber-medium` | speaches models; the API and the worker must have the same |
@@ -290,18 +288,16 @@ All settings live in `.env` (see `.env.example`). Notable ones:
 
 Never set `NODE_ENV` in `.env`: `next build` fails with `NODE_ENV=development`.
 
-### Hosted LLM
+### LLM outside this machine
 
-There are two ways to use one. **In MoniBot**, a researcher adds it in *Conexões*, publishes a pipeline with it and makes that pipeline the default; the key is sealed in the database, and `LOCAL_LLM=off` keeps Ollama's LLM out of memory. **In `.env`**, as described here, everyone who can read the file can read the key.
+A researcher adds the service in *Conexões*, publishes a pipeline with it and makes that pipeline the default. The key is sealed in the database (`CONNECTIONS_KEYS`), never in `.env`. With `LOCAL_LLM=off`, `bun run up` neither downloads nor loads Ollama's LLM (about 5 GB of memory).
 
-With the three `LLM_*` variables set, new sessions and the playground use that service, and `bun run up` neither downloads nor loads Ollama's LLM (about 5 GB of memory). It checks the key and the model with a one-token question before starting. Embeddings, speech recognition and speech synthesis stay local.
-
-- **The model recorded in the session decides where it runs**: only `LLM_MODEL` goes to the service. Earlier sessions still use Ollama, and opening one loads the local model again. A session recorded with the hosted model does not work after the variables are removed.
-- **Models that reason before answering** need `LLM_REASONING_EFFORT=none`: measured on 2026-12-20, `nvidia/nemotron-3.5-super-vl:free` took 22 s to its first word with reasoning and about 0.6 s without. Leave it unset for models that do not reason.
+- **The `LLM_*` variables are ignored since 2026-12-29.** The API and `bun run up` say so when they are still in `.env`. Open sessions that answered with them can no longer be joined, and the page asks for a new one; their data can still be evaluated and exported.
+- **Models that reason before answering** need the effort `nenhum` in the pipeline: measured on 2026-12-20, `nvidia/nemotron-3.5-super-vl:free` took 22 s to its first word with reasoning and about 0.6 s without.
 - **Free models** (`:free` on OpenRouter) have a daily request limit (50 for an account without credits). A turn uses one request, or more if it fails and is retried. Providers may also refuse requests at busy times, and the answer then fails. The tests have used the paid `meta-llama/llama-3.1-8b-instruct` since 2026-12-26 for this reason.
 - **There is no fallback**: if the service fails, the answer fails, because switching models would mix two in one session.
 - **Data**: what students say and the retrieved course material are sent to the service. Use it for tests; a data collection needs it in the consent form and the ethics approval.
-- **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4) with a 4,096-token context. The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.
+- **Measurements** are not comparable with local ones, even for the same Llama 3.1 8B: Ollama runs it quantized (Q4), with 8,192 tokens of context (4,096 before 2026-12-29). The dashboard groups only by RAG and avatar, so it mixes both; the exports carry each session's model.
 
 ### Synapse panel
 
@@ -352,9 +348,9 @@ Measured on 2026-12-20 on a GTX 1650 (4 GB), with six questions read by MoniBot'
 - **A class on one network** shares one IP, and the sign-in limits count by IP: of 6 simultaneous sign-ins, 3 were refused (measured locally). Space them out.
 - **Element Call** is verified locally (Element Call v0.30.2, Synapse 1.167.1, `lk-jwt-service` 0.11.0, LiveKit 1.13.10) but has no automated UI test. Upgrading any of them can break the chain; they are pinned in `docker/docker-compose.yml` for that reason. A real deployment needs a resolvable homeserver name with TLS, as `docker/external` does for tests.
 - **E2EE**: a wrong or missing media key fails silently in LiveKit (the audio is digital silence). The worker logs `their media key has not arrived` or `E2EE key mismatch?` when an unmuted student track stays silent for 5 s; the second can be a false alarm when the student's tab dies.
-- **Older sessions** (`livekit_web`, linked to a call started elsewhere, or with a shared call password, from before 2026-12-26) keep their data and can still be evaluated, exported and ended, but no longer joined: the page asks for a new session.
+- **Older sessions** (`livekit_web`, linked to a call started elsewhere, with a shared call password, from before 2026-12-26, or that answered with the `LLM_*` variables) keep their data and can still be evaluated, exported and ended, but no longer joined: the page asks for a new session.
 - **One API process holds live state in memory**: SSE subscribers and whether MoniBot is in each call. Run a single API instance; an API restart drops open SSE streams (`EventSource` reconnects).
-- **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. A hosted LLM avoids this (*Hosted LLM* above); a smaller model, a shorter history or capped answers would also help (not applied).
+- **LLM latency on a 4 GB GPU**: `llama3.1:8b` does not fit (15 of 33 layers on the GPU), so the first word of an answer takes 5–20 s and grows as the conversation history grows; a turn past the 30 s LLM timeout fails. An LLM elsewhere avoids this (*LLM outside this machine* above); a smaller model, a shorter history or capped answers would also help (not applied).
 - **Element Call widget host**: sticky events (MSC4354) are sent and read only in the session's own room, and media keys only encrypted.
 - **Transcripts in the logs**: the LiveKit Agents SDK logs what students say and what MoniBot answers (`lk.pii.*` fields), several at `info` level. The worker replaces them with `[redacted]` in every session, whatever `LOG_LEVEL` is; the research record is in `interaction_logs` and `discarded_turns`.
 - **Coqui TTS** is not wired in; Piper (through speaches) is the TTS engine.

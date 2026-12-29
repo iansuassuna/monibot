@@ -43,8 +43,7 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
   const mic = useMicrophonePreview()
 
   const isBusyPhase = phase.kind === 'connecting' || phase.kind === 'waiting-agent'
-  const canSubmitJoin =
-    phase.kind === 'ready' || (phase.kind === 'error' && phase.canRetry !== false)
+  const isFinal = phase.kind === 'error' && phase.canRetry === false
 
   const handleJoinClick = () => {
     const selection: CallLobbyJoinSelection = {
@@ -258,35 +257,37 @@ export function CallLobby({ sessionTitle, sessionStatus, phase, onJoin }: CallLo
             </Alert>
           )}
 
-          <Button
-            type="button"
-            size="lg"
-            onClick={handleJoinClick}
-            disabled={!canSubmitJoin || isBusyPhase}
-            className="h-11 w-full rounded-lg text-sm font-medium"
-          >
-            {phase.kind === 'connecting' ? (
-              <>
-                <Spinner aria-hidden="true" className="size-4" />
-                <span>Preparando a chamada…</span>
-              </>
-            ) : phase.kind === 'waiting-agent' ? (
-              <>
-                <Spinner aria-hidden="true" className="size-4" />
-                <span>Chamando o MoniBot…</span>
-              </>
-            ) : phase.kind === 'error' ? (
-              <>
-                <RefreshCw aria-hidden="true" className="size-4" />
-                <span>Tentar novamente</span>
-              </>
-            ) : (
-              <>
-                <Mic aria-hidden="true" className="size-4" />
-                <span>Entrar na monitoria</span>
-              </>
-            )}
-          </Button>
+          {!isFinal && (
+            <Button
+              type="button"
+              size="lg"
+              onClick={handleJoinClick}
+              disabled={isBusyPhase}
+              className="h-11 w-full rounded-lg text-sm font-medium"
+            >
+              {phase.kind === 'connecting' ? (
+                <>
+                  <Spinner aria-hidden="true" className="size-4" />
+                  <span>Preparando a chamada…</span>
+                </>
+              ) : phase.kind === 'waiting-agent' ? (
+                <>
+                  <Spinner aria-hidden="true" className="size-4" />
+                  <span>Chamando o MoniBot…</span>
+                </>
+              ) : phase.kind === 'error' ? (
+                <>
+                  <RefreshCw aria-hidden="true" className="size-4" />
+                  <span>Tentar novamente</span>
+                </>
+              ) : (
+                <>
+                  <Mic aria-hidden="true" className="size-4" />
+                  <span>Entrar na monitoria</span>
+                </>
+              )}
+            </Button>
+          )}
         </Card>
 
         <p className="text-center text-[13px] text-muted-foreground">

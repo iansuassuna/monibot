@@ -39,8 +39,8 @@ env_value() {
   printf '%s' "${value:-$2}"
 }
 
-# shellcheck source=hosted-llm.sh
-. "$ROOT/docker/hosted-llm.sh"
+# shellcheck source=local-llm.sh
+. "$ROOT/docker/local-llm.sh"
 
 COMPOSE_FILES=(-f "$ROOT/docker/docker-compose.yml")
 if [ "$(env_value SPEACHES_GPU 0)" = 1 ]; then
@@ -66,7 +66,7 @@ models_present() {
 }
 
 # Out of memory, the embedding model hangs while loading and Linux kills other programs. Measured on
-# 2026-12-25 with a hosted LLM: 2.9 GB free was not enough, and a call takes about 4.6 GB.
+# 2026-12-25 without Ollama's LLM: 2.9 GB free was not enough, and a call takes about 4.6 GB.
 NEEDED_MB=5000
 
 check_memory() {
@@ -99,6 +99,7 @@ preflight() {
     && ! grep -qs nvidia.com/gpu /etc/cdi/*.yaml /etc/cdi/*.json /var/run/cdi/*.yaml /var/run/cdi/*.json; then
     fail "SPEACHES_GPU=1, but containers cannot see the GPU: install nvidia-container-toolkit (README, Speech on the GPU)"
   fi
+  warn_ignored_llm_settings
   check_memory
   echo "  ok  LiveKit: $(env_value LIVEKIT_URL '')"
   if uses_local_llm && [ "$(env_value OLLAMA_EMBED_NUM_GPU '')" != "0" ]; then
@@ -132,7 +133,6 @@ warm_models() {
   llm="$(env_value OLLAMA_LLM_MODEL llama3.1:8b)"
   tts="$(env_value TTS_MODEL speaches-ai/piper-pt_BR-faber-medium)"
   stt="$(env_value WHISPER_MODEL Systran/faster-whisper-small)"
-  if uses_hosted_llm; then check_hosted_llm; fi
   if ! uses_local_llm; then
     unload_local_llm http://127.0.0.1:11434
   else

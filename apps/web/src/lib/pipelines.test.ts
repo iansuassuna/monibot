@@ -90,6 +90,9 @@ describe('describeDestinations', () => {
     expect(textOf('local', 'local', 'a')).toContain('O texto das respostas vai para Alfa')
     expect(textOf('local', 'a', 'local')).toContain('O áudio não sai')
   })
+  test('the LLM that was in the .env does not become one of this installation', () => {
+    expect(textOf('local', 'env-hosted-llm-16f0', 'local')).toContain('vão para Serviço do .env')
+  })
 })
 
 describe('voiceOf', () => {

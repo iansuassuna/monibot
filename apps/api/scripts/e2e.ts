@@ -388,15 +388,22 @@ await check('only researchers reach the connections (403, 401)', async () => {
   return 403
 })
 
-await check('the environment’s connections are listed without their key', async () => {
-  const { status, text, json } = await call('/api/connections', { cookie: researcher })
-  const { connections } = dataOf<{ connections: E2EConnection[] }>(json)
-  const environment = connections.filter(({ source }) => source === 'environment')
-  assert(environment.length >= 2, `only ${environment.length} from the environment`)
-  const key = process.env.LLM_API_KEY
-  assert(!key || !text.includes(key), 'the hosted LLM key is in the answer')
-  return status
-})
+await check(
+  'the environment only has the services of this installation, without a key',
+  async () => {
+    const { status, json } = await call('/api/connections', { cookie: researcher })
+    const { connections } = dataOf<{ connections: (E2EConnection & { location: string })[] }>(json)
+    const environment = connections.filter(({ source }) => source === 'environment')
+    assert(environment.length === 2, `${environment.length} from the environment`)
+    assert(
+      environment.every(
+        ({ location, credential }) => location === 'installation' && credential === 'not_needed'
+      ),
+      'one is outside, or has a key'
+    )
+    return status
+  }
+)
 
 let connection: E2EConnection | undefined
 await check('a connection keeps its key to itself', async () => {
@@ -2188,6 +2195,67 @@ let encryptedStudent = { userId: '', deviceId: '', accessToken: '' }
 
 const callAgentAgain = (sessionId: string, cookie?: string) =>
   call(`/api/sessions/${sessionId}/call/agent`, { cookie, method: 'POST' })
+
+await check(
+  'a session whose LLM was in the environment takes no call, and keeps its data',
+  async () => {
+    const { json } = await call('/api/sessions', {
+      cookie: researcher,
+      body: { title: 'E2E chave antiga' },
+    })
+    const { id } = dataOf<{ id: string }>(json)
+    const formerV1 = pipelineConfigSchema.parse({
+      ...(defaultPipeline?.config.schemaVersion === 2 ? {} : defaultPipeline?.config),
+      ...inferenceConfig,
+      embeddingModel: 'nomic',
+      llmModel: 'grande',
+      speechService: 'speaches',
+      vadModel: 'silero',
+      llmProvider: 'llm.example',
+    })
+    const asPipeline = (config: unknown) => ({
+      pipeline: { versionId: crypto.randomUUID(), name: 'Antiga', version: 1, config },
+      inferenceConfig: null,
+    })
+    const former = [
+      asPipeline(formerV1),
+      asPipeline({ llm: { connectionRevisionId: 'env-hosted-llm-16f0' }, schemaVersion: 2 }),
+      { pipeline: null, inferenceConfig: { ...inferenceConfig, llmProvider: 'llm.example' } },
+    ]
+    try {
+      for (const recorded of former) {
+        const json = (value: unknown) => (value ? sql`${JSON.stringify(value)}::jsonb` : null)
+        await db
+          .update(tutoringSessions)
+          .set({
+            pipeline: json(recorded.pipeline),
+            inferenceConfig: json(recorded.inferenceConfig),
+          })
+          .where(eq(tutoringSessions.id, id))
+        const refused = [
+          await call(`/api/sessions/${id}/call`, { cookie: student, method: 'POST' }),
+          await callAgentAgain(id, student),
+          await call(`/api/sessions/${id}`, { headers: { 'x-agent-secret': agentSecret } }),
+        ]
+        for (const { status, json } of refused) {
+          assert(status === 409, `status ${status}`)
+          expectEnvelopeError(json, 'SESSION_OUTDATED')
+        }
+        const open = await call('/api/sessions/open', { cookie: student })
+        assert(open.status === 200 && !open.text.includes(id), 'listed as joinable')
+        const all = await call('/api/sessions', { cookie: researcher })
+        assert(all.text.includes(id), 'the researcher lost sight of it')
+      }
+      // Finding the call's room is the first thing done to call MoniBot.
+      const [row] = await db.select().from(tutoringSessions).where(eq(tutoringSessions.id, id))
+      assert(row?.callRoomAdopted === false, 'MoniBot was called into it anyway')
+    } finally {
+      const ended = await call(`/api/sessions/${id}/end`, { cookie: researcher, method: 'POST' })
+      assert(ended.status === 200, `could not be ended: ${ended.status}`)
+    }
+    return 409
+  }
+)
 
 await check('MoniBot is called once however many students enter an encrypted call', async () => {
   const { json } = await call('/api/sessions', {

@@ -4,6 +4,7 @@ import {
   environmentConnections,
   type ModelDetails,
   type PipelineConfigV2,
+  type PipelineConnection,
   type PipelineEditorCatalog,
 } from '@monibot/types'
 import {
@@ -17,12 +18,23 @@ import {
 } from './pipeline-editor'
 import { summarize } from './pipelines'
 
-const [speaches, ollama, hosted] = environmentConnections({
+const [speaches, ollama] = environmentConnections({
   ollamaUrl: 'http://ollama:11434',
   speachesUrl: 'http://speaches:8000',
-  hosted: { baseUrl: 'https://llm.example/v1', apiKey: 'k', model: 'grande' },
 })
-if (!speaches || !ollama || !hosted) throw new Error('The environment has three connections')
+if (!speaches || !ollama) throw new Error('The environment has two connections')
+const hosted: PipelineConnection = {
+  ...ollama,
+  id: 'grande',
+  revisionId: 'grande-1',
+  name: 'llm.example',
+  source: 'managed',
+  adapterId: 'openai-compatible',
+  stages: ['llm'],
+  endpoint: 'https://llm.example/v1',
+  location: 'external',
+  credential: 'set',
+}
 
 const connection = (
   base: Omit<Connection, 'revision' | 'problem' | 'credentialProved' | 'models' | 'voices'>,
@@ -339,5 +351,6 @@ describe('connectionOptions', () => {
     expect(labelOf('antiga-1')).toBe('Antiga (endereço antigo)')
     expect(labelOf('p-1')).toBe('Parada')
     expect(labelOf('sumiu')).toBe('Conexão desconhecida')
+    expect(labelOf('env-hosted-llm-16f0')).toBe('Serviço do .env (não é mais usado)')
   })
 })

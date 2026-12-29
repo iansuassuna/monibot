@@ -13,8 +13,9 @@ import {
   type TutoringSession,
 } from '@monibot/types'
 import { and, count, desc, eq, isNull, ne } from 'drizzle-orm'
-import { defaultLlmModel } from '../env'
+import { env } from '../env'
 import { HttpError, notFound } from '../lib/http-error'
+import { neededFormerLlm } from '../lib/pipeline-catalog'
 import { EMBEDDINGS, providerOfRevision } from './connections.service'
 
 export const toTutoringSession = (row: TutoringSessionRow): TutoringSession => ({
@@ -71,7 +72,7 @@ export async function insertSession(
       ...input,
       matrixRoomId,
       callRoomEncrypted: true,
-      llmModel: (pipeline && llmModelOf(pipeline.config)) ?? llmModel ?? defaultLlmModel,
+      llmModel: (pipeline && llmModelOf(pipeline.config)) ?? llmModel ?? env.OLLAMA_LLM_MODEL,
       pipelineVersionId,
       pipeline,
       creationRequestId: requestId,
@@ -99,14 +100,17 @@ const toStudentSession = ({
   callClient,
 }: TutoringSessionRow): StudentSession => ({ id, title, status, callClient })
 
-/** Sessions a student can join. Those from before the encrypted call rooms cannot be. */
+/**
+ * Sessions a student can join: neither those from before the encrypted call rooms, nor those whose
+ * LLM is gone.
+ */
 export async function listOpenSessions(): Promise<StudentSession[]> {
   const rows = await getDb()
     .select()
     .from(tutoringSessions)
     .where(and(ne(tutoringSessions.status, 'ended'), eq(tutoringSessions.callRoomEncrypted, true)))
     .orderBy(desc(tutoringSessions.createdAt))
-  return rows.map(toStudentSession)
+  return rows.filter((row) => !neededFormerLlm(row)).map(toStudentSession)
 }
 
 export async function getStudentSession(id: string): Promise<StudentSession> {
@@ -127,12 +131,21 @@ export async function getSessionRow(id: string): Promise<TutoringSessionRow> {
   return row
 }
 
+/** Refuses a session nobody could answer any more, before MoniBot is called into it. */
+export function assertLlmRemains(row: TutoringSessionRow) {
+  if (!neededFormerLlm(row)) return
+  throw new HttpError(409, 'SESSION_OUTDATED', 'The LLM of this session was in the environment')
+}
+
 /**
- * The session as the agent reads it before joining the call. Refused when retrieval would use
- * another embedding model than the pipeline's; the agent checks what it runs itself.
+ * The session as the agent reads it before joining the call. Refused when its LLM is gone, or when
+ * retrieval would use another embedding model than the pipeline's; the agent checks what it runs
+ * itself.
  */
 export async function getSessionForAgent(id: string): Promise<TutoringSession> {
-  const session = toTutoringSession(await getSessionRow(id))
+  const row = await getSessionRow(id)
+  assertLlmRemains(row)
+  const session = toTutoringSession(row)
   const config = session.pipeline?.config
   if (config?.schemaVersion === 2) {
     assertNoneDiffer(pipelineDifferences(config.retrieval.embeddings, EMBEDDINGS))
