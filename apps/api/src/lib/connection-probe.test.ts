@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { createPinnedConnect, createPinnedFetch, parseTrustedEndpoints } from '@monibot/outbound'
+import {
+  createPinnedConnect,
+  createPinnedFetch,
+  type PinnedFetch,
+  parseTrustedEndpoints,
+} from '@monibot/outbound'
 import { probeConnection } from './connection-probe'
 
 const servers: { stop: (now: boolean) => unknown }[] = []
@@ -151,6 +156,176 @@ describe('probeConnection', () => {
       'llm llama3.1:8b',
       'embeddings nomic',
     ])
+  })
+})
+
+describe('probeConnection, what a service tells of its models', () => {
+  const detailsOf = async (adapterId: string, body: unknown) => {
+    const { models, problem } = await probe(
+      serve(() => Response.json(body)),
+      { adapterId }
+    )
+    expect(problem).toBeNull()
+    return models
+  }
+
+  test('reads what OpenRouter says of a model, in the units a researcher compares', async () => {
+    const [model] = await detailsOf('openai-compatible', {
+      data: [
+        {
+          id: 'meta-llama/llama-3.1-8b-instruct',
+          name: 'Meta: Llama 3.1 8B Instruct',
+          context_length: 131072,
+          pricing: { prompt: '0.00000002', completion: '0.00000004' },
+          supported_parameters: ['temperature', 'top_p'],
+          expiration_date: '2027-01-28',
+        },
+      ],
+    })
+    expect(model?.details).toEqual({
+      name: 'Meta: Llama 3.1 8B Instruct',
+      contextTokens: 131072,
+      pricePerMillionTokens: { input: 0.02, output: 0.04 },
+      acceptsTemperature: true,
+      reasoning: 'never',
+      reasoningEfforts: [],
+      retiresOn: '2027-01-28',
+    })
+  })
+
+  test('tells a model that always reasons from one that only can, and keeps the efforts we send', async () => {
+    const reasoning = async (value: unknown) => {
+      const [model] = await detailsOf('openai-compatible', {
+        data: [{ id: 'm', supported_parameters: ['reasoning'], reasoning: value }],
+      })
+      return [model?.details?.reasoning, model?.details?.reasoningEfforts]
+    }
+    expect(
+      await reasoning({ mandatory: true, supported_efforts: ['max', 'xhigh', 'high', 'low'] })
+    ).toEqual(['always', ['low', 'high']])
+    expect(await reasoning({ mandatory: false, default_enabled: true })).toEqual([
+      'by_default',
+      null,
+    ])
+    expect(await reasoning({ mandatory: false, default_enabled: false })).toEqual([
+      'when_asked',
+      null,
+    ])
+    expect(await reasoning({ mandatory: false })).toEqual(['optional', null])
+    // Named only among the parameters: it can, and nothing more is known.
+    expect(await reasoning(undefined)).toEqual(['optional', null])
+  })
+
+  test('a service that says nothing gives no details, instead of saying “no” to everything', async () => {
+    const [model] = await detailsOf('openai-compatible', {
+      data: [{ id: 'gpt', object: 'model', owned_by: 'openai' }],
+    })
+    expect(model).not.toHaveProperty('details')
+  })
+
+  test('an odd detail is unknown, and never costs the model or the list', async () => {
+    const models = await detailsOf('openai-compatible', {
+      data: [
+        // OpenRouter's price for its routers: it depends on the model chosen each time.
+        { id: 'router', context_length: 1000, pricing: { prompt: '-1', completion: '-1' } },
+        {
+          id: 'odd',
+          name: '',
+          context_length: 0,
+          pricing: { prompt: 'free' },
+          supported_parameters: 'all',
+          expiration_date: 'soon',
+        },
+        { id: 'groq', context_window: 131072 },
+        { id: 'unpriced', context_length: 1000, pricing: { prompt: null, completion: null } },
+        { id: 'unlisted', context_length: 1000, supported_parameters: [] },
+      ],
+    })
+    expect(models.map(({ model, details }) => [model, details])).toEqual([
+      ['router', expect.objectContaining({ contextTokens: 1000, pricePerMillionTokens: null })],
+      ['odd', undefined],
+      ['groq', expect.objectContaining({ contextTokens: 131072, acceptsTemperature: null })],
+      ['unpriced', expect.objectContaining({ pricePerMillionTokens: null })],
+      ['unlisted', expect.objectContaining({ acceptsTemperature: null, reasoning: null })],
+    ])
+  })
+
+  test('believes what Ollama says a model does over the name of its family', async () => {
+    const models = await detailsOf('ollama', {
+      models: [
+        {
+          name: 'qwen3-embedding:latest',
+          details: { families: ['qwen3'], context_length: 32768 },
+          capabilities: ['embedding'],
+        },
+        {
+          name: 'qwen3:8b',
+          details: { families: ['qwen3'], context_length: 40960 },
+          capabilities: ['completion', 'tools', 'thinking'],
+        },
+        { name: 'flux', details: { families: ['flux'] }, capabilities: ['image'] },
+      ],
+    })
+    expect(
+      models.map(({ stage, model, details }) => [
+        stage,
+        model,
+        details?.contextTokens,
+        details?.reasoning,
+      ])
+    ).toEqual([
+      ['embeddings', 'qwen3-embedding', 32768, null],
+      ['llm', 'qwen3:8b', 40960, 'by_default'],
+    ])
+  })
+})
+
+describe('probeConnection, OpenRouter', () => {
+  /** Its list is open to anyone; only `/key` looks at the key. */
+  const openRouter = (keyStatus: (request: Request) => number) => {
+    const asked: string[] = []
+    const server = serve((request) => {
+      const { pathname } = new URL(request.url)
+      asked.push(`${pathname} ${request.headers.has('authorization') ? 'with key' : 'anonymous'}`)
+      if (pathname === '/api/v1/models') return listing('m1')
+      return Response.json({ data: { label: 'sk-or-segredo' } }, { status: keyStatus(request) })
+    })
+    const trusted = parseTrustedEndpoints(server)
+    const pinned = createPinnedFetch({ trusted })
+    const fetch: PinnedFetch = (input, init) =>
+      pinned(String(input).replace('https://openrouter.ai', server), init)
+    const ask = (credential?: string) =>
+      probeConnection({
+        adapterId: 'openai-compatible',
+        endpoint: 'https://openrouter.ai/api/v1',
+        credential,
+        fetch,
+        connect: createPinnedConnect({ trusted }),
+      })
+    return { ask, asked }
+  }
+
+  test('a wrong key is refused, although the list opens without one', async () => {
+    const { ask, asked } = openRouter((request) => (isAuthorized(request) ? 200 : 401))
+    expect(await ask('errada')).toEqual({
+      reachability: 'reachable',
+      problem: 'unauthorized',
+      credentialProved: false,
+      models: [],
+    })
+    const good = await ask('certa')
+    expect(good).toMatchObject({ problem: null, credentialProved: true, models: [{ model: 'm1' }] })
+    expect(JSON.stringify(good)).not.toContain('segredo')
+    expect(asked).not.toContain('/api/v1/models anonymous')
+  })
+
+  test('when it cannot say whether the key is good, the test does not say it either', async () => {
+    const { ask } = openRouter(() => 500)
+    expect(await ask('certa')).toMatchObject({
+      problem: null,
+      credentialProved: false,
+      models: [{ model: 'm1' }],
+    })
   })
 })
 
