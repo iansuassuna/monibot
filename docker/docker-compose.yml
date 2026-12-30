@@ -7,7 +7,7 @@
 # Ports on the host: web 3000 · api 3001 · livekit 7880/7881/7882udp · ollama 11434 ·
 # speaches 8000 · synapse 8008 · lk-jwt-service 8080 · element-call 8090.
 #
-# Host networking (LiveKit, Synapse, lk-jwt-service) works on Linux only. LiveKit
+# Host networking (LiveKit, Synapse, lk-jwt-service) works on Linux, and on macOS with OrbStack. LiveKit
 # needs it for WebRTC; with it Synapse reaches the API on 127.0.0.1 wherever the API runs, and
 # keeps reaching it after the machine changes networks.
 #

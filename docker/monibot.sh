@@ -18,7 +18,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOGS="$ROOT/docker/data"
 APP_LOG="$LOGS/apps.log"
-RUNTIME="${CONTAINER_RUNTIME:-podman}"
+OS="$(uname -s)"
+# On macOS, Podman's virtual machine keeps host networking to itself: Synapse could not reach the API.
+if [ "$OS" = Darwin ]; then DEFAULT_RUNTIME=docker; else DEFAULT_RUNTIME=podman; fi
+RUNTIME="${CONTAINER_RUNTIME:-$DEFAULT_RUNTIME}"
 API=http://127.0.0.1:3001
 SYNAPSE=http://127.0.0.1:8008
 
@@ -69,13 +72,22 @@ models_present() {
 # 2026-12-25 without Ollama's LLM: 2.9 GB free was not enough, and a call takes about 4.6 GB.
 NEEDED_MB=5000
 
+available_mb() {
+  if [ "$OS" = Darwin ]; then
+    # The percentage macOS itself counts as available (what `memory_pressure` prints).
+    echo $(($(sysctl -n hw.memsize) / 1048576 * $(sysctl -n kern.memorystatus_level) / 100))
+  else
+    awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo
+  fi
+}
+
 check_memory() {
   local free_mb
   # With the models already loaded, their memory is no longer free, nor needed again.
   if curl -fsS -m 3 http://127.0.0.1:11434/api/ps 2>/dev/null | grep -q '"name"'; then
     return 0
   fi
-  free_mb="$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)"
+  free_mb="$(available_mb)"
   if [ "$free_mb" -ge "$NEEDED_MB" ]; then
     echo "  ok  memory: $free_mb MB free"
   elif [ "${SKIP_MEMORY_CHECK:-0}" = 1 ]; then
@@ -92,8 +104,12 @@ preflight() {
     fail "the web or API is already running: stop it first"
   fi
   # Compose talks to Podman through its user socket, which is not enabled by default.
-  if [ "$RUNTIME" = podman ]; then
+  if [ "$RUNTIME" = podman ] && [ "$OS" != Darwin ]; then
     systemctl --user start podman.socket || fail "could not start podman.socket"
+  fi
+  "$RUNTIME" info >/dev/null 2>&1 || fail "$RUNTIME does not answer: start it first (on macOS, open OrbStack)"
+  if [ "$(env_value SPEACHES_GPU 0)" = 1 ] && [ "$OS" = Darwin ]; then
+    fail "SPEACHES_GPU=1 needs an NVIDIA GPU, which a Mac does not have: set SPEACHES_GPU=0 in .env"
   fi
   if [ "$(env_value SPEACHES_GPU 0)" = 1 ] \
     && ! grep -qs nvidia.com/gpu /etc/cdi/*.yaml /etc/cdi/*.json /var/run/cdi/*.yaml /var/run/cdi/*.json; then
@@ -167,9 +183,11 @@ stop_apps() {
 start_apps() {
   step "Apps (web :3000, API :3001, agent worker)"
   cd "$ROOT"
-  # Own process group, so Ctrl+C stops turbo and every app it started.
+  # Own process group, so Ctrl+C stops turbo and every app it started. macOS has no `setsid`.
+  local detach=(setsid)
+  command -v setsid >/dev/null || detach=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die $!')
   LOG_LEVEL=info APP_COMMIT="$(git -C "$ROOT" describe --always --dirty --exclude='*' 2>/dev/null || true)" \
-    setsid bun run dev --env-mode=loose >"$APP_LOG" 2>&1 &
+    "${detach[@]}" bun run dev --env-mode=loose >"$APP_LOG" 2>&1 &
   APPS_PID=$!
   trap stop_apps EXIT
   # Ctrl+C is the normal way to stop: exit cleanly so `bun run` does not report an error.
