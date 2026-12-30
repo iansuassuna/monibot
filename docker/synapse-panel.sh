@@ -8,7 +8,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RUNTIME="${CONTAINER_RUNTIME:-$(command -v podman >/dev/null && echo podman || echo docker)}"
+# On macOS, always Docker (OrbStack), like monibot.sh.
+RUNTIME="${CONTAINER_RUNTIME:-$([ "$(uname -s)" != Darwin ] && command -v podman >/dev/null && echo podman || echo docker)}"
 EXTERNAL="$ROOT/docker/external/external.env"
 
 fail() { echo "  FAIL $1" >&2; exit 1; }

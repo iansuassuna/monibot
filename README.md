@@ -60,7 +60,7 @@ The browser only talks to the web origin: Next.js proxies `/api/*` to the API, s
 ## Requirements
 
 - [Bun](https://bun.sh) 1.4+
-- Linux, with rootless Podman and a Compose provider (or Docker: set `CONTAINER_RUNTIME=docker`)
+- Linux, with rootless Podman and a Compose provider (or Docker: set `CONTAINER_RUNTIME=docker`), or macOS, with [OrbStack](https://orbstack.dev) (*On macOS* below)
 - About 5 GB of free memory without the local LLM, and more with it: `bun run up` stops when there is less (`SKIP_MEMORY_CHECK=1` runs it anyway)
 - About 10 GB of disk for models; an NVIDIA GPU is optional (*Speech on the GPU* below; Ollama runs on the CPU in this setup)
 
@@ -94,6 +94,12 @@ Open http://localhost:3000 and sign up (leave the invitation code empty unless `
 ```bash
 podman exec monibot-postgres-1 psql -U monibot -c "update \"user\" set role='researcher' where email='you@example.com'"
 ```
+
+### On macOS
+
+Install OrbStack (`brew install --cask orbstack`) and open it once. The scripts then use Docker by default. **Podman does not work here**: LiveKit, Synapse and `lk-jwt-service` use host networking, which in Podman's virtual machine is the machine's network, not the Mac's. The commands in this file that start with `podman` work with `docker`.
+
+There is no NVIDIA GPU: keep `SPEACHES_GPU=0` and `WHISPER_MODEL=Systran/faster-whisper-small`. Containers cannot use the Mac's own GPU either, so Whisper and Ollama run on the CPU. **The latencies are not comparable with those of another machine**: record the machine in the methodology.
 
 ## Apps in containers too
 
@@ -342,7 +348,7 @@ Measured on 2026-12-20 on a GTX 1650 (4 GB), with six questions read by MoniBot'
 
 ## Known limitations
 
-- **LiveKit must use host networking** (Linux). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from Synapse. On macOS/Windows Docker Desktop, host networking behaves differently; publish the ports and set LiveKit's `rtc.node_ip` instead.
+- **LiveKit must use host networking** (Linux, or OrbStack on macOS). Behind rootless-Podman or bridge port forwarding, browsers connect (ICE succeeds) but the media handshake times out (`connect timeout after ICE connected`). In containers the API therefore reaches LiveKit at `host.docker.internal`; browsers get its address (`LIVEKIT_PUBLIC_URL`, else `LIVEKIT_URL`) from Synapse. Docker Desktop's host networking is off by default and was not tested here.
 - **One student per session**: MoniBot hears only one person, the last to join the call, researchers included. Several students in one session are planned for after the refactoring.
 - **The first 3 seconds of MoniBot's first speech**: what the student says then is ignored, without warning (LiveKit's echo protection). Ask students to wait for the greeting.
 - **A class on one network** shares one IP, and the sign-in limits count by IP: of 6 simultaneous sign-ins, 3 were refused (measured locally). Space them out.
